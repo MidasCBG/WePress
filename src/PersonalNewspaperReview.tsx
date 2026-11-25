@@ -270,6 +270,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
                   left:item.x+'%',top:item.y+'%',width:item.width+'%',height:item.height+'%'
                 }} className="absolute border border-stone-400 bg-white/60 overflow-hidden p-2">
                   <div className="font-bold text-[11px] break-words">{article?.title||'원고 없음'}</div>
+                  {article?.subtitle&&<div className="text-[9px] italic break-words">{article.subtitle}</div>}
                   <p className="text-[9px] whitespace-pre-wrap break-words mt-1">{article?.content||''}</p>
                 </div>;
               })}
@@ -331,6 +332,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       <div className="paper-articles">
         {printArticles.map(a=><article key={a.id} className="paper-story">
           <h2 className="font-serif font-black text-lg mb-2">{a.title}</h2>
+          {a.subtitle&&<p className="text-sm font-semibold italic mb-2">{a.subtitle}</p>}
           <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{a.content}</p>
         </article>)}
       </div>
