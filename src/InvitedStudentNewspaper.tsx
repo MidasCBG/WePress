@@ -1,5 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import { BookOpen, CheckCircle2, LogIn, Save } from 'lucide-react';
+import {doc,onSnapshot} from 'firebase/firestore';
 import {
   claimPersonalInvitation,getMyPersonalArticle,saveMyPersonalArticle,
   type StudentPersonalContext
@@ -13,6 +14,8 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
   const [loading,setLoading]=useState(true);
+  const [published,setPublished]=useState(false);
+  const [revoked,setRevoked]=useState(false);
   useEffect(()=>{
     let disposed=false;
     (async()=>{
@@ -29,8 +32,22 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
     })();
     return ()=>{disposed=true;};
   },[encoded]);
+  useEffect(()=>{
+    if(!ctx)return;
+    const paperRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'newspapers',ctx.paperId);
+    const accessRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'studentAccess',ctx.uid);
+    const unsubscribePaper=onSnapshot(paperRef,snapshot=>{
+      if(!snapshot.exists()){setRevoked(true);return;}
+      setPublished(snapshot.data().status==='PUBLISHED');
+    },()=>setRevoked(true));
+    const unsubscribeAccess=onSnapshot(accessRef,snapshot=>{
+      if(!snapshot.exists() || snapshot.data()?.active!==true ||
+        snapshot.data().expiresAt?.toMillis?.()<=Date.now())setRevoked(true);
+    },()=>setRevoked(true));
+    return ()=>{unsubscribePaper();unsubscribeAccess();};
+  },[ctx]);
   const save=async(final:boolean)=>{
-    if(!ctx||busy)return;
+    if(!ctx||busy||published||revoked)return;
     setBusy(true);setError('');
     try{
       await saveMyPersonalArticle(ctx,{title,content,submitted:final});
@@ -54,22 +71,25 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
           <p className="text-xs flex items-center gap-2 text-emerald-700 font-bold">
             <CheckCircle2 className="w-4 h-4"/> 교사가 승인한 신문사 접속 완료
           </p>
+          {(published||revoked)&&<p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 font-bold">
+            {revoked?'교사가 이 계정의 접속 권한을 종료했거나 이용 기한이 만료되었습니다.':'신문이 최종 발간되어 기사 수정이 종료되었습니다.'}
+          </p>}
           <label className="block text-sm font-bold text-slate-800">기사 제목
-            <input value={title} onChange={e=>setTitle(e.target.value)} maxLength={200}
+            <input value={title} disabled={published||revoked} onChange={e=>setTitle(e.target.value)} maxLength={200}
               className="mt-1 block w-full rounded-xl border border-slate-300 p-3 text-base" placeholder="기사 제목을 입력하세요"/>
           </label>
           <label className="block text-sm font-bold text-slate-800">기사 본문
-            <textarea value={content} onChange={e=>setContent(e.target.value)} rows={13}
+            <textarea value={content} disabled={published||revoked} onChange={e=>setContent(e.target.value)} rows={13}
               className="mt-1 block w-full rounded-xl border border-slate-300 p-3 text-sm leading-relaxed"
               placeholder="자신의 기사를 작성하세요"/>
           </label>
           <div className="flex flex-wrap gap-2 items-center">
-            <button type="button" disabled={busy||!title.trim()}
+            <button type="button" disabled={busy||!title.trim()||published||revoked}
               onClick={()=>save(false)}
               className="inline-flex items-center gap-2 rounded-xl border border-indigo-300 bg-white text-indigo-900 px-5 py-2.5 text-sm font-bold disabled:opacity-40">
               <Save className="w-4 h-4"/> 임시 저장
             </button>
-            <button type="button" disabled={busy||!title.trim()}
+            <button type="button" disabled={busy||!title.trim()||published||revoked}
               onClick={()=>save(true)}
               className="inline-flex items-center gap-2 rounded-xl bg-indigo-900 text-white px-5 py-2.5 text-sm font-bold disabled:opacity-40">
               <LogIn className="w-4 h-4"/> 기사 제출
