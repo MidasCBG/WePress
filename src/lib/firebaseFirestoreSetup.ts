@@ -77,6 +77,73 @@ service cloud.firestore {
       }
 
       // Editors may submit a bounded change proposal. Canonical news data remains teacher-only.
+      // Student article must be submitted before they can lead the newspaper.
+      function editorCandidate(paperId,studentUid) {
+        return exists(/databases/$(database)/documents/teachers/${uid}/studentAccess/$(studentUid))
+          && get(/databases/$(database)/documents/teachers/${uid}/studentAccess/$(studentUid)).data.active == true
+          && get(/databases/$(database)/documents/teachers/${uid}/studentAccess/$(studentUid)).data.newspaperId == paperId
+          && get(/databases/$(database)/documents/teachers/${uid}/studentAccess/$(studentUid)).data.expiresAt > request.time
+          && exists(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)/articles/$(studentUid))
+          && get(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)/articles/$(studentUid)).data.submitted == true;
+      }
+      match /editorAssignments/{paperId} {
+        allow get: if teacher() || hasPaperAccess(paperId);
+        allow list, delete: if teacher();
+        allow create: if teacher() || (hasPaperAccess(paperId)
+          && paperEditable(paperId) && editorCandidate(paperId,request.auth.uid)
+          && request.resource.data.keys().hasOnly(['editorUid','updatedAt'])
+          && request.resource.data.keys().hasAll(['editorUid','updatedAt'])
+          && request.resource.data.editorUid == request.auth.uid
+          && request.resource.data.updatedAt == request.time);
+        allow update: if teacher() || (hasPaperAccess(paperId)
+          && paperEditable(paperId)
+          && resource.data.editorUid == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['editorUid','updatedAt'])
+          && request.resource.data.editorUid is string
+          && request.resource.data.editorUid != request.auth.uid
+          && editorCandidate(paperId,request.resource.data.editorUid)
+          && request.resource.data.updatedAt == request.time);
+      }
+      match /editorViews/{paperId} {
+        function currentEditor() {
+          return hasPaperAccess(paperId) && paperEditable(paperId)
+            && editorCandidate(paperId,request.auth.uid)
+            && exists(/databases/$(database)/documents/teachers/${uid}/editorAssignments/$(paperId))
+            && get(/databases/$(database)/documents/teachers/${uid}/editorAssignments/$(paperId)).data.editorUid == request.auth.uid;
+        }
+        function boundedDesign() {
+          return request.resource.data.keys().hasOnly(['editorUid','baseVersion','revision','slots','design','updatedAt'])
+            && request.resource.data.keys().hasAll(['editorUid','baseVersion','revision','slots','design','updatedAt'])
+            && request.resource.data.editorUid == request.auth.uid
+            && request.resource.data.baseVersion is int
+            && request.resource.data.baseVersion == get(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)).data.version
+            && request.resource.data.revision is int
+            && request.resource.data.revision > 0
+            && request.resource.data.slots is list
+            && request.resource.data.slots.size() > 0
+            && request.resource.data.slots.size() <= 12
+            && request.resource.data.design is map
+            && request.resource.data.design.keys().hasOnly(['masthead','fonts'])
+            && request.resource.data.design.keys().hasAll(['masthead','fonts'])
+            && request.resource.data.design.fonts is map
+            && request.resource.data.design.fonts.size() <= 12
+            && request.resource.data.design.masthead is map
+            && request.resource.data.design.masthead.keys().hasOnly(['paperTitle','date','publishers','kicker','tagline','accent','background','align','titleSize','logoDataUrl'])
+            && request.resource.data.design.masthead.paperTitle is string
+            && request.resource.data.design.masthead.paperTitle.size() > 0
+            && request.resource.data.design.masthead.paperTitle.size() <= 80
+            && request.resource.data.design.masthead.logoDataUrl is string
+            && request.resource.data.design.masthead.logoDataUrl.size() <= 35000
+            && request.resource.data.updatedAt == request.time;
+        }
+        allow get: if teacher() || hasPaperAccess(paperId);
+        allow list: if teacher();
+        allow create: if currentEditor() && boundedDesign()
+          && request.resource.data.revision == 1;
+        allow update: if currentEditor() && boundedDesign()
+          && request.resource.data.revision == resource.data.revision + 1;
+        allow delete: if teacher();
+      }
       match /editorProposals/{paperId} {
         function editorPermission() {
           return hasPaperAccess(paperId)
