@@ -1,0 +1,170 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { FolderKanban, RefreshCw, Plus, ShieldCheck } from 'lucide-react';
+import {
+  connectTeacherFirestore, listPersonalNewspapers, createPersonalNewspapers, listClassFolders,
+  type PersonalNewspaper, type ClassFolder,
+} from './lib/personalFirestore';
+import { getFirebaseConnection } from './lib/firebaseProvisioning';
+import {createStudentInvitation,makeInvitationLink} from './lib/personalInvitations';
+import PersonalNewspaperReview from './PersonalNewspaperReview';
+
+/**
+ * Transitional teacher-only personal data view.
+ *
+ * Never expose codes to students until the separate, authenticated student
+ * invitation gateway is deployed. This panel must not replace the existing
+ * classroom joining flow or imply collaboration is active.
+ */
+export default function PersonalNewspapersPanel({
+  session,showToast,
+}:{
+  session:{
+    userId:string;googleCredential?:string;googleEmail?:string;
+    schoolId:string;name:string;teacherType:string;grade?:number|null;
+    classNum?:number|null;grades?:number[];subjects?:string[];
+  };
+  showToast:(message:string,kind:string)=>void;
+}){
+  const [ready,setReady]=useState(false);
+  const [papers,setPapers]=useState<PersonalNewspaper[]>([]);
+  const [folders,setFolders]=useState<ClassFolder[]>([]);
+  const [selectedFolder,setSelectedFolder]=useState('');
+  const [count,setCount]=useState('2');
+  const [busy,setBusy]=useState(false);
+  const [inviteBusy,setInviteBusy]=useState<string|null>(null);
+  const [reviewPaper,setReviewPaper]=useState<PersonalNewspaper|null>(null);
+  const pendingRef=useRef<string|null>(null);
+  const connect=useCallback(async()=>{
+    const connection=getFirebaseConnection(session.userId);
+    if(!connection||connection.status!=='READY')
+      throw Error('개인 데이터베이스의 보안 설정을 먼저 완료해 주세요.');
+    if(!session.googleCredential)
+      throw Error('교사 Google 로그인이 필요합니다.');
+    return connectTeacherFirestore(connection,session.googleCredential,session.googleEmail);
+  },[session.userId,session.googleCredential,session.googleEmail]);
+  const refresh=useCallback(async()=>{
+    setBusy(true);
+    try{
+      const ctx=await connect();
+      const [allPapers,allFolders]=await Promise.all([listPersonalNewspapers(ctx),listClassFolders(ctx)]);
+      setPapers(allPapers.filter(x=>x.schoolId===session.schoolId));
+      setFolders(allFolders);
+      setSelectedFolder(previous=>allFolders.some(x=>x.id===previous)?previous:(allFolders[0]?.id||''));
+      setReady(true);
+    }catch(e:any){
+      setReady(false);
+      showToast('개인 저장 공간 확인 실패: '+e.message,'error');
+    }finally{setBusy(false);}
+  },[connect,session.schoolId,showToast]);
+  useEffect(()=>{
+    if(getFirebaseConnection(session.userId)?.status==='READY')void refresh();
+  },[refresh,session.userId]);
+  const invite=async(paper:PersonalNewspaper)=>{
+    if(inviteBusy)return;
+    setInviteBusy(paper.id);
+    try{
+      const ctx=await connect();
+      const connection=getFirebaseConnection(session.userId);
+      if(!connection)throw Error('프로젝트 연결 정보를 찾지 못했습니다.');
+      const id=await createStudentInvitation(ctx,paper.id,24);
+      const link=makeInvitationLink(connection,ctx.uid,id);
+      try{await navigator.clipboard.writeText(link);
+        showToast('개인 초대 링크를 복사했습니다. 학생에게 신문사 코드 '+paper.code+'도 별도로 안내해 주세요. 초대 링크는 24시간 유효합니다.','success');
+      }catch{
+        window.prompt('학생에게 전달할 일회용 초대 링크를 복사해 주세요.',link);
+      }
+    }catch(e:any){showToast('초대 링크 발급 실패: '+e.message,'error');}
+    finally{setInviteBusy(null);}
+  };
+  const create=async()=>{
+    if(busy)return;
+    const number=Number(count);
+    if(!Number.isInteger(number)||number<1||number>20){
+      showToast('추가할 신문사 수는 1~20 사이의 정수여야 합니다.','error');return;
+    }
+    if(!selectedFolder){showToast('먼저 학년도·학급 보관함을 만들고 목록을 불러와 선택하세요.','error');return;}
+    if(!window.confirm('선택한 학급 보관함에 신문사 '+number+'개를 새로 만듭니다. 기존 학생 접속 서비스에는 아직 공개되지 않습니다. 계속할까요?'))return;
+    setBusy(true);
+    const requestId=pendingRef.current||crypto.randomUUID();
+    pendingRef.current=requestId;
+    try{
+      const ctx=await connect();
+      const created=await createPersonalNewspapers(ctx,{
+        schoolId:session.schoolId,classFolderId:selectedFolder,teacherName:session.name,
+        teacherType:session.teacherType,grade:session.grade,
+        classNum:session.classNum,grades:session.grades,subjects:session.subjects,
+      },number,requestId);
+      if(created.length!==number)throw Error('요청 수량과 응답 결과가 다릅니다.');
+      setPapers((await listPersonalNewspapers(ctx)).filter(x=>x.schoolId===session.schoolId));
+      pendingRef.current=null;
+      setReady(true);
+      showToast('개인 저장 공간에 '+number+'개 생성 확인 완료','success');
+    }catch(e:any){
+      // Keep the request identifier for retry, so a network timeout cannot
+      // create duplicate documents when the earlier request did commit.
+      showToast('저장 실패 또는 결과 확인 필요: '+e.message+' (재시도 시 같은 요청 ID 유지)','error');
+    }finally{setBusy(false);}
+  };
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
+      <div className="flex items-center gap-2">
+        <FolderKanban className="w-5 h-5 text-indigo-700"/>
+        <h3 className="font-extrabold text-sm text-slate-900">개인 저장 공간의 신문사</h3>
+        <span className="text-[10px] bg-amber-100 text-amber-900 px-2 py-1 rounded-full">교사 전용</span>
+      </div>
+      <p className="text-xs text-slate-600 leading-relaxed">
+        선택한 학년도·학급의 신문사를 만들고 학생에게 일회용 링크를 전달할 수 있습니다.
+        학생 원고 제출·교사 피드백·발간은 이 저장 공간에서 연결됩니다. 학생에게는 개인 초대 링크와 해당 신문사의 4자리 코드를 함께 안내해 주세요. 기존 고급 지면 편집 기능은 통합 중입니다.
+      </p>
+      <div className="flex flex-wrap gap-2 items-center">
+        <button type="button" disabled={busy} onClick={refresh}
+          className="inline-flex gap-1 items-center rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold disabled:opacity-40">
+          <RefreshCw className="w-4 h-4"/> 개인 신문사 목록 확인
+        </button>
+        <label className="text-xs text-slate-700 font-bold">학년도·학급
+          <select className="ml-2 border border-slate-300 rounded-lg px-2 py-2"
+            value={selectedFolder} disabled={busy} onChange={e=>{setSelectedFolder(e.target.value);pendingRef.current=null;}}>
+            {!folders.length && <option value="">먼저 학급 보관함 생성</option>}
+            {folders.map(f=><option key={f.id} value={f.id}>{f.label}</option>)}
+          </select>
+        </label>
+        <label className="text-xs text-slate-700 font-bold">
+          추가 수
+          <input type="number" min="1" max="20" value={count} disabled={busy}
+            onChange={e=>{setCount(e.target.value);pendingRef.current=null;}}
+            className="ml-2 w-16 border border-slate-300 rounded-lg px-2 py-2"/>
+        </label>
+        <button type="button" disabled={busy} onClick={create}
+          className="inline-flex gap-1 items-center rounded-lg bg-indigo-800 text-white px-3 py-2 text-xs font-bold disabled:opacity-40">
+          <Plus className="w-4 h-4"/> 개인 보관함에 추가
+        </button>
+      </div>
+      {reviewPaper && <PersonalNewspaperReview
+        session={session} paper={reviewPaper} showToast={showToast}
+        onClose={()=>setReviewPaper(null)}/>}
+      {ready&&<div aria-live="polite" className="space-y-2">
+        <p className="flex gap-2 items-center text-xs font-bold text-emerald-900">
+          <ShieldCheck className="w-4 h-4"/> 선택한 학급 보관함 {papers.filter(p=>p.classFolderId===selectedFolder).length}개 · 이 학교 전체 {papers.length}개
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {papers.filter(p=>p.classFolderId===selectedFolder).map(p=><div key={p.id}
+            className="flex flex-wrap items-center gap-2 px-3 py-1.5 text-xs rounded-lg bg-indigo-50 border border-indigo-100 text-indigo-900">
+            <span>{p.title}</span>
+            <span className="rounded-md border border-indigo-300 bg-white px-2 py-1 font-mono font-extrabold tracking-[0.14em]" title="신문사 입장 코드 (학생에게 별도 안내)">
+              {p.code}
+            </span>
+            <button type="button" onClick={()=>setReviewPaper(p)}
+              className="rounded-lg bg-white border border-indigo-200 px-2 py-1 text-xs font-bold">
+              원고 검토·발간
+            </button>
+            <button type="button" disabled={!!inviteBusy} onClick={()=>invite(p)}
+              className="rounded-lg bg-white border border-indigo-200 px-2 py-1 text-xs font-bold disabled:opacity-40">
+              {inviteBusy===p.id?'발급 중…':'학생 일회용 초대 링크'}
+            </button>
+          </div>)}
+          {!papers.some(p=>p.classFolderId===selectedFolder)&&<span className="text-xs text-slate-500">선택한 학급 보관함에 아직 신문사가 없습니다.</span>}
+        </div>
+      </div>}
+    </section>
+  );
+}

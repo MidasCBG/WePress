@@ -1,0 +1,73 @@
+export type NewspaperDesign={
+  masthead:{
+    paperTitle:string;date:string;publishers:string;kicker:string;tagline:string;
+    accent:string;background:string;align:'left'|'center'|'right';titleSize:number;
+    logoDataUrl?:string;
+  };
+  fonts:Record<string,number>;
+};
+
+const colors=new Set(['#1c1917','#1e3a8a','#7c2d12','#14532d','#6b21a8','#be123c']);
+const backgrounds=new Set(['#f8f3e8','#ffffff','#f1f5f9','#fff7ed','#f0fdf4']);
+const clean=(s:unknown,max:number)=>typeof s==='string'?s.trim().slice(0,max):'';
+
+export function defaultDesign(title:string):NewspaperDesign{
+  return {masthead:{
+    paperTitle:clean(title,80)||'우리 반 신문',date:new Date().toISOString().slice(0,10),
+    publishers:'',kicker:'',tagline:'',accent:'#1c1917',background:'#f8f3e8',
+    align:'center',titleSize:28,logoDataUrl:''
+  },fonts:{}};
+}
+export const MAX_MASTHEAD_LOGO_CHARS=35000;
+export function validateMastheadLogo(value:unknown):string{
+  if(value===undefined||value===null||value==='')return '';
+  if(typeof value!=='string'||value.length>MAX_MASTHEAD_LOGO_CHARS||
+    !/^data:image\/png;base64,[a-zA-Z0-9+/]+={0,2}$/.test(value))
+    throw Error('신문 마크는 작은 PNG 이미지로 저장해 주세요.');
+  return value;
+}
+export async function compressMastheadLogo(file:File):Promise<string>{
+  if(!['image/png','image/jpeg','image/webp'].includes(file.type)||
+    file.size<1||file.size>5*1024*1024)
+    throw Error('신문 마크는 PNG·JPEG·WebP, 5MB 이하 이미지여야 합니다.');
+  const bitmap=await createImageBitmap(file);
+  try{
+    for(const size of [160,128,96,64,48]){
+      const scale=Math.min(1,size/Math.max(bitmap.width,bitmap.height));
+      const canvas=document.createElement('canvas');
+      canvas.width=Math.max(1,Math.round(bitmap.width*scale));
+      canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+      const context=canvas.getContext('2d');
+      if(!context)throw Error('이미지 크기 조절을 사용할 수 없습니다.');
+      context.drawImage(bitmap,0,0,canvas.width,canvas.height);
+      const result=canvas.toDataURL('image/png');
+      if(result.length<=MAX_MASTHEAD_LOGO_CHARS)return validateMastheadLogo(result);
+    }
+    throw Error('마크 이미지가 너무 복잡합니다. 간단한 이미지를 사용해 주세요.');
+  }finally{bitmap.close();}
+}
+export function validateDesign(raw:NewspaperDesign,allowedIds:Set<string>):NewspaperDesign{
+  if(!raw||!raw.masthead||typeof raw.fonts!=='object'||raw.fonts===null)
+    throw Error('신문 디자인 정보가 올바르지 않습니다.');
+  const h=raw.masthead;
+  const title=clean(h.paperTitle,80);
+  if(!title||title!==h.paperTitle||clean(h.date,10)!==h.date||
+    (h.date!==''&&!/^\d{4}-\d{2}-\d{2}$/.test(h.date))||
+    clean(h.publishers,160)!==h.publishers||
+    clean(h.kicker,100)!==h.kicker||
+    clean(h.tagline,140)!==h.tagline||
+    !colors.has(h.accent)||!backgrounds.has(h.background)||
+    !['left','center','right'].includes(h.align)||
+    !Number.isInteger(h.titleSize)||h.titleSize<18||h.titleSize>52)
+    throw Error('신문 헤드 디자인의 길이·색상·크기를 확인해 주세요.');
+  const logoDataUrl=validateMastheadLogo(h.logoDataUrl);
+  const fonts:Record<string,number>={};
+  for(const [id,size] of Object.entries(raw.fonts)){
+    if(!allowedIds.has(id)||!Number.isInteger(size)||size<8||size>18)
+      throw Error('기사 글자 크기는 8~18px 범위로 지정해 주세요.');
+    fonts[id]=size;
+  }
+  return {masthead:{paperTitle:title,date:h.date,publishers:h.publishers,
+    kicker:h.kicker,tagline:h.tagline,accent:h.accent,
+    background:h.background,align:h.align,titleSize:h.titleSize,logoDataUrl},fonts};
+}

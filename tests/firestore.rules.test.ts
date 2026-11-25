@@ -1,0 +1,1122 @@
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
+import { collection, doc, getDoc, getDocs, setDoc, updateDoc, onSnapshot, Timestamp, serverTimestamp } from 'firebase/firestore';
+import { ownerPinnedRules, isDefaultDenyRules } from '../src/lib/firebaseFirestoreSetup';
+import { assertNewspaperCount, createPersonalNewspapers, savePersonalArticle, listPersonalArticles, savePersonalLayout, validateClassFolder } from '../src/lib/personalFirestore';
+import {initialLayout,loadEditorialSnapshot,saveEditorialLayout,publishEditorial,validateLayout,correctEditorialArticle,requestArticleRevision} from '../src/lib/personalEditorial';
+import {adjustPageItem,applyPageAdjustment,hitTestOverlap} from '../src/lib/personalPageGeometry';
+import {snapLayout,placeArticle,removeArticle,resizeBoundary,fontSizeForArticle,estimateOverflow} from '../src/lib/personalMagneticLayout';
+import {defaultDesign,validateDesign} from '../src/lib/personalDesign';
+import {buildSharedPreview} from '../src/lib/personalSharedPreview';
+import {createNewspaperSlots,assignArticle,vacateSlot,restoreReserved,slotArticles,validateSlots,resizeSlotEdge} from '../src/lib/personalSlots';
+import {validateMastheadLogo,MAX_MASTHEAD_LOGO_CHARS} from '../src/lib/personalDesign';
+import {setPersonalStudentEditor,submitEditorProposal,swapEditorSlots,readEditorProposal,applyEditorProposal,dismissEditorProposal} from '../src/lib/personalEditorDelegation';
+import {electSelfAsEditor,transferEditor,beginEditorSession,commitEditorDesign,editingIsActive,normalizeSharedView} from '../src/lib/personalEditorWorkspace';
+import {editorDraftKey,parseEditorDraft,EDITOR_DRAFT_FORMAT,EDITOR_DRAFT_LIFETIME_MS} from '../src/lib/personalEditorDraft';
+import {normalizeNewspaperCode,confirmStudentNewspaperCode} from '../src/lib/personalJoinCode';
+import {preparePrintableNewspaper} from '../src/lib/personalPrint';
+import {measuredOverflow,inspectRenderedNewspaper,printOverflowMessage} from '../src/lib/personalPrintPreflight';
+import {articleRevisionToken,saveMyPersonalArticle,getMyPersonalArticle} from '../src/lib/personalStudent';
+import {listStudentInvitations,revokeStudentInvitation} from '../src/lib/personalInvitations';
+import {createPersonalSurvey,listPersonalSurveys,getMySurveyAnswer,submitMySurveyAnswer,listTeacherSurveyResults,setSurveyActive,validateSurvey} from '../src/lib/personalSurveys';
+import {validatePreviewImageData,saveMyArticlePhoto,getMyArticlePhoto,deleteMyArticlePhoto,MAX_IMAGE_DATA_URL_CHARS,listTeacherArticlePhotos} from '../src/lib/personalPhotos';
+
+const projectId='demo-wepress-owner-security';
+let env:any;
+
+before(async()=>{
+  env=await initializeTestEnvironment({
+    projectId,
+    firestore:{rules:ownerPinnedRules('teacher-uid-a')},
+  });
+});
+after(async()=>{if(env)await env.cleanup();});
+
+test('owner may write and read own teacher data',async()=>{
+  const ctx=env.authenticatedContext('teacher-uid-a',{
+    firebase:{sign_in_provider:'google.com'}
+  });
+  const ref=doc(ctx.firestore(),'teachers','teacher-uid-a','classrooms','2027-g6-c3');
+  await assertSucceeds(setDoc(ref,{year:2027,grade:6,classNum:3}));
+  const snapshot=await assertSucceeds(getDoc(ref));
+  assert.equal(snapshot.data()?.year,2027);
+});
+
+test('another Google user may not create a competing tenant in same project',async()=>{
+  const ctx=env.authenticatedContext('teacher-uid-b',{
+    firebase:{sign_in_provider:'google.com'}
+  });
+  await assertFails(setDoc(doc(ctx.firestore(),'teachers','teacher-uid-b'),{owner:true}));
+  await assertFails(getDoc(doc(ctx.firestore(),'teachers','teacher-uid-a')));
+});
+
+test('owner cannot access arbitrary paths outside personal teacher namespace',async()=>{
+  const ctx=env.authenticatedContext('teacher-uid-a',{
+    firebase:{sign_in_provider:'google.com'}
+  });
+  await assertFails(setDoc(doc(ctx.firestore(),'public','leak'),{private:true}));
+});
+
+test('password or anonymous auth cannot read owner documents',async()=>{
+  const anonymous=env.unauthenticatedContext();
+  const notGoogle=env.authenticatedContext('teacher-uid-a',{
+    firebase:{sign_in_provider:'password'}
+  });
+  await assertFails(getDoc(doc(anonymous.firestore(),'teachers','teacher-uid-a')));
+  await assertFails(getDoc(doc(notGoogle.firestore(),'teachers','teacher-uid-a')));
+});
+
+test('repository default rules deny everyone',()=>{
+  const rules=readFileSync('firestore.rules','utf8');
+  assert.match(rules,/allow read, write: if false;/);
+  assert.doesNotMatch(rules,/allow read, write: if owner\(/);
+});
+
+test('newspaper quantity and class folder validation',()=>{
+  for(const count of [1,2,9,20])assert.equal(assertNewspaperCount(count),count);
+  for(const count of [0,-1,21,1.5,'two',null])assert.throws(()=>assertNewspaperCount(count));
+  assert.equal(validateClassFolder(2027,6,3).id,'2027-g6-c3');
+  assert.throws(()=>validateClassFolder(2027,7,1));
+});
+
+test('atomic creation writes exactly two papers and request replay writes zero',async()=>{
+  const db=env.authenticatedContext('teacher-uid-a',{
+    firebase:{sign_in_provider:'google.com'}
+  }).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db,user:{uid:'teacher-uid-a'}} as any;
+  const folderRef=doc(db,'teachers','teacher-uid-a','classrooms','2027-g6-c3');
+  await setDoc(folderRef,{id:'2027-g6-c3',year:2027,grade:6,classNum:3});
+  const draft={
+    classFolderId:'2027-g6-c3', schoolId:'test-school', teacherName:'Teacher',
+    teacherType:'HOMEROOM',grade:6,classNum:3,
+  };
+  const requestId=crypto.randomUUID();
+  const created=await createPersonalNewspapers(ctx,draft,2,requestId);
+  assert.equal(created.length,2);
+  const papersRef=collection(db,'teachers','teacher-uid-a','newspapers');
+  const saved=await getDocs(papersRef);
+  assert.equal(saved.size,2);
+  const again=await createPersonalNewspapers(ctx,draft,2,requestId);
+  assert.deepEqual(again.map(x=>x.id),created.map(x=>x.id));
+  assert.equal((await getDocs(papersRef)).size,2);
+  await assert.rejects(()=>createPersonalNewspapers(ctx,draft,9,requestId));
+  await assert.rejects(()=>createPersonalNewspapers(ctx,{...draft,classFolderId:'2028-g5-c1'},1,crypto.randomUUID()));
+
+  const next=await createPersonalNewspapers(ctx,draft,9,crypto.randomUUID());
+  assert.equal(next.length,9);
+  assert.equal((await getDocs(papersRef)).size,11);
+});
+
+test('teacher can save article and layout while another teacher cannot read them',async()=>{
+  const db=env.authenticatedContext('teacher-uid-a',{
+    firebase:{sign_in_provider:'google.com'}
+  }).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(ctx,{
+    classFolderId:'2027-g6-c3',schoolId:'test-school',teacherName:'Teacher',
+    teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  await savePersonalArticle(ctx,{
+    id:'article-1',newspaperId:paper.id,authorId:'student-1',
+    authorName:'Test student',title:'Our class',content:'Hello',submitted:true
+  });
+  const articles=await listPersonalArticles(ctx,paper.id);
+  assert.equal(articles.length,1);
+  assert.equal(articles[0].content,'Hello');
+  await savePersonalLayout(ctx,paper.id,[{articleId:'article-1',x:0,y:0}],[],'EDITING');
+  const paperDoc=await getDoc(doc(db,'teachers','teacher-uid-a','newspapers',paper.id));
+  assert.equal(paperDoc.data()?.status,'EDITING');
+  const other=env.authenticatedContext('teacher-uid-b',{
+    firebase:{sign_in_provider:'google.com'}
+  }).firestore();
+  await assertFails(getDoc(doc(other,'teachers','teacher-uid-a','newspapers',paper.id,'articles','article-1')));
+});
+
+test('one-use anonymous invitation only grants own article in one newspaper',async()=>{
+  const ownerDb=env.authenticatedContext('teacher-uid-a',{
+    firebase:{sign_in_provider:'google.com'}
+  }).firestore();
+  const other=env.authenticatedContext('student-other',{
+    firebase:{sign_in_provider:'anonymous'}
+  }).firestore();
+  const student=env.authenticatedContext('student-invited',{
+    firebase:{sign_in_provider:'anonymous'}
+  }).firestore();
+  const teacherRoot=['teachers','teacher-uid-a'];
+  const paperId='paper-invite-1';
+  const paper=doc(ownerDb,...teacherRoot,'newspapers',paperId);
+  await setDoc(paper,{schoolId:'test-school',classFolderId:'2027-g6-c3',status:'WRITING',
+    code:'9876',memos:[{note:'teacher-only'}]});
+  await setDoc(doc(ownerDb,...teacherRoot,'publicPapers',paperId),{
+    title:'Public newspaper',status:'WRITING'
+  });
+  const expiresAt=Timestamp.fromMillis(Date.now()+3600000);
+  const accessExpiresAt=Timestamp.fromMillis(Date.now()+90*24*3600000);
+  const invite=doc(ownerDb,...teacherRoot,'invitations','single-use-invite-1');
+  await setDoc(invite,{
+    projectId,teacherUid:'teacher-uid-a',schoolId:'test-school',
+    classFolderId:'2027-g6-c3',newspaperId:paperId,expiresAt,accessExpiresAt,
+    studentUid:null,status:'open'
+  });
+  const inviteStudent=doc(student,...teacherRoot,'invitations','single-use-invite-1');
+  await assertSucceeds(getDoc(inviteStudent));
+  await assertSucceeds(updateDoc(inviteStudent,{studentUid:'student-invited',status:'claimed'}));
+  await assertFails(updateDoc(doc(other,...teacherRoot,'invitations','single-use-invite-1'),{
+    studentUid:'student-other',status:'claimed'
+  }));
+  const access=doc(student,...teacherRoot,'studentAccess','student-invited');
+  await assertSucceeds(setDoc(access,{
+    invitationId:'single-use-invite-1',newspaperId:paperId,
+    active:true,expiresAt:accessExpiresAt
+  }));
+  await assertFails(getDoc(doc(student,...teacherRoot,'newspapers',paperId)));
+  const visible=await assertSucceeds(getDoc(doc(student,...teacherRoot,'publicPapers',paperId)));
+  assert.equal(visible.data()?.title,'Public newspaper');
+  assert.equal(visible.data()?.code,undefined);
+  assert.equal(visible.data()?.memos,undefined);
+  await assertFails(getDoc(doc(student,...teacherRoot,'publicPapers','another-paper')));
+  const article=doc(student,...teacherRoot,'newspapers',paperId,'articles','student-invited');
+  const empty=await assertSucceeds(getDoc(article));
+  assert.equal(empty.exists(),false);
+  await assertSucceeds(setDoc(article,{
+    authorUid:'student-invited',title:'Hello class',subtitle:'Our shared news',content:'My own article',
+    submitted:false,updatedAt:serverTimestamp()
+  }));
+  const saved=await assertSucceeds(getDoc(article));
+  assert.equal(saved.data()?.content,'My own article');
+  assert.equal(saved.data()?.subtitle,'Our shared news');
+  await assertFails(setDoc(doc(student,...teacherRoot,'newspapers',paperId,'articles','other-student'),{
+    authorUid:'other-student',title:'Spoofed',content:'Disallowed',submitted:true,
+    updatedAt:serverTimestamp()
+  }));
+  await assertFails(updateDoc(article,{authorUid:'other-student'}));
+  await assertFails(updateDoc(article,{subtitle:'X'.repeat(251),updatedAt:serverTimestamp()}));
+  await assertFails(setDoc(doc(other,...teacherRoot,'studentAccess','student-other'),{
+    invitationId:'single-use-invite-1',newspaperId:paperId,
+    active:true,expiresAt:accessExpiresAt
+  }));
+  await assertFails(getDoc(doc(other,...teacherRoot,'newspapers',paperId)));
+  await updateDoc(paper,{status:'PUBLISHED'});
+  await updateDoc(doc(ownerDb,...teacherRoot,'publicPapers',paperId),{status:'PUBLISHED'});
+  await assertFails(updateDoc(article,{title:'Unauthorized after publication',updatedAt:serverTimestamp()}));
+  await updateDoc(doc(ownerDb,...teacherRoot,'studentAccess','student-invited'),{active:false});
+  await assertFails(getDoc(doc(student,...teacherRoot,'publicPapers',paperId)));
+});
+
+test('editorial layout is version checked, publishes atomically and locks after publication',async()=>{
+  const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(ctx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',
+    teacherName:'Teacher',teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  const articleRef=doc(owner,'teachers','teacher-uid-a','newspapers',paper.id,'articles','author-uid');
+  await setDoc(articleRef,{
+    authorUid:'author-uid',title:'Test article',content:'Article text',
+    submitted:true,updatedAt:serverTimestamp()
+  });
+  const before=await loadEditorialSnapshot(ctx,paper.id);
+  const layout=initialLayout(before.articles);
+  assert.equal(layout.length,1);
+  assert.equal(layout[0].width,50);
+  const nextVersion=await saveEditorialLayout(ctx,paper.id,layout,before.version);
+  assert.equal(nextVersion,before.version+1);
+  await assert.rejects(()=>saveEditorialLayout(ctx,paper.id,layout,before.version),/다른 화면/);
+  await assert.rejects(()=>publishEditorial(ctx,paper.id,before.version),/갱신/);
+  await publishEditorial(ctx,paper.id,nextVersion);
+  const after=await loadEditorialSnapshot(ctx,paper.id);
+  assert.equal(after.status,'PUBLISHED');
+  assert.equal(after.version,nextVersion+1);
+  await assert.rejects(()=>publishEditorial(ctx,paper.id,after.version),/이미 발간/);
+  await assert.rejects(()=>saveEditorialLayout(ctx,paper.id,layout,after.version),/이미 발간/);
+  assert.throws(()=>validateLayout([{articleId:'not-present',x:0,y:0,width:50,height:50}],new Set(['author-uid'])));
+  assert.throws(()=>validateLayout([{articleId:'author-uid',x:60,y:0,width:50,height:50}],new Set(['author-uid'])));
+});
+
+test('unsubmitted articles cannot be placed on the published page',async()=>{
+  const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(ctx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',
+    teacherName:'Teacher',teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  await setDoc(doc(owner,'teachers','teacher-uid-a','newspapers',paper.id,'articles','draft-only'),{
+    authorUid:'draft-only',title:'Not submitted',content:'Draft',submitted:false
+  });
+  const snapshot=await loadEditorialSnapshot(ctx,paper.id);
+  await assert.rejects(()=>saveEditorialLayout(ctx,paper.id,
+    [{articleId:'draft-only',x:0,y:0,width:50,height:50}],snapshot.version),/잘못된 기사/);
+  await assert.rejects(()=>publishEditorial(ctx,paper.id,snapshot.version),/기사 한 개 이상/);
+});
+
+test('teacher article correction is version-locked and frozen after final publication',async()=>{
+  const db=env.authenticatedContext('teacher-uid-a',{
+    firebase:{sign_in_provider:'google.com'}
+  }).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(ctx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',
+    teacherName:'Teacher',teacherType:'HOMEROOM',grade:6,classNum:3,
+  },1,crypto.randomUUID());
+  const article=doc(db,'teachers','teacher-uid-a','newspapers',paper.id,'articles','student-correct');
+  await setDoc(article,{authorUid:'student-correct',title:'Before',
+    content:'Initial text',submitted:true,updatedAt:serverTimestamp()});
+  const start=await loadEditorialSnapshot(ctx,paper.id);
+  const updated=await correctEditorialArticle(ctx,paper.id,'student-correct','After','Corrected text',start.version,start.articles[0].updatedAtToken);
+  assert.equal(updated,start.version+1);
+  assert.equal((await getDoc(article)).data()?.content,'Corrected text');
+  await assert.rejects(()=>correctEditorialArticle(ctx,paper.id,'student-correct','Stale','No',start.version,start.articles[0].updatedAtToken),/다른 화면/);
+  const layout=initialLayout((await loadEditorialSnapshot(ctx,paper.id)).articles);
+  const layoutVersion=await saveEditorialLayout(ctx,paper.id,layout,updated);
+  await publishEditorial(ctx,paper.id,layoutVersion);
+  const publishedArticle=(await loadEditorialSnapshot(ctx,paper.id)).articles[0];
+  await assert.rejects(()=>correctEditorialArticle(ctx,paper.id,'student-correct','Too late','No',layoutVersion+1,publishedArticle.updatedAtToken),/최종 발간/);
+});
+
+test('teacher feedback appears only on invited author article, revision blocks publication until resubmitted',async()=>{
+  const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const student=env.authenticatedContext('feedback-student',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const stranger=env.authenticatedContext('feedback-stranger',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const root=['teachers','teacher-uid-a'];
+  const ctx={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(ctx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',
+    teacherName:'Teacher',teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  const expiresAt=Timestamp.fromMillis(Date.now()+3600000);
+  const accessExpiresAt=Timestamp.fromMillis(Date.now()+86400000);
+  await setDoc(doc(owner,...root,'invitations','feedback-invite'),{
+    projectId,teacherUid:'teacher-uid-a',schoolId:'test-school',
+    classFolderId:'2027-g6-c3',newspaperId:paper.id,
+    expiresAt,accessExpiresAt,status:'claimed',studentUid:'feedback-student'
+  });
+  await setDoc(doc(owner,...root,'studentAccess','feedback-student'),{
+    invitationId:'feedback-invite',newspaperId:paper.id,
+    active:true,expiresAt:accessExpiresAt
+  });
+  const article=doc(student,...root,'newspapers',paper.id,'articles','feedback-student');
+  await assertSucceeds(setDoc(article,{
+    authorUid:'feedback-student',title:'Initial',content:'Draft',
+    submitted:true,updatedAt:serverTimestamp()
+  }));
+  const initial=await loadEditorialSnapshot(ctx,paper.id);
+  // The student may edit while the teacher's old snapshot is open.
+  await assertSucceeds(updateDoc(article,{content:'Student changed this',updatedAt:serverTimestamp()}));
+  await assert.rejects(()=>requestArticleRevision(ctx,paper.id,'feedback-student',
+    'Old feedback',initial.version,initial.articles[0].updatedAtToken),/그사이 원고/);
+  const fresh=await loadEditorialSnapshot(ctx,paper.id);
+  const v=await requestArticleRevision(ctx,paper.id,'feedback-student',
+    '본문을 보완해 주세요.',fresh.version,fresh.articles[0].updatedAtToken);
+  const feedback=await assertSucceeds(getDoc(article));
+  assert.equal(feedback.data()?.teacherFeedback,'본문을 보완해 주세요.');
+  assert.equal(feedback.data()?.submitted,false);
+  await assertFails(getDoc(doc(stranger,...root,'newspapers',paper.id,'articles','feedback-student')));
+  const layout=[{articleId:'feedback-student',x:0,y:0,width:50,height:100}];
+  await assert.rejects(()=>saveEditorialLayout(ctx,paper.id,layout,v),/잘못된 기사/);
+  await assertSucceeds(updateDoc(article,{content:'Revised copy',submitted:true,updatedAt:serverTimestamp()}));
+  const savedVersion=await saveEditorialLayout(ctx,paper.id,layout,v);
+  await publishEditorial(ctx,paper.id,savedVersion);
+  await assertFails(updateDoc(article,{content:'Too late',updatedAt:serverTimestamp()}));
+});
+
+test('automatic rules replacement allows only a strict deny-all default',()=>{
+  assert.equal(isDefaultDenyRules(`rules_version = '2';
+    service cloud.firestore {
+      match /databases/{database}/documents {
+        match /{document=**} { allow read, write: if false; }
+      }
+    }`),true);
+  assert.equal(isDefaultDenyRules(`rules_version = '2';
+    service cloud.firestore {
+      match /databases/{database}/documents {
+        match /{document=**} { allow read, write: if true; }
+      }
+    }`),false);
+  assert.equal(isDefaultDenyRules(`rules_version = '2';
+    service cloud.firestore {
+      match /databases/{database}/documents {
+        match /{document=**} { allow read, write: if false; }
+        match /public/{docId} { allow read: if true; }
+      }
+    }`),false);
+});
+
+test('student draft saves reject stale revisions after teacher edits and another browser save',async()=>{
+  const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const student=env.authenticatedContext('optimistic-student',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const root=['teachers','teacher-uid-a'];
+  const ctx={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(ctx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',
+    teacherName:'Teacher',teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  const expiresAt=Timestamp.fromMillis(Date.now()+3600000);
+  const accessExpiresAt=Timestamp.fromMillis(Date.now()+86400000);
+  await setDoc(doc(owner,...root,'invitations','optimistic-invite'),{
+    projectId,teacherUid:'teacher-uid-a',schoolId:'test-school',
+    classFolderId:'2027-g6-c3',newspaperId:paper.id,
+    status:'claimed',studentUid:'optimistic-student',expiresAt,accessExpiresAt
+  });
+  await setDoc(doc(owner,...root,'studentAccess','optimistic-student'),{
+    invitationId:'optimistic-invite',newspaperId:paper.id,
+    active:true,expiresAt:accessExpiresAt
+  });
+  const personal={link:{teacherUid:'teacher-uid-a'},uid:'optimistic-student',paperId:paper.id,db:student} as any;
+  const form={title:'Original',subtitle:'Subtitle',content:'First text',submitted:false};
+  const v1=await saveMyPersonalArticle(personal,form,null);
+  assert.ok(v1);
+  const saved=await getMyPersonalArticle(personal);
+  assert.equal(saved?.revisionToken,v1);
+  assert.equal(saved?.subtitle,'Subtitle');
+  await assert.rejects(()=>saveMyPersonalArticle(personal,{...form,content:'Stale write'},null),/다른 화면/);
+  await updateDoc(doc(owner,...root,'newspapers',paper.id,'articles','optimistic-student'),{
+    title:'Teacher correction',updatedAt:serverTimestamp()
+  });
+  await assert.rejects(()=>saveMyPersonalArticle(personal,{...form,content:'Overwritten'},v1),/다른 화면/);
+  const latest=await getMyPersonalArticle(personal);
+  assert.equal(latest?.title,'Teacher correction');
+  const next=await saveMyPersonalArticle(personal,{...form,title:'Student revision',content:'Revised safely'},latest?.revisionToken||null);
+  assert.notEqual(next,v1);
+  assert.equal((await getMyPersonalArticle(personal))?.content,'Revised safely');
+});
+
+test('teacher revokes an unused invite and cannot revoke another paper invite',async()=>{
+  const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  const ref=doc(owner,'teachers','teacher-uid-a','invitations','revokable-unused');
+  await setDoc(ref,{
+    newspaperId:'paper-a',status:'open',studentUid:null,
+    expiresAt:Timestamp.fromMillis(Date.now()+3600000),
+    accessExpiresAt:Timestamp.fromMillis(Date.now()+86400000),
+  });
+  assert.equal((await listStudentInvitations(ctx,'paper-a')).some(i=>i.id==='revokable-unused'),true);
+  await assert.rejects(()=>revokeStudentInvitation(ctx,'paper-b','revokable-unused'),/이 신문사/);
+  await revokeStudentInvitation(ctx,'paper-a','revokable-unused');
+  assert.equal((await getDoc(ref)).data()?.status,'revoked');
+});
+
+test('teacher cancellation of claimed invitation also disables student access',async()=>{
+  const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const student=env.authenticatedContext('cancelled-student',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  const inviteRef=doc(owner,'teachers','teacher-uid-a','invitations','cancelled-invite');
+  const expiresAt=Timestamp.fromMillis(Date.now()+3600000);
+  const accessExpiresAt=Timestamp.fromMillis(Date.now()+86400000);
+  await setDoc(inviteRef,{
+    newspaperId:'paper-cancel',status:'claimed',studentUid:'cancelled-student',
+    expiresAt,accessExpiresAt
+  });
+  const accessRef=doc(owner,'teachers','teacher-uid-a','studentAccess','cancelled-student');
+  await setDoc(accessRef,{
+    invitationId:'cancelled-invite',newspaperId:'paper-cancel',
+    active:true,expiresAt:accessExpiresAt
+  });
+  await setDoc(doc(owner,'teachers','teacher-uid-a','publicPapers','paper-cancel'),{
+    title:'Safe public title',status:'WRITING',
+  });
+  const studentPaper=doc(student,'teachers','teacher-uid-a','publicPapers','paper-cancel');
+  await assertSucceeds(getDoc(studentPaper));
+  await revokeStudentInvitation(ctx,'paper-cancel','cancelled-invite');
+  assert.equal((await getDoc(inviteRef)).data()?.status,'revoked');
+  assert.equal((await getDoc(accessRef)).data()?.active,false);
+  await assertFails(getDoc(studentPaper));
+});
+
+test('personal surveys only expose question and own answer, not classmates responses',async()=>{
+  const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const student=env.authenticatedContext('survey-student',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const outsider=env.authenticatedContext('survey-stranger',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const root=['teachers','teacher-uid-a'];
+  const ctx={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(ctx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',
+    teacherName:'Teacher',teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  const expiresAt=Timestamp.fromMillis(Date.now()+3600000);
+  const accessExpiresAt=Timestamp.fromMillis(Date.now()+86400000);
+  const invitationId='survey-invite-1';
+  await setDoc(doc(owner,...root,'invitations',invitationId),{
+    projectId,teacherUid:'teacher-uid-a',schoolId:'test-school',
+    classFolderId:'2027-g6-c3',newspaperId:paper.id,
+    status:'claimed',studentUid:'survey-student',expiresAt,accessExpiresAt
+  });
+  await setDoc(doc(owner,...root,'studentAccess','survey-student'),{
+    invitationId,newspaperId:paper.id,active:true,expiresAt:accessExpiresAt
+  });
+  const surveyId=await createPersonalSurvey(ctx,paper.id,
+    '가장 좋아하는 활동은 무엇인가요?',['독서','운동','음악']);
+  const studentCtx={uid:'survey-student',paperId:paper.id,db:student,
+    link:{teacherUid:'teacher-uid-a'}} as any;
+  const strangerCtx={uid:'survey-stranger',paperId:paper.id,db:outsider,
+    link:{teacherUid:'teacher-uid-a'}} as any;
+  assert.equal((await listPersonalSurveys(studentCtx)).length,1);
+  assert.equal(await getMySurveyAnswer(studentCtx,surveyId),null);
+  await assert.rejects(()=>listPersonalSurveys(strangerCtx));
+  assert.equal((await listTeacherSurveyResults(ctx,paper.id))[0].total,0);
+  await submitMySurveyAnswer(studentCtx,surveyId,1);
+  assert.equal(await getMySurveyAnswer(studentCtx,surveyId),1);
+  await assert.rejects(()=>submitMySurveyAnswer(studentCtx,surveyId,0),/이미 참여/);
+  const results=await listTeacherSurveyResults(ctx,paper.id);
+  assert.equal(results[0].total,1);
+  assert.deepEqual(results[0].counts,[0,1,0]);
+  await assertFails(getDoc(doc(outsider,...root,'newspapers',paper.id,'surveys',surveyId,'responses','survey-student')));
+  await assertFails(getDocs(collection(student,...root,'newspapers',paper.id,'surveys',surveyId,'responses')));
+  await assertFails(setDoc(doc(student,...root,'newspapers',paper.id,'surveys',surveyId,'responses','another-person'),{
+    choice:0,answeredAt:serverTimestamp()
+  }));
+  // A second approved student must still not read the first student's answer.
+  const second=env.authenticatedContext('survey-student-2',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  await setDoc(doc(owner,...root,'studentAccess','survey-student-2'),{
+    invitationId:'second-survey-invite',newspaperId:paper.id,
+    active:true,expiresAt:accessExpiresAt
+  });
+  const secondCtx={uid:'survey-student-2',paperId:paper.id,db:second,
+    link:{teacherUid:'teacher-uid-a'}} as any;
+  await assertFails(getDoc(doc(second,...root,'newspapers',paper.id,'surveys',
+    surveyId,'responses','survey-student')));
+  await setSurveyActive(ctx,paper.id,surveyId,false);
+  await assert.rejects(()=>submitMySurveyAnswer(secondCtx,surveyId,2));
+  assert.equal((await listTeacherSurveyResults(ctx,paper.id))[0].total,1);
+});
+
+test('survey validation rejects duplicate and out-of-range options, school publication blocks answers',async()=>{
+  assert.deepEqual(validateSurvey('  Question?  ',[' A ',' B ']),{
+    question:'Question?',options:['A','B']
+  });
+  assert.throws(()=>validateSurvey('Q',['Same','Same']));
+  assert.throws(()=>validateSurvey('Q',['Only one']));
+  assert.throws(()=>validateSurvey('Q',['A','B','C','D','E','F','G']));
+  const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(ctx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',
+    teacherName:'Teacher',teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  await updateDoc(doc(owner,'teachers','teacher-uid-a','newspapers',paper.id),{status:'PUBLISHED'});
+  await assert.rejects(()=>createPersonalSurvey(ctx,paper.id,'After publishing',['Yes','No']),/이미 발간/);
+});
+
+test('photo previews are accessible only to author and teacher, bounded and frozen after publication',async()=>{
+  const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const student=env.authenticatedContext('photo-student',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const other=env.authenticatedContext('photo-other',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(ctx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',teacherName:'Teacher',
+    teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  const root=['teachers','teacher-uid-a'];
+  const expiresAt=Timestamp.fromMillis(Date.now()+3600000);
+  const accessExpiresAt=Timestamp.fromMillis(Date.now()+86400000);
+  await setDoc(doc(owner,...root,'invitations','photo-invite'),{
+    projectId,teacherUid:'teacher-uid-a',schoolId:'test-school',
+    classFolderId:'2027-g6-c3',newspaperId:paper.id,
+    status:'claimed',studentUid:'photo-student',expiresAt,accessExpiresAt
+  });
+  await setDoc(doc(owner,...root,'studentAccess','photo-student'),{
+    invitationId:'photo-invite',newspaperId:paper.id,active:true,expiresAt:accessExpiresAt
+  });
+  const personal={uid:'photo-student',paperId:paper.id,db:student,
+    link:{teacherUid:'teacher-uid-a'}} as any;
+  const preview='data:image/jpeg;base64,'+'a'.repeat(96);
+  validatePreviewImageData(preview);
+  assert.throws(()=>validatePreviewImageData('data:image/svg+xml;base64,PHN2Zz4='));
+  assert.throws(()=>validatePreviewImageData('data:image/jpeg;base64,'+'a'.repeat(MAX_IMAGE_DATA_URL_CHARS)));
+  await saveMyArticlePhoto(personal,preview);
+  assert.equal(await getMyArticlePhoto(personal),preview);
+  assert.equal((await listTeacherArticlePhotos(ctx,paper.id)).length,1);
+  await assertFails(getDoc(doc(other,...root,'newspapers',paper.id,'articleImages','photo-student')));
+  await assertFails(getDocs(collection(student,...root,'newspapers',paper.id,'articleImages')));
+  await assertFails(setDoc(doc(student,...root,'newspapers',paper.id,'articleImages','photo-other'),{
+    dataUrl:preview,updatedAt:serverTimestamp()
+  }));
+  await assertFails(setDoc(doc(student,...root,'newspapers',paper.id,'articleImages','photo-student'),{
+    dataUrl:'data:image/png;base64,aGVsbG8=',updatedAt:serverTimestamp()
+  }));
+  await updateDoc(doc(owner,...root,'newspapers',paper.id),{status:'PUBLISHED'});
+  await assertFails(setDoc(doc(student,...root,'newspapers',paper.id,'articleImages','photo-student'),{
+    dataUrl:preview,updatedAt:serverTimestamp()
+  }));
+  await assert.rejects(()=>deleteMyArticlePhoto(personal));
+});
+
+test('personal canvas keeps draggable and resizable articles within page bounds',()=>{
+  const a={articleId:'a',x:0,y:0,width:50,height:50};
+  const b={articleId:'b',x:50,y:0,width:50,height:50};
+  assert.deepEqual(adjustPageItem(a,500,-50,'move'),{...a,x:50,y:0});
+  assert.deepEqual(adjustPageItem(a,500,500,'resize'),{...a,width:100,height:100});
+  assert.deepEqual(adjustPageItem(b,-90,-90,'resize'),{...b,width:10,height:10});
+  assert.equal(hitTestOverlap(a,b),false);
+  assert.equal(hitTestOverlap(a,{...b,x:49}),true);
+  const valid=applyPageAdjustment([a,b],'a',0,50,'move');
+  assert.equal(valid[0].y,50);
+  assert.equal(valid[1].x,50);
+  const invalid=applyPageAdjustment([a,b],'a',25,0,'move');
+  assert.equal(invalid[0].x,0);
+  assert.throws(()=>validateLayout([a,{...b,x:49}],new Set(['a','b'])),/서로 겹칩니다/);
+  assert.throws(()=>adjustPageItem(a,Number.NaN,0,'move'));
+});
+
+test('magnetic article swap and sidebar insertion reflow without any gaps',()=>{
+  let layout=snapLayout(['a','b','c','d']);
+  assert.deepEqual(layout.map(x=>[x.x,x.y,x.width,x.height]),[
+    [0,0,50,50],[50,0,50,50],[0,50,50,50],[50,50,50,50]]);
+  layout=placeArticle(layout,'a','d');
+  assert.deepEqual(layout.map(x=>x.articleId),['d','b','c','a']);
+  layout=placeArticle(layout,'e','c');
+  assert.deepEqual(layout.map(x=>x.articleId),['d','b','e','c','a']);
+  layout=removeArticle(layout,'b');
+  assert.deepEqual(layout.map(x=>x.articleId),['d','e','c','a']);
+  assert.doesNotThrow(()=>validateLayout(layout,new Set(layout.map(x=>x.articleId))));
+  assert.throws(()=>snapLayout(Array.from({length:13},(_,i)=>'id'+i)),/최대 12개/);
+});
+test('magnetic edges resize shared column and adjacent row without overlaps',()=>{
+  const initial=snapLayout(['a','b','c','d']);
+  const width=resizeBoundary(initial,'a','right',15);
+  assert.equal(width[0].width,65);
+  assert.equal(width[1].x,65);
+  assert.equal(width[1].width,35);
+  const height=resizeBoundary(initial,'a','bottom',10);
+  assert.equal(height[0].height,60);
+  assert.equal(height[1].height,60);
+  assert.equal(height[2].y,60);
+  assert.equal(height[2].height,40);
+  assert.deepEqual(resizeBoundary(initial,'a','left',20),initial);
+  assert.doesNotThrow(()=>validateLayout(height,new Set(['a','b','c','d'])));
+});
+test('masthead and article font settings validate and warn about overflow',()=>{
+  const design=defaultDesign('우리 반 신문');
+  design.masthead.publishers='편집부';
+  design.fonts.a=10;
+  assert.equal(validateDesign(design,new Set(['a'])).fonts.a,10);
+  assert.equal(fontSizeForArticle(design.fonts,'a'),10);
+  assert.equal(estimateOverflow('가'.repeat(2000),25,50,18),true);
+  assert.equal(estimateOverflow('짧은 기사',50,50,10),false);
+  assert.throws(()=>validateDesign({...design,fonts:{a:24}},new Set(['a'])),/글자 크기/);
+  assert.throws(()=>validateDesign({...design,masthead:{...design.masthead,accent:'#ff0000'}},new Set(['a'])),/헤드/);
+});
+
+test('teacher can safely share the editorial layout without sharing student identities',async()=>{
+  const teacherDb=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const studentDb=env.authenticatedContext('live-share-student',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const stranger=env.authenticatedContext('share-stranger',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db:teacherDb,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(ctx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',
+    teacherName:'Teacher',teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  const p=['teachers','teacher-uid-a'] as const;
+  const accessExpiresAt=Timestamp.fromMillis(Date.now()+86400000);
+  await setDoc(doc(teacherDb,...p,'studentAccess','live-share-student'),{
+    invitationId:'share-invite',newspaperId:paper.id,
+    active:true,expiresAt:accessExpiresAt
+  });
+  const secretAuthor='private-student-uid';
+  const articles=[{
+    id:'article1',authorUid:secretAuthor,title:'Our class',subtitle:'News',
+    content:'Submitted text',submitted:true,updatedAtToken:null,teacherFeedback:'private teacher note'
+  }];
+  const positions=snapLayout(['article1']);
+  const design=defaultDesign('학교 신문');
+  const preview=buildSharedPreview(articles,positions,design);
+  assert.equal(preview.articles.length,1);
+  assert.equal(JSON.stringify(preview).includes(secretAuthor),false);
+  assert.equal(JSON.stringify(preview).includes('private teacher note'),false);
+  const ref=doc(teacherDb,...p,'publicPapers',paper.id);
+  await updateDoc(ref,{sharePreview:true,editorPreview:preview,previewUpdatedAt:serverTimestamp()});
+  const clientRef=doc(studentDb,...p,'publicPapers',paper.id);
+  const visible=await assertSucceeds(getDoc(clientRef));
+  assert.equal(visible.data()?.editorPreview.articles[0].title,'Our class');
+  await assertFails(updateDoc(clientRef,{sharePreview:false}));
+  await assertFails(getDoc(doc(stranger,...p,'publicPapers',paper.id)));
+  await updateDoc(ref,{sharePreview:false,editorPreview:null});
+  const hidden=await assertSucceeds(getDoc(clientRef));
+  assert.equal(hidden.data()?.sharePreview,false);
+});
+test('magnetic design and individual fonts save with the layout and reject out-of-range styles',async()=>{
+  const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(ctx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',
+    teacherName:'Teacher',teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  const articleRef=doc(owner,'teachers','teacher-uid-a','newspapers',paper.id,'articles','font-article');
+  await setDoc(articleRef,{authorUid:'font-article',title:'New text',content:'News',
+    submitted:true,updatedAt:serverTimestamp()});
+  const initial=await loadEditorialSnapshot(ctx,paper.id);
+  const design=defaultDesign('우리 신문');
+  design.masthead.kicker='NEWS TODAY';
+  design.fonts['font-article']=14;
+  const layout=snapLayout(['font-article']);
+  await saveEditorialLayout(ctx,paper.id,layout,initial.version,design);
+  const after=await loadEditorialSnapshot(ctx,paper.id);
+  assert.equal(after.design.masthead.kicker,'NEWS TODAY');
+  assert.equal(after.design.fonts['font-article'],14);
+});
+
+test('initial newspaper regions stay fixed when a story returns for revision',()=>{
+  let slots=createNewspaperSlots(5);
+  assert.equal(slots.length,5);
+  assert.equal(slots[4].width,100);
+  slots=assignArticle(slots,'story-a','slot-1');
+  slots=assignArticle(slots,'story-b','slot-2');
+  slots=assignArticle(slots,'story-c','slot-3');
+  const before=slots.map(({slotId,x,y,width,height})=>({slotId,x,y,width,height}));
+  const revised=vacateSlot(slots,'story-b',true);
+  assert.deepEqual(revised.map(({slotId,x,y,width,height})=>({slotId,x,y,width,height})),before);
+  assert.equal(revised[1].articleId,null);
+  assert.equal(revised[1].reservedArticleId,'story-b');
+  assert.equal(revised[0].articleId,'story-a');
+  assert.equal(revised[2].articleId,'story-c');
+  assert.equal(slotArticles(revised).length,2);
+  const restored=restoreReserved(revised,'story-b');
+  assert.equal(restored[1].articleId,'story-b');
+  assert.equal(restored[1].reservedArticleId,null);
+  assert.doesNotThrow(()=>validateSlots(restored,new Set(['story-a','story-b','story-c'])));
+  assert.throws(()=>createNewspaperSlots(13),/1~12개/);
+});
+test('fixed newspaper area edges move together even with vacant slots',()=>{
+  let slots=createNewspaperSlots(4);
+  slots=assignArticle(slots,'left-story','slot-1');
+  slots=vacateSlot(slots,'left-story',true);
+  const widened=resizeSlotEdge(slots,'slot-1','right',12);
+  assert.equal(widened[0].width,62);
+  assert.equal(widened[1].x,62);
+  assert.equal(widened[1].width,38);
+  assert.equal(widened[2].width,62);
+  assert.equal(widened[0].reservedArticleId,'left-story');
+  const taller=resizeSlotEdge(widened,'slot-1','bottom',9);
+  assert.equal(taller[0].height,59);
+  assert.equal(taller[2].y,59);
+  assert.doesNotThrow(()=>validateSlots(taller,new Set()));
+});
+test('newspaper masthead mark allows only small PNG image data',()=>{
+  const design=defaultDesign('학교신문');
+  const png='data:image/png;base64,'+'a'.repeat(120);
+  design.masthead.logoDataUrl=png;
+  assert.equal(validateMastheadLogo(png),png);
+  assert.equal(validateDesign(design,new Set()).masthead.logoDataUrl,png);
+  assert.throws(()=>validateMastheadLogo('data:image/svg+xml;base64,PHN2Zz4='));
+  assert.throws(()=>validateMastheadLogo('data:image/png;base64,'+'a'.repeat(MAX_MASTHEAD_LOGO_CHARS)));
+});
+
+test('revision request preserves reserved location in personal Firestore across reload',async()=>{
+  const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(ctx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',
+    teacherName:'Teacher',teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  for(const id of ['story-one','story-two']){
+    await setDoc(doc(owner,'teachers','teacher-uid-a','newspapers',paper.id,'articles',id),{
+      authorUid:id,title:id,content:'Story text',submitted:true,updatedAt:serverTimestamp()
+    });
+  }
+  const first=await loadEditorialSnapshot(ctx,paper.id);
+  let slots=createNewspaperSlots(4);
+  slots=assignArticle(assignArticle(slots,'story-one','slot-1'),'story-two','slot-3');
+  const v=await saveEditorialLayout(ctx,paper.id,slotArticles(slots),first.version,
+    defaultDesign('학교신문'),slots);
+  const before=await loadEditorialSnapshot(ctx,paper.id);
+  const updated=await requestArticleRevision(ctx,paper.id,'story-one',
+    '기사를 줄여 다시 보내 주세요.',v,
+    before.articles.find(a=>a.id==='story-one')!.updatedAtToken);
+  const after=await loadEditorialSnapshot(ctx,paper.id);
+  assert.equal(after.version,updated);
+  assert.equal(after.slots[0].articleId,null);
+  assert.equal(after.slots[0].reservedArticleId,'story-one');
+  assert.equal(after.slots[2].articleId,'story-two');
+  assert.equal(after.slots[2].x,slots[2].x);
+  assert.equal(after.slots[2].y,slots[2].y);
+  assert.equal(after.items.length,1);
+  await assert.rejects(()=>publishEditorial(ctx,paper.id,updated),/비어 있는 신문 영역/);
+});
+
+test('only teacher-appointed editor may propose changing newspaper slots',async()=>{
+  const teacherDb=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const authorDb=env.authenticatedContext('role-editor',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const otherDb=env.authenticatedContext('role-writer',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db:teacherDb,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(ctx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',
+    teacherName:'Teacher',teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  const teacherRoot=['teachers','teacher-uid-a'];
+  const expiresAt=Timestamp.fromMillis(Date.now()+86400000);
+  for(const [uid,invitationId] of [['role-editor','editor-invite'],['role-writer','writer-invite']]){
+    await setDoc(doc(teacherDb,...teacherRoot,'studentAccess',uid),{
+      invitationId,newspaperId:paper.id,active:true,expiresAt
+    });
+  }
+  const studentCtx={uid:'role-editor',db:authorDb,paperId:paper.id,
+    link:{teacherUid:'teacher-uid-a'}} as any;
+  const writerCtx={uid:'role-writer',db:otherDb,paperId:paper.id,
+    link:{teacherUid:'teacher-uid-a'}} as any;
+  await assert.rejects(()=>submitEditorProposal(studentCtx,'slot-1','slot-2','before assignment'));
+  await setPersonalStudentEditor(ctx,paper.id,'role-editor',true);
+  await submitEditorProposal(studentCtx,'slot-1','slot-2','headline should lead');
+  assert.equal((await readEditorProposal(ctx,paper.id))?.editorUid,'role-editor');
+  await assert.rejects(()=>submitEditorProposal(writerCtx,'slot-1','slot-2','unauthorized'));
+  await setPersonalStudentEditor(ctx,paper.id,'role-writer',true);
+  await assertFails(getDoc(doc(otherDb,...teacherRoot,'editorProposals',paper.id)));
+  await assert.rejects(()=>submitEditorProposal(writerCtx,'slot-2','slot-3','cannot overwrite another editor'));
+  await assertFails(updateDoc(doc(authorDb,...teacherRoot,'newspapers',paper.id),{
+    status:'PUBLISHED'
+  }));
+  await assertFails(updateDoc(doc(authorDb,...teacherRoot,'publicPapers',paper.id),{
+    sharePreview:false
+  }));
+  await setPersonalStudentEditor(ctx,paper.id,'role-editor',false);
+  await assert.rejects(()=>submitEditorProposal(studentCtx,'slot-2','slot-3','revoked'));
+  await dismissEditorProposal(ctx,paper.id);
+});
+
+test('editor slot swap proposal needs teacher approval and preserves region geometry',async()=>{
+  const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const student=env.authenticatedContext('slot-editor',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(ctx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',
+    teacherName:'Teacher',teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  for(const id of ['slot-article-1','slot-article-2']){
+    await setDoc(doc(owner,'teachers','teacher-uid-a','newspapers',paper.id,'articles',id),{
+      authorUid:id,title:id,content:'Submitted',submitted:true,updatedAt:serverTimestamp()
+    });
+  }
+  const before=await loadEditorialSnapshot(ctx,paper.id);
+  let slots=createNewspaperSlots(2);
+  slots=assignArticle(assignArticle(slots,'slot-article-1','slot-1'),'slot-article-2','slot-2');
+  const savedVersion=await saveEditorialLayout(ctx,paper.id,slotArticles(slots),before.version,
+    defaultDesign('반 신문'),slots);
+  const expiresAt=Timestamp.fromMillis(Date.now()+86400000);
+  await setDoc(doc(owner,'teachers','teacher-uid-a','studentAccess','slot-editor'),{
+    invitationId:'slot-editor-invite',newspaperId:paper.id,active:true,expiresAt
+  });
+  await setPersonalStudentEditor(ctx,paper.id,'slot-editor',true);
+  const studentCtx={uid:'slot-editor',db:student,paperId:paper.id,
+    link:{teacherUid:'teacher-uid-a'}} as any;
+  await submitEditorProposal(studentCtx,'slot-1','slot-2','기사를 교환해주세요');
+  assert.equal((await loadEditorialSnapshot(ctx,paper.id)).slots[0].articleId,'slot-article-1');
+  const nextVersion=await applyEditorProposal(ctx,paper.id,savedVersion);
+  const after=await loadEditorialSnapshot(ctx,paper.id);
+  assert.equal(after.version,nextVersion);
+  assert.equal(after.slots[0].articleId,'slot-article-2');
+  assert.equal(after.slots[1].articleId,'slot-article-1');
+  assert.equal(after.slots[0].x,slots[0].x);
+  assert.equal(after.slots[1].width,slots[1].width);
+  assert.throws(()=>swapEditorSlots(slots,'slot-1','slot-99'),/영역 번호/);
+  await dismissEditorProposal(ctx,paper.id);
+});
+
+test('submitted students self-elect and transfer the newspaper editorship, while drafts cannot',async()=>{
+  const teacher=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const firstDb=env.authenticatedContext('self-editor-a',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const nextDb=env.authenticatedContext('self-editor-b',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const draftDb=env.authenticatedContext('self-editor-draft',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const teacherCtx={uid:'teacher-uid-a',projectId,db:teacher,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(teacherCtx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',teacherName:'Teacher',
+    teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  const root=['teachers','teacher-uid-a'];
+  const expiresAt=Timestamp.fromMillis(Date.now()+86400000);
+  const students=[['self-editor-a',firstDb,true],['self-editor-b',nextDb,true],
+    ['self-editor-draft',draftDb,false]] as const;
+  for(const [uid,,submitted] of students){
+    await setDoc(doc(teacher,...root,'studentAccess',uid),{
+      invitationId:uid+'-invite',newspaperId:paper.id,active:true,expiresAt
+    });
+    await setDoc(doc(teacher,...root,'newspapers',paper.id,'articles',uid),{
+      authorUid:uid,title:'Test',content:'Body',submitted,updatedAt:serverTimestamp()
+    });
+  }
+  const student=(uid:string,db:any)=>({uid,db,paperId:paper.id,
+    link:{teacherUid:'teacher-uid-a'}} as any);
+  const first=student('self-editor-a',firstDb);
+  const next=student('self-editor-b',nextDb);
+  const draft=student('self-editor-draft',draftDb);
+  await assert.rejects(()=>electSelfAsEditor(draft));
+  await electSelfAsEditor(first);
+  await assert.rejects(()=>electSelfAsEditor(next),/이미 편집장/);
+  await assert.rejects(()=>transferEditor(first,'self-editor-draft'));
+  await transferEditor(first,'self-editor-b');
+  await assert.rejects(()=>beginEditorSession(first));
+  await beginEditorSession(next);
+  const state=(await getDoc(doc(teacher,...root,'editorAssignments',paper.id))).data();
+  assert.equal(state?.editorUid,'self-editor-b');
+  assert.equal(editingIsActive(state as any),true);
+  await assertFails(updateDoc(doc(firstDb,...root,'editorAssignments',paper.id),
+    {editorUid:'self-editor-a'}));
+});
+
+test('student editor uses one final save to publish design and end editing status',async()=>{
+  const teacher=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const studentDb=env.authenticatedContext('manual-editor',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const watcherDb=env.authenticatedContext('manual-watcher',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const tc={uid:'teacher-uid-a',projectId,db:teacher,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(tc,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',teacherName:'Teacher',
+    teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  const root=['teachers','teacher-uid-a'];
+  const expiresAt=Timestamp.fromMillis(Date.now()+86400000);
+  for(const id of ['manual-editor','manual-watcher']){
+    await setDoc(doc(teacher,...root,'studentAccess',id),{
+      invitationId:id+'-invite',newspaperId:paper.id,active:true,expiresAt
+    });
+    await setDoc(doc(teacher,...root,'newspapers',paper.id,'articles',id),{
+      authorUid:id,title:'Submitted '+id,content:'News body',submitted:true,
+      updatedAt:serverTimestamp()
+    });
+  }
+  const baseline=await loadEditorialSnapshot(tc,paper.id);
+  let slots=createNewspaperSlots(2);
+  slots=assignArticle(assignArticle(slots,'manual-editor','slot-1'),'manual-watcher','slot-2');
+  await saveEditorialLayout(tc,paper.id,slotArticles(slots),baseline.version,
+    defaultDesign('우리 반 신문'),slots);
+  const fresh=await loadEditorialSnapshot(tc,paper.id);
+  const publicPreview=buildSharedPreview(fresh.articles,fresh.items,fresh.design,fresh.slots,fresh.version);
+  await updateDoc(doc(teacher,...root,'publicPapers',paper.id),{
+    sharePreview:true,editorPreview:publicPreview
+  });
+  const editor={uid:'manual-editor',db:studentDb,paperId:paper.id,link:{teacherUid:'teacher-uid-a'}} as any;
+  await electSelfAsEditor(editor);
+  await beginEditorSession(editor);
+  const designRef=doc(teacher,...root,'editorViews',paper.id);
+  assert.equal((await getDoc(designRef)).exists(),false);
+  const design={...fresh.design,masthead:{...fresh.design.masthead,tagline:'오늘의 소식'}};
+  const swapped=assignArticle(slots,'manual-editor','slot-2');
+  const number=await commitEditorDesign(editor,publicPreview,swapped,design,fresh.version,0);
+  assert.equal(number,1);
+  const published=(await getDoc(designRef)).data();
+  assert.equal(published?.revision,1);
+  assert.equal(published?.slots[0].articleId,'manual-watcher');
+  assert.equal(published?.design.masthead.tagline,'오늘의 소식');
+  const assignment=(await getDoc(doc(teacher,...root,'editorAssignments',paper.id))).data();
+  assert.equal(editingIsActive(assignment as any),false);
+  assert.equal(normalizeSharedView(publicPreview,published as any).slots?.[0].articleId,'manual-watcher');
+  const watcher={uid:'manual-watcher',db:watcherDb,paperId:paper.id,
+    link:{teacherUid:'teacher-uid-a'}} as any;
+  await assert.rejects(()=>commitEditorDesign(watcher,publicPreview,slots,design,fresh.version,1));
+  await assert.rejects(()=>commitEditorDesign(editor,publicPreview,slots,design,fresh.version,0),/다른 화면/);
+  assert.equal((await getDoc(designRef)).data()?.revision,1);
+});
+
+test('editor draft recovery is scoped by student and exact published layout version',()=>{
+  const identity={projectId:'firebase-project',teacherUid:'teacher-1',
+    paperId:'paper-1',editorUid:'student-1'};
+  const slots=createNewspaperSlots(4);
+  const design=defaultDesign('6학년 신문');
+  const savedAt=Date.now()-4000;
+  const raw=JSON.stringify({format:EDITOR_DRAFT_FORMAT,...identity,savedAt,
+    baseVersion:4,committedRevision:2,slots,design});
+  assert.equal(parseEditorDraft(raw,identity,4,2).reason,'ok');
+  assert.equal(parseEditorDraft(raw,{...identity,editorUid:'student-2'},4,2).reason,'invalid');
+  assert.equal(parseEditorDraft(raw,{...identity,paperId:'paper-2'},4,2).reason,'invalid');
+  assert.equal(parseEditorDraft(raw,identity,5,2).reason,'outdated');
+  assert.equal(parseEditorDraft(raw,identity,4,3).reason,'outdated');
+  assert.equal(parseEditorDraft(raw,identity,4,2,savedAt+EDITOR_DRAFT_LIFETIME_MS+1).reason,'invalid');
+  assert.equal(parseEditorDraft('{not-json',identity,4,2).reason,'invalid');
+  assert.equal(parseEditorDraft(null,identity,4,2).reason,'missing');
+  assert.notEqual(editorDraftKey(identity),editorDraftKey({...identity,editorUid:'student-2'}));
+});
+
+test('four-digit newspaper confirmation requires the existing authenticated student invite',async()=>{
+  assert.equal(normalizeNewspaperCode(' 0070 '),'0070');
+  assert.throws(()=>normalizeNewspaperCode('70'),/4자리/);
+  assert.throws(()=>normalizeNewspaperCode('00000'),/4자리/);
+  assert.throws(()=>normalizeNewspaperCode('abcd'),/4자리/);
+  const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const allowed=env.authenticatedContext('code-allowed-student',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const outsider=env.authenticatedContext('code-outsider',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const teacherCtx={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  const papers=await createPersonalNewspapers(teacherCtx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',teacherName:'Teacher',
+    teacherType:'HOMEROOM',grade:6,classNum:3
+  },2,crypto.randomUUID());
+  const [first,second]=papers;
+  const root=['teachers','teacher-uid-a'];
+  await setDoc(doc(owner,...root,'studentAccess','code-allowed-student'),{
+    invitationId:'valid-code-invite',newspaperId:first.id,
+    active:true,expiresAt:Timestamp.fromMillis(Date.now()+86400000)
+  });
+  const context={uid:'code-allowed-student',db:allowed,paperId:first.id,
+    link:{teacherUid:'teacher-uid-a'}} as any;
+  assert.equal(await confirmStudentNewspaperCode(context,first.code),true);
+  assert.equal(await confirmStudentNewspaperCode(context,second.code),false);
+  await assertFails(getDoc(doc(outsider,...root,'newspaperCodes',first.code)));
+  await assertFails(getDoc(doc(allowed,...root,'newspaperCodes',second.code)));
+  await assertFails(getDocs(collection(allowed,...root,'newspaperCodes')));
+  await assertFails(setDoc(doc(allowed,...root,'newspaperCodes','1234'),{newspaperId:first.id}));
+  await assertSucceeds(getDoc(doc(owner,...root,'newspaperCodes',second.code)));
+});
+
+test('saved newspaper prints using the actual fixed article positions, fonts, header and photos',()=>{
+  const design=defaultDesign('6학년 특별호');
+  design.masthead.logoDataUrl='data:image/png;base64,AA==';
+  design.masthead.publishers='우리 모둠';
+  design.fonts['story-a']=13;
+  let slots=createNewspaperSlots(4);
+  slots=assignArticle(slots,'story-a','slot-2');
+  slots=assignArticle(slots,'story-b','slot-4');
+  const data={
+    paperId:'print-paper',title:'신문사',status:'EDITING',version:8,
+    design,slots,items:slotArticles(slots),
+    articles:[
+      {id:'story-a',authorUid:'student-a',title:'기후 소식',
+        subtitle:'지구의 변화',content:'지구의 환경 이야기',submitted:true,updatedAtToken:null},
+      {id:'story-b',authorUid:'student-b',title:'마을 이야기',
+        subtitle:'',content:'우리 동네의 변화',submitted:true,updatedAtToken:null},
+      {id:'draft',authorUid:'student-c',title:'미제출 기사',
+        subtitle:'',content:'내 글',submitted:false,updatedAtToken:null},
+    ]
+  } as any;
+  const result=preparePrintableNewspaper(data,{'story-a':'data:image/jpeg;base64,AAAA'});
+  assert.equal(result.title,'6학년 특별호');
+  assert.equal(result.version,8);
+  assert.equal(result.stories.length,2);
+  assert.equal(result.emptySlots,2);
+  assert.deepEqual(result.stories.map(s=>s.slotId),['slot-2','slot-4']);
+  assert.equal(result.stories[0].x,slots[1].x);
+  assert.equal(result.stories[0].fontSize,13);
+  assert.equal(result.stories[0].photo,'data:image/jpeg;base64,AAAA');
+  assert.equal(result.stories[1].photo,null);
+  assert.equal(result.stories.some(s=>s.id==='draft'),false);
+  // Proof that preparation does not move the original saved slots.
+  assert.deepEqual(data.slots,slots);
+});
+test('print model rejects invalid saved geometry and refuses duplicate stories',()=>{
+  const design=defaultDesign('신문 제목');
+  const base={paperId:'print-paper',title:'신문사',status:'EDITING',
+    version:2,design,items:[],articles:[
+      {id:'a',authorUid:'a',title:'제목',subtitle:'',content:'본문',
+        submitted:true,updatedAtToken:null}
+    ]} as any;
+  const slots=createNewspaperSlots(2);
+  const illegal=slots.map(slot=>({...slot}));
+  illegal[0].x=-1;
+  assert.throws(()=>preparePrintableNewspaper({...base,slots:illegal},{}),/좌표/);
+  const repeated=slots.map(slot=>({...slot,articleId:'a'}));
+  assert.throws(()=>preparePrintableNewspaper({...base,slots:repeated},{}),/두 번/);
+});
+
+test('actual A4 print preflight detects clipped masthead and newspaper articles',()=>{
+  assert.equal(measuredOverflow({clientWidth:200,scrollWidth:200,clientHeight:120,scrollHeight:121}),false);
+  assert.equal(measuredOverflow({clientWidth:200,scrollWidth:200,clientHeight:120,scrollHeight:145}),true);
+  assert.equal(measuredOverflow({clientWidth:200,scrollWidth:215,clientHeight:120,scrollHeight:120}),true);
+  const article=(id:string,overflow:boolean)=>({
+    clientWidth:300,scrollWidth:300,clientHeight:240,scrollHeight:overflow?295:240,
+    dataset:{printArticleId:id}
+  });
+  const root={
+    querySelector:(selector:string)=>selector==='.wepress-print-masthead'?{
+      clientWidth:600,scrollWidth:600,clientHeight:100,scrollHeight:114
+    }:null,
+    querySelectorAll:(selector:string)=>selector==='.wepress-print-tile'
+      ?[article('article-a',true),article('article-b',false)]:[]
+  } as unknown as Element;
+  const report=inspectRenderedNewspaper(root);
+  assert.equal(report.mastheadOverflow,true);
+  assert.deepEqual(report.articleIds,['article-a']);
+  assert.match(printOverflowMessage(report),/신문 헤드 영역/);
+  assert.match(printOverflowMessage(report),/1개 기사/);
+  assert.deepEqual(inspectRenderedNewspaper(null),{mastheadOverflow:false,articleIds:[]});
+  assert.equal(printOverflowMessage({mastheadOverflow:false,articleIds:[]}), '');
+});
+
+test('two independent student clients see editor status and only the committed layout',async()=>{
+  const teacher=env.authenticatedContext('teacher-uid-a',
+    {firebase:{sign_in_provider:'google.com'}}).firestore();
+  const editorDb=env.authenticatedContext('stage2-editor',
+    {firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const peerDbA=env.authenticatedContext('stage2-peer-a',
+    {firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const peerDbB=env.authenticatedContext('stage2-peer-b',
+    {firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const teacherCtx={uid:'teacher-uid-a',projectId,db:teacher,
+    user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(teacherCtx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',teacherName:'Teacher',
+    teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  const root=['teachers','teacher-uid-a'] as const;
+  const expiry=Timestamp.fromMillis(Date.now()+86400000);
+  for(const uid of ['stage2-editor','stage2-peer-a','stage2-peer-b']){
+    await setDoc(doc(teacher,...root,'studentAccess',uid),{
+      invitationId:uid+'-invite',newspaperId:paper.id,
+      active:true,expiresAt:expiry
+    });
+    await setDoc(doc(teacher,...root,'newspapers',paper.id,'articles',uid),{
+      authorUid:uid,title:'Article '+uid,content:'기사 내용 '+uid,
+      submitted:true,updatedAt:serverTimestamp()
+    });
+  }
+  const original=await loadEditorialSnapshot(teacherCtx,paper.id);
+  let slots=createNewspaperSlots(4);
+  slots=assignArticle(slots,'stage2-editor','slot-1');
+  slots=assignArticle(slots,'stage2-peer-a','slot-2');
+  slots=assignArticle(slots,'stage2-peer-b','slot-3');
+  await saveEditorialLayout(teacherCtx,paper.id,slotArticles(slots),
+    original.version,defaultDesign('함께 만드는 신문'),slots);
+  const saved=await loadEditorialSnapshot(teacherCtx,paper.id);
+  const preview=buildSharedPreview(saved.articles,saved.items,
+    saved.design,saved.slots,saved.version);
+  await updateDoc(doc(teacher,...root,'publicPapers',paper.id),{
+    sharePreview:true,editorPreview:preview
+  });
+  const editor={uid:'stage2-editor',db:editorDb,paperId:paper.id,
+    link:{teacherUid:'teacher-uid-a'}} as any;
+  await electSelfAsEditor(editor);
+
+  const subscribers=[peerDbA,peerDbB].map(db=>{
+    let assignment:any=null;
+    let committed:any=null;
+    const errors:string[]=[];
+    const stopAssignment=onSnapshot(doc(db,...root,'editorAssignments',paper.id),
+      snap=>{assignment=snap.exists()?snap.data():null;},
+      err=>errors.push('assignment: '+err.message));
+    const stopCommitted=onSnapshot(doc(db,...root,'editorViews',paper.id),
+      snap=>{committed=snap.exists()?snap.data():null;},
+      err=>errors.push('layout: '+err.message));
+    return {
+      read:()=>({assignment,committed,errors}),
+      close:()=>{stopAssignment();stopCommitted();}
+    };
+  });
+  const until=async(predicate:()=>boolean)=>{
+    const deadline=Date.now()+12000;
+    while(Date.now()<deadline){
+      if(predicate())return;
+      await new Promise(resolve=>setTimeout(resolve,50));
+    }
+    throw Error('Two-client realtime subscription did not converge');
+  };
+  try{
+    await until(()=>subscribers.every(s=>s.read().assignment?.editorUid==='stage2-editor'));
+    assert.ok(subscribers.every(s=>s.read().committed===null));
+    await beginEditorSession(editor);
+    await until(()=>subscribers.every(s=>editingIsActive(s.read().assignment)));
+    // No layout write occurs as the editor drags/resizes only on the local device.
+    assert.ok(subscribers.every(s=>s.read().committed===null));
+    const newDesign={...saved.design,masthead:{
+      ...saved.design.masthead,tagline:'학생 편집장이 공유한 신문'
+    }};
+    const swapped=assignArticle(slots,'stage2-editor','slot-2');
+    await commitEditorDesign(editor,preview,swapped,newDesign,saved.version,0);
+    await until(()=>subscribers.every(s=>s.read().committed?.revision===1 &&
+      !editingIsActive(s.read().assignment)));
+    for(const subscriber of subscribers){
+      const state=subscriber.read();
+      assert.deepEqual(state.errors,[]);
+      const visible=normalizeSharedView(preview,state.committed);
+      assert.equal(visible.slots?.[0].articleId,'stage2-peer-a');
+      assert.equal(visible.masthead.tagline,'학생 편집장이 공유한 신문');
+      assert.equal(state.committed.revision,1);
+    }
+  }finally{
+    subscribers.forEach(subscriber=>subscriber.close());
+  }
+});

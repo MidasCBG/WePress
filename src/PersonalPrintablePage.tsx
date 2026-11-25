@@ -1,0 +1,86 @@
+import React from 'react';
+import type {EditorialSnapshot} from './lib/personalEditorial';
+import {preparePrintableNewspaper} from './lib/personalPrint';
+
+export default function PersonalPrintablePage({data,photos}:{
+  data:EditorialSnapshot;photos:Record<string,string>;
+}){
+  const model=preparePrintableNewspaper(data,photos);
+  const header=data.design.masthead;
+  return <div className="wepress-print-sheet" role="document" aria-label={model.title+' 저장된 신문 지면'}>
+    <header className="wepress-print-masthead"
+      style={{color:header.accent,borderColor:header.accent,textAlign:header.align,
+        background:header.background}}>
+      {header.kicker&&<div className="wepress-print-kicker">{header.kicker}</div>}
+      <div className="wepress-print-title-row"
+        style={{justifyContent:header.align==='center'?'center':header.align==='right'?'flex-end':'flex-start'}}>
+        {header.logoDataUrl&&<img src={header.logoDataUrl} alt="신문 마크" className="wepress-print-logo"/>}
+        <h1 style={{fontSize:header.titleSize+'pt'}}>{header.paperTitle}</h1>
+      </div>
+      {header.tagline&&<p className="wepress-print-tagline">{header.tagline}</p>}
+      <p className="wepress-print-byline">
+        {header.date&&'발간일 '+header.date}
+        {header.publishers&&' · 발간 '+header.publishers}
+      </p>
+    </header>
+    <div className="wepress-print-area">
+      {model.stories.map(story=><article key={story.slotId}
+        data-print-article-id={story.id}
+        className="wepress-print-tile"
+        style={{left:story.x+'%',top:story.y+'%',
+          width:story.width+'%',height:story.height+'%',
+          fontSize:story.fontSize+'pt'}}>
+        <h2>{story.title}</h2>
+        {story.subtitle&&<p className="wepress-print-subtitle">{story.subtitle}</p>}
+        {story.photo&&<img src={story.photo} alt={story.title+' 사진'}
+          className="wepress-print-photo"/>}
+        <p className="wepress-print-copy">{story.content}</p>
+      </article>)}
+      {model.slots.filter(slot=>!model.stories.some(story=>story.slotId===slot.slotId))
+        .map(slot=><div key={slot.slotId}
+          className="wepress-print-empty"
+          style={{left:slot.x+'%',top:slot.y+'%',width:slot.width+'%',height:slot.height+'%'}}/>)}
+    </div>
+    <div className="wepress-print-footer">WePress · {model.title}</div>
+  </div>;
+}
+
+export const personalPrintableCss=`
+  @page { size: A4 portrait; margin: 0; }
+  #wepress-personal-print { color: #111; }
+  .wepress-print-sheet {
+    width: 210mm; height: 297mm; box-sizing: border-box;
+    position: relative; overflow: hidden; background: #fff;
+    print-color-adjust: exact; -webkit-print-color-adjust: exact;
+    break-inside: avoid; page-break-inside: avoid;
+  }
+  .wepress-print-masthead {
+    position: absolute; left: 7mm; right: 7mm; top: 7mm; height: 64mm;
+    box-sizing: border-box; padding: 3mm 4mm;
+    border-bottom: 1mm solid; overflow: hidden;
+  }
+  .wepress-print-kicker { font-size: 9pt; letter-spacing: 0.09em; font-weight: 700; }
+  .wepress-print-title-row { display: flex; align-items: center; gap: 4mm; }
+  .wepress-print-title-row h1 { font-family: Georgia, serif;
+    font-weight: 900; line-height: 1.12; margin: 0; overflow-wrap: anywhere; }
+  .wepress-print-logo { width: 17mm; height: 17mm; object-fit: contain; flex-shrink: 0; }
+  .wepress-print-tagline { font-size: 10pt; margin-top: 2mm; }
+  .wepress-print-byline { font-size: 9pt; margin-top: 2mm; }
+  .wepress-print-area { position: absolute; top: 75mm; left: 7mm;
+    width: 196mm; height: 211mm; overflow: hidden; }
+  .wepress-print-tile { position: absolute; box-sizing: border-box;
+    overflow: hidden; padding: 2.5mm 2mm; border: 0.25mm solid #a8a29e;
+    background: white; line-height: 1.32; overflow-wrap: anywhere; }
+  .wepress-print-tile h2 { font-family: Georgia, serif; font-size: 1.22em;
+    font-weight: 900; line-height: 1.2; margin: 0 0 1.5mm;
+    padding-bottom: 1mm; border-bottom: 0.2mm solid #ddd; }
+  .wepress-print-subtitle { font-size: 0.9em; font-style: italic; font-weight: 600;
+    margin-bottom: 1mm; }
+  .wepress-print-photo { max-width: 100%; max-height: 38%; display: block;
+    margin: 1mm auto 2mm; object-fit: contain; }
+  .wepress-print-copy { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+  .wepress-print-empty { position: absolute; box-sizing: border-box;
+    border: 0.25mm dashed #ddd; }
+  .wepress-print-footer { position: absolute; bottom: 3mm;
+    left: 7mm; right: 7mm; text-align: center; font-size: 8pt; color: #555; }
+`;

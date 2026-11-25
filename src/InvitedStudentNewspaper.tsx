@@ -1,0 +1,383 @@
+import React,{useEffect,useRef,useState} from 'react';
+import { BookOpen, CheckCircle2, Download, LogIn, RefreshCcw, Save, Upload } from 'lucide-react';
+import {doc,onSnapshot} from 'firebase/firestore';
+import {
+  claimPersonalInvitation,getMyPersonalArticle,saveMyPersonalArticle,
+  type StudentPersonalContext, type MyPersonalArticle
+} from './lib/personalStudent';
+import {draftKey,loadStudentDraft,saveStudentDraft,clearStudentDraft,downloadStudentDraft,parseStudentBackup} from './lib/studentDraft';
+import InvitedStudentSurveys from './InvitedStudentSurveys';
+import {confirmStudentNewspaperCode} from './lib/personalJoinCode';
+import InvitedStudentSharedPreview from './InvitedStudentSharedPreview';
+import InvitedStudentEditor from './InvitedStudentEditor';
+import {electSelfAsEditor,transferEditor,editingIsActive,normalizeSharedView,type EditorAssignment,type EditorCommittedDesign} from './lib/personalEditorWorkspace';
+import type {SharedPreview} from './lib/personalSharedPreview';
+import {compressArticlePhoto,getMyArticlePhoto,saveMyArticlePhoto,deleteMyArticlePhoto} from './lib/personalPhotos';
+
+export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
+  const [ctx,setCtx]=useState<StudentPersonalContext|null>(null);
+  const [title,setTitle]=useState('');
+  const [subtitle,setSubtitle]=useState('');
+  const [content,setContent]=useState('');
+  const [submitted,setSubmitted]=useState(false);
+  const [teacherFeedback,setTeacherFeedback]=useState('');
+  const [error,setError]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [loading,setLoading]=useState(true);
+  const [enteredCode,setEnteredCode]=useState('');
+  const [codeVerified,setCodeVerified]=useState(false);
+  const [codeBusy,setCodeBusy]=useState(false);
+  const [codeError,setCodeError]=useState('');
+  const [codeFailures,setCodeFailures]=useState(0);
+  const [published,setPublished]=useState(false);
+  const [revoked,setRevoked]=useState(false);
+  const [accessReady,setAccessReady]=useState(false);
+  const [accessExpiresAt,setAccessExpiresAt]=useState<number|null>(null);
+  const [revision,setRevision]=useState<string|null>(null);
+  const [hydrated,setHydrated]=useState(false);
+  const [dirty,setDirty]=useState(false);
+  const [localRecovery,setLocalRecovery]=useState<any|null>(null);
+  const [saveMessage,setSaveMessage]=useState('');
+  const [photo,setPhoto]=useState<string|null>(null);
+  const [photoBusy,setPhotoBusy]=useState(false);
+  const [sharedPreview,setSharedPreview]=useState<SharedPreview|null>(null);
+  const [assignment,setAssignment]=useState<EditorAssignment|null>(null);
+  const [committedView,setCommittedView]=useState<EditorCommittedDesign|null>(null);
+  const [transferTarget,setTransferTarget]=useState('');
+  const [editorBusy,setEditorBusy]=useState(false);
+  const [editorNotice,setEditorNotice]=useState('');
+  const [editorError,setEditorError]=useState('');
+  const [currentTime,setCurrentTime]=useState(Date.now());
+  const photoInput=useRef<HTMLInputElement|null>(null);
+  const importRef=useRef<HTMLInputElement|null>(null);
+  const localKey=ctx?draftKey(ctx.link.projectId,ctx.paperId,ctx.uid):'';
+  useEffect(()=>{
+    let disposed=false;
+    (async()=>{
+      try{
+        const result=await claimPersonalInvitation(encoded);
+        const [article,photoUrl]=await Promise.all([getMyPersonalArticle(result),getMyArticlePhoto(result)]);
+        if(disposed)return;
+        setCtx(result);
+        setCodeVerified(false);setEnteredCode('');
+        setAccessReady(false);setAccessExpiresAt(null);setRevoked(false);
+        setPhoto(photoUrl);
+        setTitle(article?.title||'');
+        setSubtitle(article?.subtitle||'');
+        setContent(article?.content||'');
+        setSubmitted(article?.submitted||false);
+        setTeacherFeedback(article?.teacherFeedback||'');
+        setRevision(article?.revisionToken||null);
+        const key=draftKey(result.link.projectId,result.paperId,result.uid);
+        const local=loadStudentDraft(key);
+        if(local && (local.title!==article?.title || local.subtitle!==article?.subtitle || local.content!==article?.content))
+          setLocalRecovery(local);
+        setHydrated(true);
+      }catch(e:any){if(!disposed)setError(e?.message||'학생 접속에 실패했습니다.');}
+      finally{if(!disposed)setLoading(false);}
+    })();
+    return ()=>{disposed=true;};
+  },[encoded]);
+  useEffect(()=>{
+    if(!ctx)return;
+    const paperRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'publicPapers',ctx.paperId);
+    const accessRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'studentAccess',ctx.uid);
+    const articleRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'newspapers',ctx.paperId,'articles',ctx.uid);
+    const assignmentRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'editorAssignments',ctx.paperId);
+    const viewRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'editorViews',ctx.paperId);
+    const unsubscribePaper=onSnapshot(paperRef,snapshot=>{
+      if(!snapshot.exists()){setRevoked(true);return;}
+      setPublished(snapshot.data().status==='PUBLISHED');
+      setSharedPreview(snapshot.data().sharePreview===true ? (snapshot.data().editorPreview||null) as SharedPreview : null);
+    },()=>setRevoked(true));
+    const unsubscribeAccess=onSnapshot(accessRef,snapshot=>{
+      const record=snapshot.data();
+      const expiresAt=record?.expiresAt?.toMillis?.();
+      if(!snapshot.exists() || record?.active!==true || record?.newspaperId!==ctx.paperId ||
+        !Number.isFinite(expiresAt) || expiresAt<=Date.now()){
+        setRevoked(true);setAccessReady(false);return;
+      }
+      setAccessExpiresAt(expiresAt);setAccessReady(true);
+    },()=>{setRevoked(true);setAccessReady(false);});
+    const unsubscribeArticle=onSnapshot(articleRef,snapshot=>{
+      if(snapshot.exists()){
+        setTeacherFeedback(typeof snapshot.data().teacherFeedback==='string'?snapshot.data().teacherFeedback:'');
+        setSubmitted(snapshot.data().submitted===true);
+      }
+    });
+    const unsubscribeAssignment=onSnapshot(assignmentRef,snapshot=>{
+      setAssignment(snapshot.exists()?snapshot.data() as EditorAssignment:null);
+    },()=>setAssignment(null));
+    const unsubscribeView=onSnapshot(viewRef,snapshot=>{
+      setCommittedView(snapshot.exists()?snapshot.data() as EditorCommittedDesign:null);
+    },()=>setCommittedView(null));
+    return ()=>{unsubscribePaper();unsubscribeAccess();unsubscribeArticle();unsubscribeAssignment();unsubscribeView();};
+  },[ctx]);
+  useEffect(()=>{
+    if(!hydrated||!ctx||!dirty)return;
+    const draft={schoolId:ctx.link.projectId,newspaperId:ctx.paperId,title,subtitle,content};
+    if(!saveStudentDraft(localKey,draft))setSaveMessage('기기에 임시 보관할 수 없습니다. 작업본 파일을 내려받아 주세요.');
+  },[title,subtitle,content,dirty,hydrated,ctx,localKey]);
+  useEffect(()=>{
+    const timer=window.setInterval(()=>setCurrentTime(Date.now()),30_000);
+    return ()=>window.clearInterval(timer);
+  },[]);
+  const accessExpired=accessExpiresAt!==null&&currentTime>=accessExpiresAt;
+  const accessBlocked=revoked||accessExpired;
+  const isEditor=assignment?.editorUid===ctx?.uid;
+  const sharingView=sharedPreview?normalizeSharedView(sharedPreview,committedView):null;
+  const editing=editingIsActive(assignment,currentTime);
+  const nominate=async()=>{
+    if(!ctx||!accessReady||accessBlocked||!submitted||editorBusy)return;
+    setEditorBusy(true);setEditorError('');setEditorNotice('');
+    try{
+      await electSelfAsEditor(ctx);
+      setEditorNotice('신문 편집장으로 등록되었습니다. [편집 시작]을 눌러 디자인을 시작할 수 있습니다.');
+    }catch(e:any){setEditorError(e?.message||'편집장을 신청하지 못했습니다.');}
+    finally{setEditorBusy(false);}
+  };
+  const handover=async()=>{
+    if(!ctx||!accessReady||accessBlocked||!isEditor||editorBusy)return;
+    if(!window.confirm('기사를 제출한 다른 학생에게 편집장 권한을 넘기시겠습니까?'))return;
+    setEditorBusy(true);setEditorError('');setEditorNotice('');
+    try{
+      await transferEditor(ctx,transferTarget.trim());
+      setTransferTarget('');
+      setEditorNotice('편집장 권한을 전달했습니다.');
+    }catch(e:any){setEditorError(e?.message||'편집장 권한을 넘기지 못했습니다.');}
+    finally{setEditorBusy(false);}
+  };
+  const markDirty=()=>{setDirty(true);setSaveMessage('저장하지 않은 변경 내용이 있습니다.');};
+  const restoreLatest=async()=>{
+    if(!ctx)return;
+    if(dirty&&!window.confirm('아직 제출하지 않은 변경 내용을 버리고 서버의 최신 원고를 불러올까요? 작업본 파일로 백업할 수도 있습니다.'))return;
+    setBusy(true);
+    try{
+      const latest=await getMyPersonalArticle(ctx);
+      setTitle(latest?.title||'');setSubtitle(latest?.subtitle||'');setContent(latest?.content||'');
+      setSubmitted(latest?.submitted||false);
+      setTeacherFeedback(latest?.teacherFeedback||'');setRevision(latest?.revisionToken||null);
+      setDirty(false);setLocalRecovery(null);clearStudentDraft(localKey);
+      setSaveMessage('서버 최신 원고를 불러왔습니다.');setError('');
+    }catch(e:any){setError(e?.message||'다시 불러오지 못했습니다.');}
+    finally{setBusy(false);}
+  };
+  const exportDraft=()=>{
+    if(!ctx)return;
+    downloadStudentDraft({schoolId:ctx.link.projectId,newspaperId:ctx.paperId,title,subtitle,content});
+  };
+  const importDraft=async(file:File|null)=>{
+    if(!ctx||!file)return;
+    try{
+      const parsed=await parseStudentBackup(file,ctx.link.projectId);
+      if(parsed.newspaperId!==ctx.paperId)throw Error('다른 신문사의 원고 작업본입니다.');
+      if(!window.confirm('현재 편집 중인 내용을 파일 작업본으로 바꾸시겠습니까?'))return;
+      setTitle(parsed.title);setSubtitle(parsed.subtitle||'');setContent(parsed.content);
+      setDirty(true);setLocalRecovery(null);setSaveMessage('작업본을 불러왔습니다. 서버에 저장해 주세요.');
+    }catch(e:any){setError(e?.message||'작업본을 불러오지 못했습니다.');}
+    finally{if(importRef.current)importRef.current.value='';}
+  };
+  const uploadPhoto=async(file:File|null)=>{
+    if(!ctx||!file||photoBusy||published||revoked)return;
+    setPhotoBusy(true);setError('');
+    try{
+      const preview=await compressArticlePhoto(file);
+      await saveMyArticlePhoto(ctx,preview);
+      setPhoto(preview);
+      setSaveMessage('작은 사진 미리보기가 개인 저장 공간에 저장됐습니다.');
+    }catch(e:any){setError(e?.message||'사진 저장에 실패했습니다.');}
+    finally{setPhotoBusy(false);if(photoInput.current)photoInput.current.value='';}
+  };
+  const removePhoto=async()=>{
+    if(!ctx||photoBusy||published||revoked)return;
+    if(!window.confirm('이 기사에 첨부한 사진 미리보기를 삭제하시겠습니까?'))return;
+    setPhotoBusy(true);setError('');
+    try{
+      await deleteMyArticlePhoto(ctx);
+      setPhoto(null);setSaveMessage('사진을 삭제했습니다.');
+    }catch(e:any){setError(e?.message||'사진 삭제에 실패했습니다.');}
+    finally{setPhotoBusy(false);}
+  };
+  const verifyCode=async()=>{
+    if(!ctx||!accessReady||accessBlocked||codeBusy||codeVerified||codeFailures>=5)return;
+    setCodeBusy(true);setCodeError('');
+    try{
+      const valid=await confirmStudentNewspaperCode(ctx,enteredCode);
+      if(!valid){
+        setCodeFailures(previous=>previous+1);
+        setCodeError('신문사 코드가 일치하지 않습니다. 선생님께 받은 숫자 4자리를 확인해 주세요.');
+        return;
+      }
+      setCodeVerified(true);setCodeFailures(0);
+    }catch(e:any){setCodeError(e?.message||'코드를 확인할 수 없습니다. 연결을 확인해 주세요.');}
+    finally{setCodeBusy(false);}
+  };
+  const save=async(final:boolean)=>{
+    if(!ctx||!accessReady||busy||published||accessBlocked)return;
+    setBusy(true);setError('');
+    try{
+      const savedRevision=await saveMyPersonalArticle(ctx,{title,subtitle,content,submitted:final},revision);
+      setRevision(savedRevision);
+      setSubmitted(final);setDirty(false);setLocalRecovery(null);
+      clearStudentDraft(localKey);
+      setSaveMessage(final?'기사 제출이 저장되었습니다.':'원고가 개인 저장 공간에 저장되었습니다.');
+    }catch(e:any){setError(e?.message||'저장에 실패했습니다.');}
+    finally{setBusy(false);}
+  };
+  return <main className="min-h-screen bg-stone-100 p-4 sm:p-8">
+    <div className="mx-auto max-w-3xl rounded-3xl bg-white shadow-lg border border-stone-200 overflow-hidden">
+      <header className="bg-stone-900 text-white p-6 flex items-center gap-3">
+        <BookOpen className="w-7 h-7 text-amber-400"/>
+        <div>
+          <h1 className="text-xl font-extrabold">WePress · 초대받은 기자</h1>
+          <p className="text-xs text-stone-300 mt-1">선생님이 발급한 학생 초대 링크와 신문사 4자리 코드를 확인합니다.</p>
+        </div>
+      </header>
+      <div className="p-6 space-y-4">
+        {loading && <p role="status" className="text-slate-600">초대 확인 및 자료 불러오는 중…</p>}
+        {error && <p role="alert" className="rounded-lg bg-rose-50 text-rose-800 p-3 text-sm">{error}</p>}
+        {ctx && accessReady && !codeVerified && !accessBlocked && <form className="rounded-xl border-2 border-indigo-200 bg-indigo-50 p-5 space-y-3"
+          onSubmit={e=>{e.preventDefault();void verifyCode();}}>
+          <h2 className="text-base font-extrabold text-indigo-950">신문사 코드 확인</h2>
+          <p className="text-xs text-indigo-800">개인 초대 확인이 완료됐습니다. 선생님께 안내받은 신문사 숫자 4자리를 입력하면 내 기사 작성 화면이 열립니다.</p>
+          <label className="block text-sm font-bold text-slate-800">신문사 코드 (4자리)
+            <input inputMode="numeric" autoComplete="off" pattern="[0-9]{4}"
+              maxLength={4} value={enteredCode} disabled={codeBusy||codeFailures>=5}
+              onChange={e=>setEnteredCode(e.target.value.replace(/[^0-9]/g,'').slice(0,4))}
+              className="mt-1 block w-full max-w-44 rounded-lg border border-indigo-300 bg-white px-4 py-3 text-xl font-mono tracking-widest"
+              placeholder="0000"/>
+          </label>
+          <button type="submit" disabled={codeBusy||enteredCode.length!==4||codeFailures>=5}
+            className="rounded-lg bg-indigo-900 px-4 py-2 text-white text-sm font-bold disabled:opacity-40">
+            {codeBusy?'확인 중…':'신문사 입장'}
+          </button>
+          {codeError&&<p role="alert" className="text-sm text-red-800">{codeError}</p>}
+          {codeFailures>=5&&<p className="text-xs text-amber-900">확인 횟수를 초과했습니다. 화면을 새로고침하거나 선생님께 코드를 다시 확인해 주세요.</p>}
+        </form>}
+        {ctx && accessBlocked && <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm font-bold text-amber-900">교사가 이 계정의 접속 권한을 종료했거나 이용 기한이 만료되었습니다. 다시 입장하려면 선생님께 문의해 주세요.</p>}
+        {ctx && accessReady && codeVerified && !accessBlocked && <>
+          <p className="text-xs flex items-center gap-2 text-emerald-700 font-bold">
+            <CheckCircle2 className="w-4 h-4"/> 신문사 코드 및 초대 확인 완료
+          </p>
+          {(published||revoked)&&<p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 font-bold">
+            {revoked?'교사가 이 계정의 접속 권한을 종료했거나 이용 기한이 만료되었습니다.':'신문이 최종 발간되어 기사 수정이 종료되었습니다.'}
+          </p>}
+          {teacherFeedback&&<div className="rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-1">
+            <p className="font-extrabold text-sm text-amber-950">선생님의 원고 피드백</p>
+            <p className="text-sm text-amber-900 whitespace-pre-wrap break-words">{teacherFeedback}</p>
+            {!submitted&&!published&&!revoked&&<p className="text-xs text-amber-800">원고를 수정한 뒤 다시 [기사 제출]을 누르세요.</p>}
+          </div>}
+          {localRecovery&&!published&&!revoked&&<div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 space-y-2">
+            <p className="text-xs font-semibold text-indigo-950">이 기기에 저장된 미완료 작업본이 있습니다.</p>
+            <div className="flex gap-2"><button type="button" onClick={()=>{
+              setTitle(localRecovery.title||'');setSubtitle(localRecovery.subtitle||'');setContent(localRecovery.content||'');
+              setDirty(true);setLocalRecovery(null);
+            }} className="rounded-lg bg-indigo-900 text-white px-3 py-2 text-xs">기기 작업본 복원</button>
+            <button type="button" onClick={()=>{setLocalRecovery(null);clearStudentDraft(localKey);}}
+              className="rounded-lg border px-3 py-2 text-xs">사용하지 않기</button></div>
+          </div>}
+          <label className="block text-sm font-bold text-slate-800">기사 제목
+            <input value={title} disabled={published||revoked||busy} onChange={e=>{setTitle(e.target.value);markDirty();}} maxLength={200}
+              className="mt-1 block w-full rounded-xl border border-slate-300 p-3 text-base" placeholder="기사 제목을 입력하세요"/>
+          </label>
+          <label className="block text-sm font-bold text-slate-800">부제목 (선택)
+            <input value={subtitle} disabled={published||revoked||busy} onChange={e=>{setSubtitle(e.target.value);markDirty();}}
+              maxLength={250} className="mt-1 block w-full rounded-xl border border-slate-300 p-3 text-sm"
+              placeholder="기사를 짧게 소개하는 부제목"/>
+          </label>
+          <label className="block text-sm font-bold text-slate-800">기사 본문
+            <textarea value={content} disabled={published||revoked||busy} onChange={e=>{setContent(e.target.value);markDirty();}} rows={13}
+              className="mt-1 block w-full rounded-xl border border-slate-300 p-3 text-sm leading-relaxed"
+              placeholder="자신의 기사를 작성하세요"/>
+          </label>
+          <div className="flex flex-wrap gap-2 items-center">
+            <button type="button" disabled={busy||!title.trim()||published||revoked||!hydrated}
+              onClick={()=>save(false)}
+              className="inline-flex items-center gap-2 rounded-xl border border-indigo-300 bg-white text-indigo-900 px-5 py-2.5 text-sm font-bold disabled:opacity-40">
+              <Save className="w-4 h-4"/> 임시 저장
+            </button>
+            <button type="button" disabled={busy||!title.trim()||published||revoked||!hydrated}
+              onClick={()=>save(true)}
+              className="inline-flex items-center gap-2 rounded-xl bg-indigo-900 text-white px-5 py-2.5 text-sm font-bold disabled:opacity-40">
+              <LogIn className="w-4 h-4"/> 기사 제출
+            </button>
+            {submitted&&<span className="text-xs font-bold text-emerald-700">기사 제출 기록 있음</span>}
+          </div>
+          <div className="rounded-lg bg-slate-50 p-3 space-y-2">
+            <p role="status" className="text-xs text-slate-700">{saveMessage||'기사를 작성하면 기기에 임시 작업본을 보관합니다. 서버 저장은 버튼으로 확정됩니다.'}</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={busy} onClick={restoreLatest}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-xs flex items-center gap-1 disabled:opacity-40">
+                <RefreshCcw className="w-4 h-4"/> 서버 최신 원고
+              </button>
+              <button type="button" onClick={exportDraft}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-xs flex items-center gap-1">
+                <Download className="w-4 h-4"/> 작업본 다운로드
+              </button>
+              <button type="button" disabled={busy||published||revoked} onClick={()=>importRef.current?.click()}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-xs flex items-center gap-1 disabled:opacity-40">
+                <Upload className="w-4 h-4"/> 작업본 불러오기
+              </button>
+              <input ref={importRef} type="file" accept=".json,application/json" className="hidden"
+                onChange={e=>void importDraft(e.target.files?.[0]||null)}/>
+            </div>
+          </div>
+          <section className="border-t border-slate-200 pt-4 space-y-2" aria-label="기사 사진">
+            <h2 className="text-sm font-extrabold">기사 사진 (작은 미리보기 1장)</h2>
+            <p className="text-xs text-slate-600">이미지는 자동으로 작은 JPEG 미리보기로 줄여 저장합니다. 원본 화질·용량 그대로 보관하는 기능은 아닙니다. 사진에 다른 학생의 얼굴이나 개인정보가 있다면 동의를 먼저 확인해 주세요.</p>
+            {photo&&<img src={photo} alt="내 기사에 첨부한 사진" className="max-w-full max-h-64 object-contain rounded-lg border border-slate-200"/>}
+            <div className="flex gap-2 flex-wrap">
+              <button type="button" disabled={photoBusy||published||revoked} onClick={()=>photoInput.current?.click()}
+                className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold disabled:opacity-40">
+                {photoBusy?'사진 처리 중…':photo?'사진 교체':'사진 추가'}
+              </button>
+              {photo&&<button type="button" disabled={photoBusy||published||revoked} onClick={()=>void removePhoto()}
+                className="rounded-lg border border-rose-200 px-3 py-2 text-xs text-rose-800 disabled:opacity-40">사진 삭제</button>}
+              <input ref={photoInput} type="file" accept="image/jpeg,image/png,image/webp"
+                className="hidden" onChange={e=>void uploadPhoto(e.target.files?.[0]||null)}/>
+            </div>
+          </section>
+          {!revoked&&<section className="mt-5 rounded-xl border border-indigo-200 bg-white p-4 space-y-3">
+            <h2 className="font-extrabold text-indigo-950">우리 신문사 편집장</h2>
+            {assignment?<p className="text-xs text-slate-600">{isEditor?'현재 내가 편집장입니다.':'현재 다른 친구가 편집장을 맡고 있습니다.'}</p>:
+              <p className="text-xs text-slate-600">기사를 제출한 학생 중 희망자가 편집장을 맡을 수 있습니다. 모둠 친구들과 상의한 뒤 신청해 주세요.</p>}
+            {!assignment&&submitted&&!published&&
+              <button type="button" disabled={editorBusy||busy} onClick={()=>void nominate()}
+                className="rounded-lg bg-indigo-900 px-3 py-2 text-white text-xs font-bold disabled:opacity-40">
+                내가 편집장 맡기
+              </button>}
+            {!assignment&&!submitted&&<p className="text-xs text-amber-800">기사를 먼저 제출한 뒤 편집장을 맡을 수 있습니다.</p>}
+            {isEditor&&!published&&<div className="space-y-2 rounded-lg border p-3">
+              <p className="text-xs font-semibold">다른 학생에게 편집장 권한 넘기기</p>
+              <p className="text-[11px] text-slate-500">권한을 받을 친구에게 본인의 학생 입장 번호를 확인하고 아래에 입력해 주세요. 기사를 제출한 친구에게만 이양됩니다.</p>
+              <input value={transferTarget} onChange={e=>setTransferTarget(e.target.value)}
+                className="w-full border rounded-lg p-2 text-xs" placeholder="받을 학생의 입장 번호"/>
+              <button type="button" disabled={editorBusy||!transferTarget.trim()} onClick={()=>void handover()}
+                className="rounded-lg border border-indigo-300 px-3 py-2 text-xs disabled:opacity-40">
+                편집장 권한 넘기기
+              </button>
+            </div>}
+            {submitted&&<div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[11px] text-slate-600">내 학생 입장 번호: <code className="break-all">{ctx?.uid}</code></span>
+              <button type="button" className="text-xs border rounded px-2 py-1"
+                onClick={()=>ctx&&navigator.clipboard?.writeText(ctx.uid)}>
+                입장 번호 복사
+              </button>
+            </div>}
+            {editing&&<p role="status" className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900 font-bold">
+              편집장이 신문을 편집 중입니다. 마지막으로 저장된 신문을 보여드립니다.
+            </p>}
+            {editorNotice&&<p role="status" className="text-xs text-emerald-900">{editorNotice}</p>}
+            {editorError&&<p role="alert" className="text-xs text-red-800">{editorError}</p>}
+          </section>}
+          {!revoked&&<InvitedStudentSharedPreview preview={sharingView}/>}
+          {ctx&&isEditor&&submitted&&!revoked&&
+            <InvitedStudentEditor ctx={ctx} preview={sharedPreview} committed={committedView}
+              disabled={busy||published||revoked}/>}
+          <InvitedStudentSurveys ctx={ctx} disabled={busy||published||revoked}/>
+          <p className="text-xs text-slate-500">이 기자 화면은 개인 Firestore에 글을 저장합니다. 초대 링크를 사용한 브라우저의 익명 인증 계정에 연결되며, 다른 브라우저에서는 이어쓰기를 보장하지 않습니다. 신문 편집장은 작업을 로컬에서 진행하고 [저장 및 공유]를 눌렀을 때만 완성된 배치를 다른 학생들과 공유합니다.</p>
+        </>}
+      </div>
+    </div>
+  </main>;
+}

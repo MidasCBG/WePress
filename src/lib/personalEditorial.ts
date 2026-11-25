@@ -1,0 +1,249 @@
+/**
+ * Personal Firestore editorial data model.
+ * Teacher-only operations are validated and committed atomically so a stale
+ * tab cannot overwrite another teacher tab's layout or publish twice.
+ */
+import {
+  collection, doc, getDocFromServer, getDocsFromServer, runTransaction, serverTimestamp,
+  type Firestore,
+} from 'firebase/firestore';
+import type { TeacherFirestore } from './personalFirestore';
+import {hitTestOverlap} from './personalPageGeometry';
+import {defaultDesign,validateDesign,type NewspaperDesign} from './personalDesign';
+import {type NewspaperSlot,validateSlots,slotArticles,vacateSlot,isSlotModel} from './personalSlots';
+
+export type NewspaperStatus='WRITING'|'EDITING'|'REVIEW'|'REVISION'|'PUBLISHED';
+export type PaperLayoutItem={
+  articleId:string;
+  x:number;y:number;width:number;height:number;
+};
+export type EditorialSnapshot={
+  paperId:string;title:string;status:NewspaperStatus;
+  version:number;items:PaperLayoutItem[];design:NewspaperDesign;
+  slots:NewspaperSlot[];
+  articles:EditorialArticle[];
+};
+export type EditorialArticle={
+  id:string;authorUid:string;title:string;subtitle:string;content:string;submitted:boolean;
+  teacherFeedback?:string;
+  updatedAtToken:string|null;
+};
+
+/** Exact Firestore timestamp equality, including sub-millisecond changes. */
+function articleTimestampToken(value:unknown):string|null{
+  const t=value as {seconds?:number;nanoseconds?:number}|null;
+  return t && Number.isInteger(t.seconds) && Number.isInteger(t.nanoseconds)
+    ? t.seconds+':'+t.nanoseconds : null;
+}
+
+export function validateLayout(items:PaperLayoutItem[],ids:Set<string>):PaperLayoutItem[]{
+  if(!Array.isArray(items)||items.length>60)throw Error('배치할 기사는 최대 60개입니다.');
+  const unique=new Set<string>();
+  const validated=items.map(item=>{
+    if(!item||typeof item.articleId!=='string'||!ids.has(item.articleId) ||
+      unique.has(item.articleId))throw Error('기사 배치 목록에 잘못된 기사 또는 중복 기사가 있습니다.');
+    unique.add(item.articleId);
+    for(const field of ['x','y','width','height'] as const){
+      if(!Number.isFinite(item[field]))throw Error('기사 좌표에 올바르지 않은 값이 있습니다.');
+    }
+    if(item.x<0||item.y<0||item.width<10||item.height<10||
+       item.x+item.width>100||item.y+item.height>100)
+      throw Error('기사가 신문 지면 밖으로 배치되었습니다.');
+    return {articleId:item.articleId,
+      x:item.x,y:item.y,width:item.width,height:item.height};
+  });
+  for(let i=0;i<validated.length;i++){
+    for(let j=i+1;j<validated.length;j++){
+      if(hitTestOverlap(validated[i],validated[j]))
+        throw Error('지면에서 기사 영역이 서로 겹칩니다. 배치를 조정해 주세요.');
+    }
+  }
+  return validated;
+}
+
+function newspaperRef(ctx:TeacherFirestore,paperId:string){
+  if(!/^[a-zA-Z0-9_-]{1,128}$/.test(paperId))
+    throw Error('신문사 식별자가 올바르지 않습니다.');
+  return doc(ctx.db,'teachers',ctx.uid,'newspapers',paperId);
+}
+
+export async function loadEditorialSnapshot(ctx:TeacherFirestore,paperId:string):Promise<EditorialSnapshot>{
+  const paper=await getDocFromServer(newspaperRef(ctx,paperId));
+  if(!paper.exists())throw Error('신문사를 찾을 수 없습니다.');
+  const records=await getDocsFromServer(collection(ctx.db,'teachers',ctx.uid,'newspapers',paperId,'articles'));
+  const articles=records.docs.map(a=>{
+    const value=a.data();
+    return {
+      id:a.id,
+      authorUid:String(value.authorUid||value.authorId||''),
+      title:String(value.title||''),
+      subtitle:String(value.subtitle||''),
+      content:String(value.content||''),
+      submitted:value.submitted===true,
+      teacherFeedback:typeof value.teacherFeedback==='string'?value.teacherFeedback:undefined,
+      updatedAtToken:articleTimestampToken(value.updatedAt),
+    };
+  });
+  const value=paper.data();
+  return {
+    paperId,title:String(value.title||'신문사'),
+    status:(value.status||'WRITING') as NewspaperStatus,
+    version:Number(value.version||1),
+    items:Array.isArray(value.layoutItems)?value.layoutItems:[],
+    slots:isSlotModel(value.slotLayouts)?value.slotLayouts:[],
+    design:value.design||defaultDesign(String(value.title||'신문사')),
+    articles,
+  };
+}
+
+/** Only the teacher can modify a layout; this transaction rejects stale versions. */
+export async function saveEditorialLayout(
+  ctx:TeacherFirestore,paperId:string,items:PaperLayoutItem[],expectedVersion:number,
+  design?:NewspaperDesign,slots?:NewspaperSlot[],
+):Promise<number>{
+  const ref=newspaperRef(ctx,paperId);
+  return runTransaction(ctx.db,async tx=>{
+    const paper=await tx.get(ref);
+    if(!paper.exists())throw Error('신문사를 찾을 수 없습니다.');
+    const current=paper.data();
+    const version=Number(current.version||1);
+    if(version!==expectedVersion)throw Error('신문이 다른 화면에서 변경되었습니다. 새로고침 후 다시 편집해 주세요.');
+    if(current.status==='PUBLISHED')throw Error('이미 발간된 신문은 편집할 수 없습니다.');
+    const ids=new Set<string>();
+    const articleRefs=items.map(item=>doc(ctx.db,'teachers',ctx.uid,'newspapers',paperId,'articles',item.articleId));
+    // Firestore web transactions read documents (not collection queries).
+    const stored=await Promise.all(articleRefs.map(articleRef=>tx.get(articleRef)));
+    stored.forEach((entry,index)=>{
+      if(entry.exists() && entry.data().submitted===true)ids.add(items[index].articleId);
+    });
+    const valid=validateLayout(items,ids);
+    const safeSlots=slots?validateSlots(slots,ids):undefined;
+    if(safeSlots&&JSON.stringify(slotArticles(safeSlots))!==JSON.stringify(valid))
+      throw Error('신문 영역과 기사 배치가 서로 일치하지 않습니다.');
+    const safeDesign=design?validateDesign({...design,fonts:Object.fromEntries(Object.entries(design.fonts).filter(([id])=>ids.has(id)))},ids):current.design||defaultDesign(String(current.title||'신문사'));
+    tx.update(ref,{layoutItems:valid,...(safeSlots?{slotLayouts:safeSlots}:{}),design:safeDesign,status:'EDITING',version:version+1,
+      updatedAt:serverTimestamp()});
+    tx.set(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paperId),{
+      title:String(current.title||'신문사'),status:'EDITING',
+      updatedAt:serverTimestamp(),
+    },{merge:true});
+    return version+1;
+  });
+}
+
+/** Publish only after the editor's exact version is confirmed, never silently. */
+export async function publishEditorial(
+  ctx:TeacherFirestore,paperId:string,expectedVersion:number,
+):Promise<void>{
+  const ref=newspaperRef(ctx,paperId);
+  await runTransaction(ctx.db,async tx=>{
+    const snap=await tx.get(ref);
+    if(!snap.exists())throw Error('신문사를 찾을 수 없습니다.');
+    const data=snap.data(),version=Number(data.version||1);
+    if(version!==expectedVersion)throw Error('편집 내용이 갱신되었습니다. 확인 후 다시 발간해 주세요.');
+    if(data.status==='PUBLISHED')throw Error('이미 발간된 신문입니다.');
+    if(isSlotModel(data.slotLayouts)&&data.slotLayouts.some((slot:NewspaperSlot)=>!slot.articleId))
+      throw Error('비어 있는 신문 영역에 기사를 넣은 뒤 발간해 주세요.');
+    if(!Array.isArray(data.layoutItems)||data.layoutItems.length===0)
+      throw Error('최종 발간 전 기사 한 개 이상을 지면에 배치해야 합니다.');
+    const ids=data.layoutItems.map((item:PaperLayoutItem)=>item.articleId);
+    const refs=ids.map((id:string)=>doc(ctx.db,'teachers',ctx.uid,'newspapers',paperId,'articles',id));
+    const snapshot=await Promise.all(refs.map(articleRef=>tx.get(articleRef)));
+    if(snapshot.some(article=>!article.exists() || article.data().submitted!==true))
+      throw Error('지면에 배치된 원고 중 아직 제출하지 않은 기사가 있습니다.');
+    tx.update(ref,{status:'PUBLISHED',version:version+1,
+      publishedAt:serverTimestamp(),updatedAt:serverTimestamp()});
+    tx.set(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paperId),{
+      title:String(data.title||'신문사'),status:'PUBLISHED',
+      updatedAt:serverTimestamp(),
+    },{merge:true});
+  });
+}
+
+export function initialLayout(articles:EditorialArticle[]):PaperLayoutItem[]{
+  const submitted=articles.filter(article=>article.submitted).slice(0,12);
+  const columns=2,rows=Math.max(1,Math.ceil(submitted.length/columns));
+  return submitted.map((article,index)=>({
+    articleId:article.id,
+    x:(index%columns)*50,
+    y:Math.floor(index/columns)*(100/rows),
+    width:50,height:100/rows,
+  }));
+}
+
+/**
+ * Teacher correction of a student's submitted story.
+ * The caller must supply the version it reviewed. Editing a story invalidates
+ * any old page layout preview and advances the newspaper version.
+ */
+export async function correctEditorialArticle(
+  ctx:TeacherFirestore,paperId:string,articleId:string,
+  title:string,content:string,expectedVersion:number,expectedArticleUpdatedAt:string|null,
+):Promise<number>{
+  if(!/^[a-zA-Z0-9_-]{1,128}$/.test(articleId))
+    throw Error('기사 식별자가 올바르지 않습니다.');
+  if(typeof title!=='string'||title.trim().length<1||title.length>200)
+    throw Error('기사 제목은 1~200자로 작성해 주세요.');
+  if(typeof content!=='string'||content.length>100000)
+    throw Error('기사 본문은 100,000자 이하여야 합니다.');
+  const ref=newspaperRef(ctx,paperId);
+  const articleRef=doc(ctx.db,'teachers',ctx.uid,'newspapers',paperId,'articles',articleId);
+  return runTransaction(ctx.db,async tx=>{
+    const [paper,article]=await Promise.all([tx.get(ref),tx.get(articleRef)]);
+    if(!paper.exists()||!article.exists())throw Error('신문사 또는 기사 자료를 찾을 수 없습니다.');
+    const record=paper.data(),version=Number(record.version||1);
+    if(version!==expectedVersion)throw Error('다른 화면에서 자료가 변경되었습니다. 새로고침 후 다시 수정해 주세요.');
+    if(record.status==='PUBLISHED')throw Error('최종 발간된 기사 내용은 변경할 수 없습니다.');
+    if(articleTimestampToken(article.data().updatedAt)!==expectedArticleUpdatedAt)
+      throw Error('학생이 그사이 기사를 수정했습니다. 최신 원고를 다시 불러와 확인해 주세요.');
+    tx.update(articleRef,{
+      title:title.trim(),content,teacherEditedAt:serverTimestamp(),
+      updatedAt:serverTimestamp(),
+    });
+    tx.update(ref,{version:version+1,updatedAt:serverTimestamp()});
+    return version+1;
+  });
+}
+
+/** Teacher requests a revision on one student article without exposing other
+ * students' texts. The student can read feedback only from their own document.
+ */
+export async function requestArticleRevision(
+  ctx:TeacherFirestore,paperId:string,articleId:string,
+  feedback:string,expectedVersion:number,expectedArticleUpdatedAt:string|null,
+):Promise<number>{
+  if(!/^[a-zA-Z0-9_-]{1,128}$/.test(articleId))
+    throw Error('기사 식별자가 올바르지 않습니다.');
+  const note=feedback.trim();
+  if(note.length<1||note.length>2000)throw Error('수정 요청은 1~2,000자여야 합니다.');
+  const paperRef=newspaperRef(ctx,paperId);
+  const articleRef=doc(ctx.db,'teachers',ctx.uid,'newspapers',paperId,'articles',articleId);
+  return runTransaction(ctx.db,async tx=>{
+    const [paper,article]=await Promise.all([tx.get(paperRef),tx.get(articleRef)]);
+    if(!paper.exists()||!article.exists())throw Error('신문사 또는 기사를 찾지 못했습니다.');
+    const version=Number(paper.data().version||1);
+    if(version!==expectedVersion)throw Error('신문 자료가 변경되었습니다. 새로고침 후 수정 요청을 보내 주세요.');
+    if(paper.data().status==='PUBLISHED')throw Error('발간된 기사는 수정 요청을 보낼 수 없습니다.');
+    if(articleTimestampToken(article.data().updatedAt)!==expectedArticleUpdatedAt)
+      throw Error('학생이 그사이 원고를 변경했습니다. 최신 내용을 다시 확인한 뒤 요청해 주세요.');
+    tx.update(articleRef,{
+      teacherFeedback:note,submitted:false,
+      feedbackAt:serverTimestamp(),updatedAt:serverTimestamp(),
+    });
+    const previous=paper.data();
+    const reservedSlots=isSlotModel(previous.slotLayouts)
+      ?vacateSlot(previous.slotLayouts,articleId,true):null;
+    tx.update(paperRef,{
+      ...(reservedSlots?{
+        slotLayouts:reservedSlots,layoutItems:slotArticles(reservedSlots)
+      }:{layoutItems:Array.isArray(previous.layoutItems)
+        ?previous.layoutItems.filter((item:PaperLayoutItem)=>item.articleId!==articleId):[]}),
+      status:'REVISION',version:version+1,updatedAt:serverTimestamp(),
+    });
+    tx.set(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paperId),{
+      title:String(paper.data().title||'신문사'),status:'REVISION',
+      updatedAt:serverTimestamp(),
+    },{merge:true});
+    return version+1;
+  });
+}

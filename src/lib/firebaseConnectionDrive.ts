@@ -59,7 +59,7 @@ export async function storeConnectionInDrive(clientId:string,connection:Firebase
   const token=await obtainDriveToken(clientId);
   await authenticateDriveOwner(token,connection.ownerSub);
   const payload=JSON.stringify({format:FILE_NAME,connection:{
-    ...connection,status:'SETUP_REQUIRED'
+    ...connection
   },savedAt:new Date().toISOString()});
   const fileId=await existingFileId(token);
   if(fileId){
@@ -88,7 +88,7 @@ export async function restoreConnectionFromDrive(clientId:string,ownerSub:string
   if(data?.format!==FILE_NAME || !item || item.ownerSub!==ownerSub ||
      typeof item.projectId!=='string'||typeof item.appId!=='string'||typeof item.apiKey!=='string')
     throw Error('Google Drive에 보관된 Firebase 연결 정보를 확인할 수 없습니다.');
-  const connection:FirebaseConnection={...item,status:'SETUP_REQUIRED'};
+  const connection:FirebaseConnection={...item,status:item.status==='READY'?'READY':'SETUP_REQUIRED'};
   if(!saveFirebaseConnection(connection))
     throw Error('연결 정보를 받았지만 현재 브라우저에 저장하지 못했습니다.');
   return connection;

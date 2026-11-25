@@ -9,8 +9,12 @@ import {
 } from 'lucide-react';
 import {createBackup, validateBackup, mergeBackup, downloadEditable, downloadNewspaperImage, requestDriveToken, saveDriveBackup, listDriveBackups, loadDriveBackup} from './lib/wepressStorage';
 import {LIVE_API_ENABLED, requestWePress} from './lib/wepressApi';
-import {getFirebaseConnection, startTeacherFirebaseSetup, connectExistingTeacherFirebase} from './lib/firebaseProvisioning';
+import {getFirebaseConnection, saveFirebaseConnection, startTeacherFirebaseSetup, connectExistingTeacherFirebase} from './lib/firebaseProvisioning';
 import {storeConnectionInDrive, restoreConnectionFromDrive} from './lib/firebaseConnectionDrive';
+import {connectTeacherFirestore, listPersonalNewspapers, verifyPersonalFirestoreWrites} from './lib/personalFirestore';
+import {preparePersonalFirestore} from './lib/firebaseFirestoreSetup';
+import PersonalClassFolders, {StorageTip} from './PersonalClassFolders';
+import PersonalNewspapersPanel from './PersonalNewspapersPanel';
 import {draftKey, loadStudentDraft, saveStudentDraft, clearStudentDraft, approximateRequestLength, compressArticleImage, downloadStudentDraft, parseStudentBackup, ARTICLE_REQUEST_MAX_CHARS} from './lib/studentDraft';
 
 // ============================================================================
@@ -484,7 +488,7 @@ export default function App() {
               <HelpCircle className="w-4 h-4" />
               <span className="hidden sm:inline">사용법 도움말</span>
             </button>
-              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.2.2">
+              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.2.21">
                 <img
                   src="https://midascbg.github.io/pe-class/giri.png"
                   onError={(event) => { event.currentTarget.src = 'https://raw.githubusercontent.com/MidasCBG/pe-class/main/giri.png'; }}
@@ -493,7 +497,7 @@ export default function App() {
                 />
                 <div className="flex flex-col gap-0.5 leading-none whitespace-nowrap">
                   <span className="text-[11px] font-black text-stone-800">기리공작소</span>
-                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.2.2</span>
+                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.2.21</span>
                 </div>
               </div>
           </div>
@@ -1472,7 +1476,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
                 </div>
                 {googleAuthed && (
                   <TeacherFirebaseSetup
-                    session={{userId:googleUser.sub,schoolName:selectedSchool?.name||''}}
+                    session={{userId:googleUser.sub,schoolName:selectedSchool?.name||'',googleCredential:googleUser.credential,googleEmail:googleUser.email}}
                     showToast={showToast}
                   />
                 )}
@@ -1572,15 +1576,64 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
 function TeacherFirebaseSetup({ session, showToast }) {
   const [open,setOpen] = useState(false);
   const [mode,setMode] = useState('create');
-  const [projectId,setProjectId] = useState(()=>'wepress-'+crypto.randomUUID().slice(0,8));
+  const [projectId,setProjectId] = useState(()=>'wepress-'+crypto.randomUUID().slice(0,12));
   const [busy,setBusy] = useState(false);
   const [progress,setProgress] = useState('');
   const [connection,setConnection] = useState(()=>getFirebaseConnection(session.userId));
   const [savedOnDrive,setSavedOnDrive] = useState(false);
   const [driveBusy,setDriveBusy] = useState(false);
+  const [firestoreCheck,setFirestoreCheck] = useState('idle');
+  const [firestoreMessage,setFirestoreMessage] = useState('');
+  const [firestoreRegion,setFirestoreRegion] = useState('asia-northeast3');
+  const [preparingFirestore,setPreparingFirestore] = useState(false);
+  const prepareStorage = async () => {
+    if(!connection||!session.googleCredential||!session.googleEmail)return;
+    if(!window.confirm('내 저장 공간에 개인 데이터베이스와 Google 인증, 교사 본인 전용 보안 규칙을 설정합니다. 기존 규칙이 다른 형식이면 자동 변경하지 않습니다. 계속할까요?'))return;
+    setPreparingFirestore(true);
+    setFirestoreMessage('');
+    try {
+      await preparePersonalFirestore({
+        connection,clientId:GOOGLE_CLIENT_ID,ownerSub:session.userId,
+        googleIdToken:session.googleCredential,email:session.googleEmail,
+        region:firestoreRegion,onProgress:setProgress
+      });
+      const verified={...connection,status:'READY'};
+      saveFirebaseConnection(verified);
+      setConnection(verified);
+      setFirestoreCheck('ready');
+      setFirestoreMessage('개인 데이터베이스 및 본인 전용 보안 규칙 설정 완료');
+      showToast('내 저장 공간의 기본 보안 설정을 완료했습니다.','success');
+    } catch(e) {
+      setFirestoreCheck('error');
+      setFirestoreMessage(e?.message||'설정 상태를 확인해 주세요.');
+      showToast('저장 공간 준비 실패: '+(e?.message||'프로젝트 확인 필요'),'error');
+    } finally {setPreparingFirestore(false);}
+  };
+  const verifyPersonalFirestore = async () => {
+    if (!connection || !session.googleCredential) {
+      showToast('개인 Firebase 연결 후 교사 Google 로그인을 완료해 주세요.','error'); return;
+    }
+    setFirestoreCheck('checking');
+    try {
+      const ctx=await connectTeacherFirestore(connection,session.googleCredential,session.googleEmail);
+      const papers=await listPersonalNewspapers(ctx);
+      await verifyPersonalFirestoreWrites(ctx);
+      setFirestoreMessage((connection.status==='READY'
+        ? '인증·쓰기·읽기·임시 데이터 정리 확인 완료'
+        : '읽기·쓰기 동작은 확인했지만 본인 전용 보안 규칙 배포 여부는 아직 검증되지 않았습니다')+
+        ' · 저장된 신문사 '+papers.length+'개');
+      setFirestoreCheck('ready');
+      showToast('개인 Firestore 인증 및 읽기 권한을 확인했습니다.','success');
+    } catch (e) {
+      setFirestoreCheck('error');
+      setFirestoreMessage(e?.message || '연결 실패');
+      showToast('개인 Firestore 점검 실패: '+(e?.message || '설정을 확인해 주세요.'),'error');
+    }
+  };
   const createOrConnect = async () => {
     const name = projectId.trim();
-    if(!name){showToast('프로젝트 ID를 입력해 주세요.','error');return;}
+    if(!name){showToast('프로젝트 ID가 필요합니다.','error');return;}
+    if(connection){showToast('이미 연결된 내 저장 공간을 사용합니다.','info');return;}
     if(!window.confirm(
       mode==='create'
         ? '현재 Google 계정의 Cloud 프로젝트를 새로 만들고 Firebase 서비스를 추가합니다. Google 관리자 권한 동의가 필요하며 Google의 프로젝트 생성 정책이 적용됩니다. 계속할까요?'
@@ -1593,6 +1646,7 @@ function TeacherFirebaseSetup({ session, showToast }) {
         ? await startTeacherFirebaseSetup({...args,displayName:'WePress - '+(session.schoolName||'교사 신문사')})
         : await connectExistingTeacherFirebase(args);
       setConnection(item);
+      setFirestoreCheck('idle');
       setSavedOnDrive(false);
       showToast('Firebase 연결 정보를 등록했습니다. 다음으로 개인 Drive에 연결 설정을 보관해 주세요.','success');
     } catch(e) {
@@ -1616,7 +1670,7 @@ function TeacherFirebaseSetup({ session, showToast }) {
     try{
       const item=await restoreConnectionFromDrive(GOOGLE_CLIENT_ID,session.userId);
       if(!item){showToast('이 Google 계정에는 저장된 Firebase 연결 정보가 없습니다.','info');return;}
-      setConnection(item);setSavedOnDrive(true);setProjectId(item.projectId);
+      setConnection(item);setFirestoreCheck('idle');setSavedOnDrive(true);setProjectId(item.projectId);
       setProgress('개인 Firebase 연결 정보 복원 완료');
       showToast('Firebase 연결 정보를 복원했습니다.','success');
     }catch(e){showToast('Drive 복원 실패: '+e.message,'error');}
@@ -1627,13 +1681,13 @@ function TeacherFirebaseSetup({ session, showToast }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="font-extrabold text-sm text-indigo-950 flex items-center gap-2">
-            <span>교사 개인 Firebase</span>
+            <span>내 저장 공간</span><StorageTip topic="project"/>
             <span className="text-[10px] rounded-full px-2 py-0.5 bg-indigo-100 text-indigo-900">
-              개인 프로젝트
+              프로젝트 한 개 권장
             </span>
           </div>
           <p className="text-xs text-indigo-800 mt-1 break-keep">
-            Google 계정에 연결된 개인 Firebase 프로젝트를 만들거나 기존 프로젝트를 선택할 수 있습니다.
+            처음 한 번만 저장 공간을 만들거나 기존 공간을 연결하세요. 학년도마다 새로운 프로젝트를 만들 필요는 없습니다.
           </p>
         </div>
         <button type="button" onClick={()=>setOpen(v=>!v)}
@@ -1643,18 +1697,18 @@ function TeacherFirebaseSetup({ session, showToast }) {
       </div>
       {connection && (
         <div className="rounded-xl bg-white border border-indigo-200 p-3 text-xs text-indigo-950 break-words">
-          <div className="font-bold">연결 정보 보관됨 · {connection.projectId}</div>
+          <div className="font-bold">내 저장 공간 연결됨 · {connection.projectId} <StorageTip topic="project"/></div>
           <p className="mt-1 text-slate-600">
             {savedOnDrive?'개인 Google Drive에 연결 정보 보관 완료':'현재 브라우저에 연결 정보가 보관되었습니다.'}
-            {' '}데이터베이스와 접근 권한 설정을 확인한 뒤 신문 제작에 사용하세요.
+            {' '}{connection.status==='READY'?'개인 데이터베이스 준비 기록이 있습니다. 연결 점검으로 최신 권한을 확인할 수 있습니다.':'데이터베이스와 접근 권한 설정을 확인한 뒤 신문 제작에 사용하세요.'}
           </p>
         </div>
       )}
       {open && (
         <div className="rounded-xl border border-indigo-200 bg-white p-4 space-y-4">
           <div className="space-y-2">
-            <h3 className="font-extrabold text-sm text-slate-900">1 · 내 Firebase 프로젝트 준비</h3>
-            <div className="flex flex-wrap gap-2">
+            <h3 className="font-extrabold text-sm text-slate-900">1 · 내 저장 공간 준비 (최초 1회) <StorageTip topic="project"/></h3>
+            {!connection && <div className="flex flex-wrap gap-2">
               <button type="button" onClick={()=>setMode('create')} disabled={busy}
                 className={`rounded-lg px-3 py-2 text-xs font-bold border ${mode==='create'?'bg-indigo-900 text-white border-indigo-900':'bg-white text-slate-700 border-slate-300'}`}>
                 새 프로젝트 생성
@@ -1663,37 +1717,37 @@ function TeacherFirebaseSetup({ session, showToast }) {
                 className={`rounded-lg px-3 py-2 text-xs font-bold border ${mode==='existing'?'bg-indigo-900 text-white border-indigo-900':'bg-white text-slate-700 border-slate-300'}`}>
                 기존 프로젝트 연결
               </button>
-            </div>
+            </div>}
             <p className="text-xs leading-relaxed text-slate-600 break-keep">
               Google Cloud 프로젝트 관리 권한을 별도로 승인합니다. Google 계정 정책 또는 OAuth 검증 상태에 따라 자동 생성이 제한될 수 있습니다.
               새 프로젝트 생성은 Google 프로젝트 할당량을 사용합니다.
             </p>
             <label htmlFor="wepress-firebase-project-id" className="block text-xs font-bold text-slate-700">
-              {mode==='create'?'만들 프로젝트 ID':'연결할 Firebase 프로젝트 ID'}
+              {mode==='create'?'자동 생성된 프로젝트 ID':'기존 프로젝트 ID'} <StorageTip topic="project"/>
             </label>
             <div className="flex flex-col sm:flex-row gap-2">
               <input id="wepress-firebase-project-id" type="text" maxLength={30}
-                value={projectId} onChange={e=>setProjectId(e.target.value)}
+                value={connection?.projectId || projectId} readOnly={Boolean(connection)||mode==='create'} onChange={e=>setProjectId(e.target.value)}
                 autoComplete="off" spellCheck={false} placeholder="예: wepress-class-12345"
                 className="min-w-0 flex-1 rounded-lg border border-slate-300 p-2.5 text-sm font-mono" />
-              {mode==='create' && (
+              {!connection && mode==='create' && (
                 <button type="button" disabled={busy} onClick={()=>setProjectId('wepress-'+crypto.randomUUID().slice(0,8))}
                   className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-900">
                   ID 다시 만들기
                 </button>
               )}
-              <button type="button" disabled={busy||driveBusy||!projectId.trim()} onClick={createOrConnect}
+              {!connection && <button type="button" disabled={busy||driveBusy||!projectId.trim()} onClick={createOrConnect}
                 className="rounded-lg bg-indigo-800 hover:bg-indigo-900 text-white px-4 py-2.5 text-xs font-extrabold disabled:opacity-50">
-                {busy?'Google 확인 중…':mode==='create'?'프로젝트 생성하기':'기존 프로젝트 연결'}
-              </button>
+                {busy?'Google 확인 중…':mode==='create'?'내 저장 공간 만들기':'기존 저장 공간 연결'}
+              </button>}
             </div>
-            {mode==='create' && <a href="https://console.firebase.google.com/" target="_blank" rel="noreferrer"
+            {!connection && mode==='create' && <a href="https://console.firebase.google.com/" target="_blank" rel="noreferrer"
               className="inline-block text-xs text-indigo-700 underline">
               자동 생성이 제한되는 계정의 경우 Firebase 공식 콘솔 확인
             </a>}
           </div>
           <div className="border-t border-slate-200 pt-4 space-y-2">
-            <h3 className="font-extrabold text-sm text-slate-900">2 · Google 로그인 후 다른 기기에서도 연결 정보 찾기</h3>
+            <h3 className="font-extrabold text-sm text-slate-900">2 · 다른 기기에서 연결 정보 복원 <StorageTip topic="drive"/></h3>
             <p className="text-xs leading-relaxed text-slate-600 break-keep">
               개인 Google Drive의 비공개 앱 데이터 영역에 Firebase 연결 정보만 보관합니다.
               학생 원고나 Google 관리자 토큰은 저장하지 않습니다. 최초 1회 Drive 권한 승인이 필요합니다.
@@ -1705,10 +1759,36 @@ function TeacherFirebaseSetup({ session, showToast }) {
               </button>
               <button type="button" disabled={busy||driveBusy} onClick={restoreLinkFromDrive}
                 className="rounded-lg bg-white border border-slate-300 px-4 py-2 text-slate-800 text-xs font-bold disabled:opacity-40">
-                다른 기기에서 연결 정보 불러오기
+                기존 저장 공간 불러오기 (새 기기 권장)
               </button>
             </div>
           </div>
+          <div className="border-t border-slate-200 pt-4 space-y-2">
+            <h3 className="font-extrabold text-sm text-slate-900">3 · 데이터베이스 연결 확인 <StorageTip topic="firestore"/></h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Google 계정 승인 후 내 프로젝트에 Firestore 데이터베이스·Google 인증·교사 본인 전용 보안 규칙을 설정합니다.
+              최초 생성 리전은 이후 변경하기 어려우므로 한 번만 선택하세요. 다른 규칙이 이미 설치된 프로젝트는 자동 덮어쓰지 않습니다.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <label htmlFor="firestore-region" className="text-xs font-bold text-slate-700">데이터 저장 위치</label>
+              <select id="firestore-region" value={firestoreRegion} onChange={e=>setFirestoreRegion(e.target.value)}
+                disabled={preparingFirestore} className="rounded-lg border border-slate-300 px-2 py-1.5 text-xs bg-white">
+                <option value="asia-northeast3">서울 (권장)</option>
+                <option value="asia-northeast1">도쿄</option>
+              </select>
+              <button type="button" disabled={!connection||!session.googleCredential||preparingFirestore}
+                onClick={prepareStorage} className="rounded-lg bg-indigo-900 px-3 py-2 text-white text-xs font-bold disabled:opacity-40">
+                {preparingFirestore?'설정 진행 중…':'내 데이터베이스·보안 자동 설정'}
+              </button>
+            </div>
+            <button type="button" disabled={!connection||!session.googleCredential||firestoreCheck==='checking'||preparingFirestore}
+              onClick={verifyPersonalFirestore}
+              className="rounded-lg bg-indigo-800 px-4 py-2 text-white text-xs font-bold disabled:opacity-40">
+              {firestoreCheck==='checking'?'권한 확인 중…':'내 Firestore 연결 점검'}
+            </button>
+            {firestoreMessage && <p role="status" className={`text-xs ${firestoreCheck==='ready'?'text-emerald-800':'text-amber-800'}`}>{firestoreMessage}</p>}
+          </div>
+          {connection && <PersonalClassFolders connection={connection} session={session} showToast={showToast}/>}
           {progress && <p role="status" className="text-xs font-semibold text-indigo-700">{progress}</p>}
           <p className="border-t border-amber-200 bg-amber-50 rounded-lg p-3 text-xs text-amber-900 leading-relaxed break-keep">
             프로젝트를 생성한 뒤에는 데이터베이스와 학생 접근 권한이 올바르게 설정됐는지 확인해야 합니다. 설정을 마치지 않은 프로젝트에 학생 자료를 저장하지 마세요.
@@ -1898,6 +1978,7 @@ function TeacherWorkspace({ session, db, setDb, showToast }) {
   return (
     <div className="max-w-7xl w-full mx-auto px-4 py-8 space-y-8">
       <TeacherFirebaseSetup session={session} showToast={showToast} />
+      <PersonalNewspapersPanel session={session} showToast={showToast} />
       {/* 상단 요약 및 추가 코드 발급 바 */}
       <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div>
@@ -4527,6 +4608,65 @@ function UserGuideModal({ onClose, showToast }) {
         </svg>
       ),
     },
+    // PART 05: 개인 저장 공간과 학년도·학급 보관함
+    {
+      id: 'PART5',
+      badge: 'PART 05 · 개인 저장 공간',
+      title: '5. 내 저장 공간 한 번 연결하고 학년도·학급별 관리하기',
+      accent: 'text-indigo-700',
+      badgeBg: 'bg-indigo-100 text-indigo-800',
+      summary: (
+        <>
+          <strong>Google 계정</strong>은 교사를 확인합니다. <strong>Firebase 프로젝트</strong>는
+          교사 개인의 저장 공간으로, 전 세계에서 중복되지 않는 ID를 처음 한 번만 만듭니다.
+          해마다 새 프로젝트를 만들 필요가 없으며 Google 정책상 생성 수에 제한이 있을 수 있습니다.
+          <br/>• <strong>Firestore:</strong> 프로젝트 안에서 학년도·학급 분류와 신문사·기사·편집 정보를 저장하는 데이터베이스입니다.
+          <br/>• <strong>학급 보관함:</strong> [내 저장 공간] → [학년도·학급 보관함]에서 학년도·학년·반을 입력해 추가합니다.
+          예: 2027학년도 → 6학년 3반. 이것은 컴퓨터 폴더가 아니라 데이터베이스 내 분류 정보입니다.
+          <br/>• <strong>Google Drive:</strong> 다른 기기에서 프로젝트 연결 정보를 복원하고 완성본·백업 파일을 보관하는 역할입니다.
+          <br/>• <strong>Google Cloud:</strong> Firebase가 사용하는 프로젝트·서버 기반이며 별도 두 번째 저장 폴더가 아닙니다.
+          <br/>• <strong>학생 초대:</strong> 교사 작업실의 개인 신문사 목록에서 [학생 일회용 초대 링크]를 복사해 전달합니다.
+          학생은 별도 Google 로그인 없이 해당 링크로 자기 기사만 작성할 수 있습니다. 4자리 입장 코드와는 별도입니다.
+          <br/>• <strong>교사 검토·지면 편집:</strong> 개인 신문사의 [원고 검토·발간]에서 기사 교정 또는 수정 요청을 보내고,
+          학생의 재제출 내용을 확인합니다. 제출 기사를 선택해 2단 지면에 배치한 후 저장하고 최종 발간합니다. 학생이 원고를 수정하면 실시간 변경 알림으로 알려주며, 최신 원고를 다시 읽은 뒤 인쇄하거나 PDF로 보관할 수 있습니다.
+          발간 뒤에는 원고 수정이 차단되며 교사는 학생 접속을 개별 해제할 수 있습니다.
+          <br/>• <strong>신문 지면 구성:</strong> 왼쪽 디자인 도구에서 신문 제목·발간일·발간자 및 꾸미기, 기사별 글자 크기를 조절합니다.
+          가운데 지면에서는 기사 제목 막대를 끌어 다른 기사 위에 놓으면 두 기사 위치가 바뀌고, 경계선을 끌면 주변 기사들이 빈틈없이 맞춰집니다.
+          오른쪽 제출 기사 보관함에서 원고를 끌어 지면에 넣거나, 본문이 길면 담당 학생에게 줄이기 요청을 보냅니다.
+          <br/>• <strong>친구들과 지면 공유:</strong> 교사 화면의 [친구들과 지면 공유]를 켜면 초대받은 학생에게 신문 구성의 읽기 전용 미리보기가 실시간 표시됩니다. 원고 작성 권한은 서로 분리됩니다.
+          학생 편집장이 직접 지면을 조작하는 권한과 기존 4자리 입장 방식의 통합은 아직 별도로 진행해야 합니다.
+          <br/>• <strong>기사 사진:</strong> 학생은 기사 사진 1장을 JPEG 미리보기로 축소하여 개인 Firestore에 저장할 수 있습니다.
+          교사는 검토·지면 미리보기와 인쇄본에서 확인합니다. 원본 사진이나 여러 장의 고화질 사진 보관 기능은 아직 아닙니다.
+          <br/>• <strong>저장 비용:</strong> 현재 무료 Firestore 사용량 안에서 작은 미리보기만 보관합니다. Cloud Storage for Firebase는 별도 종량제 요금제가 필요하므로 자동 활성화하지 않습니다.
+          <br/>• <strong>신문사 설문 조사:</strong> 교사 [원고 검토·발간]의 설문 관리에서 객관식 질문과 선택지 2~6개를 만들고 응답 수와 비율을 확인합니다.
+          학생은 초대받은 신문사 설문에 익명 계정당 한 번만 응답합니다. 다른 학생의 응답은 볼 수 없고, 교사는 설문을 종료하거나 재개할 수 있습니다.
+          <br/>• <strong>연결 순서:</strong> 최초 Google 권한 승인 → 개인 프로젝트 생성 또는 연결 →
+          Firestore·교사 Google 인증·학생 익명 인증·보안 규칙 설정 → 연결 점검 → 학급 보관함 및 신문사 추가.
+          기존 4자리 코드 방식과 지면 공동 편집기의 완전 통합은 아직 별도 작업입니다.
+          <br/>• <strong>도움말:</strong> 설정 이름 옆 물음표에 마우스를 올리거나 키보드로 초점을 이동하면 간단한 역할 설명이 나옵니다.
+        </>
+      ),
+      visual: (
+        <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-xs space-y-2">
+          <div className="rounded-lg bg-indigo-900 text-white p-3 font-extrabold text-center">교사 개인 프로젝트 · 하나만 연결</div>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="bg-white border rounded-lg p-3">
+              <div className="font-bold text-indigo-800">Firestore</div>
+              <div className="mt-2">2026 → 6학년 2반</div>
+              <div>2027 → 6학년 3반</div>
+              <div className="mt-2 text-slate-500">학급·기사 분류</div>
+            </div>
+            <div className="bg-white border rounded-lg p-3">
+              <div className="font-bold text-emerald-800">Google Drive</div>
+              <div className="mt-2">연결 정보 복원</div>
+              <div>편집본·PDF 백업</div>
+              <div className="mt-2 text-slate-500">파일 보관</div>
+            </div>
+          </div>
+          <div className="text-slate-600">Firebase는 Google Cloud 기반 서비스입니다. 학급 보관함을 추가해도 프로젝트 수는 늘어나지 않습니다.</div>
+        </div>
+      ),
+    },
   ];
 
   const visibleParts =
@@ -4538,7 +4678,7 @@ function UserGuideModal({ onClose, showToast }) {
 <html lang="ko">
 <head>
 <meta charset="UTF-8" />
-<title>WePress (위프레스) 사용법 안내서 v1.2.2 - 기리공작소</title>
+<title>WePress (위프레스) 사용법 안내서 v1.2.21 - 기리공작소</title>
 <style>
   body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; line-height: 1.7; color: #1e293b; max-width: 860px; margin: 40px auto; padding: 0 24px; background: #f8fafc; }
   .header { background: #1c1917; color: #fff; padding: 28px 32px; border-radius: 16px; margin-bottom: 28px; }
@@ -4557,7 +4697,7 @@ function UserGuideModal({ onClose, showToast }) {
 </head>
 <body>
   <div class="header">
-    <span class="badge">기리공작소 · WePress v1.2.2</span>
+    <span class="badge">기리공작소 · WePress v1.2.21</span>
     <h1>WePress (위프레스) 학교 신문 제작 플랫폼 사용 설명서</h1>
     <p style="margin:0; color:#d6d3d1; font-size:14px;">교사·학생 화면과 신문 제작 흐름을 확인하는 시연 버전 안내서</p>
   </div>
@@ -4603,7 +4743,33 @@ function UserGuideModal({ onClose, showToast }) {
   </div>
 
   <div class="card" style="background:#fffbeb;border-color:#fcd34d;"><strong>현재 기능 상태:</strong> 기사 입력 시 약 3초 후 서버 및 브라우저 임시저장을 시도합니다. 학생별 24자리 이어하기 코드로 다음 수업에 기존 작업을 다시 열 수 있습니다. 원고 작업본(JSON) 내보내기·불러오기와 사진 950KB 이하 자동 최적화를 지원합니다. 나이스 학교 검색과 Google 계정 선택은 실제 외부 서비스로 연결됩니다. 교사 검토 화면에서는 PNG/PDF 지면 및 편집 가능한 JSON을 내보내거나 JSON을 다시 열 수 있습니다. Google Drive에는 편집본을 저장·불러올 수 있으나 Drive API 활성화와 접근 권한 승인이 필요합니다. 여러 기기 간 협업 기능을 사용하려면 교사 프로젝트의 데이터 저장 및 접근 권한 설정을 확인하세요.</div>
-  <div class="footer">기리공작소 · WePress (위프레스) v1.2.2 사용자 가이드</div>
+  <div class="card">
+    <span class="part-tag">PART 05 · 개인 저장 공간</span>
+    <h2>5. Firebase 프로젝트 하나로 학년도·학급별 관리하기</h2>
+    <ul>
+      <li><strong>Google 계정:</strong> 교사를 확인하고 프로젝트 연결 권한을 승인하는 계정입니다. 별도 Firebase 회원가입은 필요하지 않습니다.</li>
+      <li><strong>Firebase 프로젝트:</strong> 교사 개인 저장 공간의 최상위 단위입니다. 프로젝트 ID는 전 세계에서 고유해야 하며 생성 후 바꿀 수 없습니다. 매년 새로 만들지 말고 하나를 사용하도록 권장합니다.</li>
+      <li><strong>Firestore:</strong> 신문사, 기사, 편집 상태, 학급 분류 정보를 저장하기 위한 데이터베이스입니다. Google 인증과 보안 규칙 설정이 필요합니다.</li>
+      <li><strong>학년도·학급 보관함:</strong> 교사 설정의 [내 저장 공간] → [학년도·학급 보관함]에서 연도·학년·반을 입력해 생성합니다. 2026학년도/6학년 2반, 2027학년도/6학년 3반처럼 구분되며 새로운 Firebase 프로젝트가 생성되는 것은 아닙니다. 실제 폴더가 아닌 Firestore 분류 문서입니다.</li>
+      <li><strong>Google Drive:</strong> Firebase 연결 설정을 다른 기기에서 복원하고 작업본·PDF 같은 파일을 보관합니다. Google Cloud는 Firebase의 기반 서비스이며 별도의 두 번째 개인 파일 폴더가 아닙니다.</li>
+      <li><strong>학생의 개인 신문 입장:</strong> 교사는 개인 신문사 카드에서 학생별 24시간 유효한 일회용 초대 링크를 발급합니다. 학생은 Google 로그인 없이 익명 인증으로 입장하고 자신의 원고만 작성하거나 제출합니다. 링크는 재사용할 수 없으며 다른 브라우저의 이어쓰기는 보장되지 않습니다.</li>
+      <li><strong>교사 기사 교정 및 학생 수정 요청:</strong> [원고 검토·발간]에서 기사 내용 교정 또는 학생별 수정 요청을 선택합니다. 학생은 자신의 원고에 달린 피드백만 읽고 다시 제출할 수 있습니다. 학생 기자 화면에서는 기기 임시 작업본 복원, JSON 작업본 저장·불러오기, 서버 최신 원고 다시 읽기를 제공합니다. 교사가 최신 원고를 수정했다면 오래된 내용을 덮어쓰지 않도록 저장을 차단합니다.</li>
+      <li><strong>신문 지면 배치·발간:</strong> 제출 기사 선택 → 2단 지면 자동 배치 또는 순서 조정 → [배치 저장] → [교사 최종 발간] 순서로 진행합니다. 미제출 기사가 포함되면 발간을 차단합니다. 여러 화면에서 변경된 경우에는 최신 원고를 다시 확인한 후 저장해야 하며, 최종 발간 뒤에는 학생 원고 수정이 차단됩니다. [신문 지면 인쇄·PDF]를 누르면 저장된 신문 헤드, 고정 지면 영역, 기사 크기·글자·사진이 적용된 A4 인쇄본을 확인할 수 있습니다. [원고 모음 인쇄]는 기사 전문을 별도로 인쇄하는 기능입니다. 본문이 길면 인쇄 전 예상 경고에 더해 실제 A4 인쇄용 지면에서 헤드·기사 영역이 넘치는지 검사합니다. 내용이 잘릴 수 있다면 경고와 인쇄 진행 여부를 보여 주므로 기사 크기나 글자 크기를 다시 조절해 주세요. PDF 저장 후에도 브라우저별 출력 결과를 점검해 주세요.</li>
+      <li><strong>신문 편집 화면:</strong> 왼쪽 디자인 조절창, 가운데 신문 지면, 오른쪽 제출 기사 보관함으로 구성됩니다. 오른쪽 기사 제목을 잡아 지면에 놓거나, 배치된 기사 제목을 다른 기사 위로 끌어 위치를 바꾸면 두 칸이 교환되고 나머지 기사가 자석처럼 붙습니다. 각 기사 경계선을 끌어 너비와 높이를 조절하며, 지면 밖 이동이나 기사 겹침은 방지합니다.</li>
+      <li><strong>기사 글자 크기 및 수정 요청:</strong> 왼쪽에서 선택 기사 글자 크기를 8~18px로 조절할 수 있습니다. 원고가 많으면 길이 확인 안내가 표시되며, 오른쪽 기사 보관함에서 담당 학생에게 줄이기 요청을 보낼 수 있습니다. 학생이 수정하여 재제출하면 다시 배치할 수 있습니다.</li>
+      <li><strong>신문 헤드 및 공유:</strong> 신문 제목·발간일·발간자, 머리글·소개 문구·강조 색상·정렬·글자 크기·바탕을 설정합니다. [친구들과 지면 공유]를 켜면 초대받은 학생이 동일 신문 구성의 읽기 전용 실시간 미리보기를 확인해 의견을 나눌 수 있습니다. 학생 편집장이 직접 편집하는 권한 연동은 아직 완료되지 않았습니다.</li>
+      <li><strong>기사 사진 한 장:</strong> 초대받은 학생이 JPEG/PNG/WebP 사진(원본 최대 10MB)을 선택하면 WePress가 이미지를 작은 JPEG로 축소한 뒤 개인 Firestore에 미리보기만 보관합니다. 학생 본인의 사진만 추가·교체·삭제할 수 있고 발간 후에는 잠깁니다. 교사는 원고 검토·신문 지면 미리보기·A4 신문 인쇄본 및 원고 모음에서 확인합니다.</li>
+      <li><strong>사진 저장과 요금:</strong> 화질을 유지하는 사진 원본이나 다중 사진 첨부는 아직 지원하지 않습니다. 2026년 현재 Cloud Storage for Firebase를 사용하려면 별도 Blaze 종량제 요금제가 필요하므로 무료 개인 저장 설정에서는 자동 활성화하지 않습니다. Firestore 자체도 무료 할당량 범위를 확인해야 합니다.</li>
+      <li><strong>신문사 설문:</strong> 교사는 개인 신문사 [원고 검토·발간]의 [신문사 설문 조사]에서 질문(200자 이내)과 선택지 2~6개를 만듭니다. 학생은 초대받은 신문사의 설문에 한 번만 답할 수 있고, 같은 신문사에 있는 다른 학생도 응답 내용을 직접 볼 수 없습니다. 교사는 선택지별 응답 수와 비율을 확인하고 설문을 종료·재개할 수 있습니다. 이 기능은 개인 Firestore에 저장되며 기존 설문 편집기의 전체 화면 구성과는 별도입니다.</li>
+      <li><strong>신문사 4자리 코드 확인:</strong> 교사는 개인 신문사 목록에서 신문사별 숫자 4자리를 확인해 학생에게 안내합니다. 학생은 개인 초대 링크로 본인 신문사에 먼저 연결된 뒤 4자리 코드를 입력해야 기사 화면을 이용할 수 있습니다. 초대받지 않은 사용자는 코드만 입력해 접근할 수 없으며 다른 신문사의 코드 조회도 제한됩니다. 이는 기존 방식과의 단계적 연결로서 4자리 코드만 입력하는 단독 접속은 아직 지원하지 않습니다.</li>
+      <li><strong>편집장 지면 작업본 복원:</strong> 편집장이 지면 배치나 디자인을 바꾸는 동안에는 기기 브라우저에 임시 작업본이 보관됩니다. 브라우저를 다시 열었을 때 이전 작업본을 찾으면 편집장 본인이 [편집 시작] 후 [이전 작업본 복원]을 선택할 수 있습니다. 학생·신문사·공식 신문 버전이 다르면 복원을 제한하며, [저장 및 공유] 전에는 친구들 화면에 반영되지 않습니다. 공용 기기에서는 복원 또는 저장 후 이전 작업본을 삭제해 주세요.</li>
+      <li><strong>모둠 편집장과 저장·공유:</strong> 기사를 제출한 학생 중 모둠에서 정한 희망자가 [내가 편집장 맡기]를 선택합니다. 편집장은 다른 제출 학생의 입장 번호로 권한을 넘길 수 있습니다. 편집 시작 후 기사 드래그·크기·글자·신문 헤드를 자유롭게 바꾸되, 작업 중간의 내용은 서버에 저장하거나 친구들 화면에 전달하지 않습니다. 친구들에게는 ‘편집 중’과 이전 저장본이 표시되며 [저장 및 공유]를 누르면 최종 디자인을 한 번에 저장하고 갱신합니다. 편집 중 상태는 일정 시간이 지나면 자동 만료됩니다. 교사는 학생 저장본을 검토하여 공식 발간용 지면에 적용할 수 있습니다.</li>
+      <li><strong>학생 접속 해제:</strong> 교사는 개인 신문사에서 초대받은 학생의 접속을 개별 해제할 수 있습니다. 작성된 기사 원고는 보존합니다.</li>
+      <li><strong>작업 순서:</strong> Google 로그인 → 개인 프로젝트 하나 생성 또는 연결 → Firestore·교사 Google 인증·학생 익명 인증·보안 규칙 활성화 → 연결 확인 → 학년도·학급 보관함과 신문사 추가 → 학생 초대. 기존 4자리 코드 입장 및 전체 신문 지면 편집기와의 자동 통합은 아직 개발 중입니다. 설정 항목 옆 물음표에 마우스를 올리거나 키보드로 초점을 맞추면 간단한 설명을 볼 수 있습니다.</li>
+      <li><strong>현재 구현 범위:</strong> 학급 보관함의 생성·목록 확인은 개인 Firestore에 저장되지만 기존 운영 신문사·기사와의 자동 연결은 아직 진행 중입니다. 실제 학생 자료 운영 전에 보안 검증을 마쳐야 합니다.</li>
+    </ul>
+  </div>
+  <div class="footer">기리공작소 · WePress (위프레스) v1.2.21 사용자 가이드</div>
 </body>
 </html>`;
 
@@ -4611,7 +4777,7 @@ function UserGuideModal({ onClose, showToast }) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'WePress_위프레스_사용설명서_v1.2.2.html';
+    link.download = 'WePress_위프레스_사용설명서_v1.2.21.html';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -4634,7 +4800,7 @@ function UserGuideModal({ onClose, showToast }) {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-extrabold px-2 py-0.5 rounded bg-stone-800 text-amber-300 border border-stone-700">
-                  기리공작소 · v1.2.2
+                  기리공작소 · v1.2.21
                 </span>
                 <span className="text-xs text-stone-400">처음 오신 분들을 위한 안내서</span>
               </div>
@@ -4666,7 +4832,7 @@ function UserGuideModal({ onClose, showToast }) {
         <div className="px-6 py-3 border-b border-amber-200 bg-amber-50 text-xs text-amber-950 leading-relaxed break-keep">
           <strong>연동 상태 안내:</strong> 학생 기사는 입력 후 약 3초가 지나면 서버와 브라우저에 임시저장을 시도합니다. 서버가 연결되지 않을 때에는 작업본(JSON)을 내려받아 다음 수업에 다시 불러올 수 있습니다. 처음 학급에 접속하면 학생별 24자리 이어하기 코드가 발급되며, 다시 접속할 때 해당 코드를 입력해야 기존 작업을 찾습니다. 이미지 첨부는 1600px / 950KB 이하로 자동 최적화합니다. 나이스 학교 검색과 Google 계정 선택은 외부 서비스로 연결됩니다.
           교사 검토 화면의 PNG/PDF 내보내기, 편집본(JSON) 저장·복원, Google Drive 편집본 저장·불러오기는 구현했습니다.
-          다만 Cloudflare D1 공유 서버가 설정되지 않았다면 교사·학생 데이터 및 발간 완료 상태는 서로 다른 기기에 전달되지 않습니다.
+          신문사와 원고의 교사 개인 데이터베이스 연동은 현재 전환·검증 중입니다. 실제 학급 운영 전 권한 및 동기화 상태를 확인해 주세요.
         </div>
         {/* 파트 필터 탭 바 */}
         <div className="bg-slate-100 px-6 py-2.5 border-b border-slate-200 flex items-center gap-1.5 overflow-x-auto shrink-0">
@@ -4676,6 +4842,7 @@ function UserGuideModal({ onClose, showToast }) {
             { id: 'PART2', label: '2. 기사 작성·설문' },
             { id: 'PART3', label: '3. 지면 편집' },
             { id: 'PART4', label: '4. 확정·검토·저장' },
+            { id: 'PART5', label: '5. 내 저장 공간' },
           ].map((tab) => (
             <button
               key={tab.id}
