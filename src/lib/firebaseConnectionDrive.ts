@@ -50,7 +50,7 @@ async function authenticateDriveOwner(token:string,expectedSub:string){
 async function existingFileId(token:string):Promise<string|null>{
   const q=encodeURIComponent("name = '"+FILE_NAME+"' and trashed = false");
   const response=await driveApi(token,
-    'https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q='+q+'&fields=files(id,name)&page_size=10');
+    'https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q='+q+'&fields=files(id,name)&pageSize=10');
   return response.files?.[0]?.id||null;
 }
 export async function storeConnectionInDrive(clientId:string,connection:FirebaseConnection):Promise<void>{
