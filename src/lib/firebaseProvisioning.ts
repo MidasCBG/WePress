@@ -74,7 +74,7 @@ const pause = (milliseconds:number) => new Promise<void>(resolve=>setTimeout(res
 
 async function waitOperation(token: string, name:string, host:string, rounds=12) {
   for(let i=0;i<rounds;i++){
-    const op = await googleApi(token,host+'/'+name.replace(/^\\//,''));
+    const op = await googleApi(token,host+'/'+(name.startsWith('/') ? name.slice(1) : name));
     if(op.done) {
       if(op.error) throw Error(op.error.message || 'Google 프로젝트 생성 작업이 실패했습니다.');
       return op.response || op;
