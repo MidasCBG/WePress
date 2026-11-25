@@ -58,6 +58,8 @@ async function student(request,env){
   const digest=await hashToken(bearer);
   const row=await env.DB.prepare('SELECT * FROM students WHERE token_hash=?').bind(digest).first();
   if(!row)throw fail('유효하지 않은 학생 접속 정보입니다.',401);
+  const expelled=await env.DB.prepare('SELECT 1 FROM expelled_students WHERE student_id=?').bind(row.id).first();
+  if(expelled)throw fail('교사가 학급 입장을 종료했습니다. 담당 선생님께 문의하세요.',403);
   await env.DB.prepare('UPDATE students SET last_seen=? WHERE id=?').bind(today(),row.id).run();
   return row;
 }
@@ -72,6 +74,26 @@ async function schoolSearch(request,env){
   if(name.length<2)return {schools:[]};
   if(name.length>50)throw fail('학교명은 50자 이하여야 합니다.');
   if(!env.NEIS_API_KEY)throw fail('나이스 인증키가 설정되지 않았습니다.',503);
+
+  // Cache normalized search results for one day; never cache an API key or an error.
+  // Cloudflare's regional cache saves upstream NEIS calls, not Worker invocations.
+  const cache=typeof caches!=='undefined' ? caches.default : null;
+  const cacheKey=new Request('https://wepress-school-cache.invalid/lookup?q='+encodeURIComponent(name.replace(/\\s+/g,' ').toLocaleLowerCase('ko-KR')));
+  if(cache) {
+    try {
+      const hit=await cache.match(cacheKey);
+      if(hit) return await hit.json();
+    } catch { /* upstream fetch remains available */ }
+  }
+  const remember=async (result)=>{
+    if(cache)try {
+      const response=new Response(JSON.stringify(result),{
+        headers:{'Content-Type':'application/json','Cache-Control':'public, max-age=86400'}
+      });
+      await cache.put(cacheKey,response);
+    } catch { /* Do not prevent valid search on a cache error */ }
+    return result;
+  };
   const api=new URL('https://open.neis.go.kr/hub/schoolInfo');
   for(const [k,v] of [['KEY',env.NEIS_API_KEY],['Type','json'],['pIndex','1'],['pSize','100'],['SCHUL_NM',name]])api.searchParams.set(k,v);
   const r=await fetch(api.toString());
@@ -80,14 +102,14 @@ async function schoolSearch(request,env){
   const rows=body.schoolInfo?.[1]?.row;
   if(!rows){
     const result=body.RESULT || body.schoolInfo?.[0]?.head?.find(x=>x.RESULT)?.RESULT;
-    if(result?.CODE==='INFO-200')return {schools:[]};
+    if(result?.CODE==='INFO-200')return remember({schools:[]});
     throw fail('나이스 응답 오류: '+(result?.CODE||'UNKNOWN'),502);
   }
-  return {schools:rows.map(x=>({
+  return remember({schools:rows.map(x=>({
     id:x.ATPT_OFCDC_SC_CODE+'-'+x.SD_SCHUL_CODE,
     name:x.SCHUL_NM,region:x.ORG_RDNMA||'',office:x.ATPT_OFCDC_SC_NM||'',
     officeCode:x.ATPT_OFCDC_SC_CODE,schoolCode:x.SD_SCHUL_CODE,type:x.SCHUL_KND_SC_NM||''
-  }))};
+  }))});
 }
 function paperRecord(row){
   return {...parse(row.payload_json,{}),
@@ -162,6 +184,7 @@ async function teacherState(env,owner){
     const rows=(await env.DB.prepare('SELECT id,school_id,name,grade,class_num,newspaper_id,assigned_newspaper_id,last_seen FROM students WHERE school_id=?')
       .bind(schoolId).all()).results;
     for(const st of rows){
+      if(await env.DB.prepare('SELECT 1 FROM expelled_students WHERE student_id=?').bind(st.id).first())continue;
       if(records.some(n=>n.school_id===st.school_id&&inScope(n,st)))students.push({
         id:st.id,schoolId:st.school_id,name:st.name,grade:st.grade,classNum:st.class_num,
         newspaperId:st.newspaper_id,assignedNewspaperId:st.assigned_newspaper_id,
@@ -265,6 +288,26 @@ async function main(request,env){
     await env.DB.prepare('UPDATE newspapers SET payload_json=? WHERE id=?').bind(JSON.stringify(record),np.id).run();
     await recordEvent(env,np,'JOIN',person.name+' 학생이 신문사에 입장했습니다.');
     return {newspaper:record,student:{id:person.id,newspaperId:np.id}};
+  }
+  if(request.method==='POST'&&p==='/api/v1/teacher/expel'){
+    const owner=await teacher(request,env),body=await jsonBody(request);
+    const st=await env.DB.prepare('SELECT * FROM students WHERE id=?').bind(String(body.studentId||'')).first();
+    if(!st)throw fail('학생 정보를 확인할 수 없습니다.',404);
+    // An owner may expel only a student within the scope of their own newspapers.
+    const scoped=(await env.DB.prepare('SELECT * FROM newspapers WHERE teacher_sub=? AND school_id=?')
+      .bind(owner.sub,st.school_id).all()).results;
+    const allowed=scoped.some(np=>inScope(np,st) &&
+      (!st.newspaper_id || st.newspaper_id===np.id));
+    if(!allowed)throw fail('이 학생을 퇴장시킬 교사 권한이 없습니다.',403);
+    await env.DB.batch([
+      env.DB.prepare('INSERT OR IGNORE INTO expelled_students(student_id,teacher_sub,school_id) VALUES(?,?,?)')
+        .bind(st.id,owner.sub,st.school_id),
+      env.DB.prepare('DELETE FROM newspaper_members WHERE student_id=?').bind(st.id),
+      env.DB.prepare('UPDATE students SET newspaper_id=NULL,assigned_newspaper_id=NULL,token_hash=?,last_seen=? WHERE id=?')
+        .bind(await hashToken(token()),today(),st.id)
+    ]);
+    // Keep authored articles for review; expulsion must not delete student work.
+    return {ok:true,studentId:st.id};
   }
   if(request.method==='POST'&&p==='/api/v1/teacher/assign'){
     const owner=await teacher(request,env),body=await jsonBody(request),np=await requireNewspaperTeacher(env,owner,body.newspaperId);
