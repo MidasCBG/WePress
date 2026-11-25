@@ -1,0 +1,35 @@
+import React from 'react';
+import type {SharedPreview} from './lib/personalSharedPreview';
+
+export default function InvitedStudentSharedPreview({preview}:{preview:SharedPreview|null}){
+  if(!preview)return null;
+  const h=preview.masthead;
+  return <section className="mt-5 border-t border-slate-200 pt-5 space-y-2">
+    <h2 className="font-extrabold text-sm text-indigo-950">함께 보는 신문 편집 화면</h2>
+    <p className="text-xs text-slate-600">편집 중인 신문 구성을 실시간으로 함께 확인하며 의견을 나눌 수 있습니다. 이 화면에서는 지면을 수정할 수 없습니다.</p>
+    <div className="relative mx-auto w-full max-w-lg aspect-[1/1.414] border border-stone-400 shadow-sm overflow-hidden"
+      style={{background:h.background}}>
+      <div className="absolute inset-x-0 top-0 px-[5%] pt-[4%] border-b-2"
+        style={{height:'24%',textAlign:h.align,color:h.accent,borderColor:h.accent}}>
+        {h.kicker&&<div className="tracking-widest text-[9px]">{h.kicker}</div>}
+        <h3 className="font-black leading-tight" style={{fontSize:Math.min(h.titleSize,32)+'px'}}>{h.paperTitle}</h3>
+        {h.tagline&&<p className="text-[10px]">{h.tagline}</p>}
+        <p className="text-[9px] mt-2">{h.date&&'발간일 '+h.date}{h.publishers&&' · 발간 '+h.publishers}</p>
+      </div>
+      <div className="absolute left-[3%] right-[3%] top-[25%] bottom-[2%]">
+        {preview.items.map(item=>{
+          const article=preview.articles.find(a=>a.id===item.articleId);
+          return <div key={item.articleId} className="absolute overflow-hidden border border-stone-300 bg-white/90"
+            style={{left:item.x+'%',top:item.y+'%',width:item.width+'%',height:item.height+'%'}}>
+            <h4 className="font-bold border-b border-stone-200 bg-stone-100 p-1 text-[10px]">{article?.title||'기사'}</h4>
+            <div className="p-1 whitespace-pre-wrap break-words overflow-hidden"
+              style={{fontSize:Math.max(8,Math.min(18,preview.fonts[item.articleId]||11))+'px',lineHeight:1.35}}>
+              {article?.subtitle&&<p className="italic font-bold">{article.subtitle}</p>}
+              {article?.content}
+            </div>
+          </div>;
+        })}
+      </div>
+    </div>
+  </section>;
+}
