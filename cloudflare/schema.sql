@@ -81,3 +81,11 @@ CREATE TABLE IF NOT EXISTS project_versions (
   snapshot_json TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Teacher-scoped expulsion. Never delete article drafts when an account is expelled.
+CREATE TABLE IF NOT EXISTS expelled_students (
+  student_id TEXT PRIMARY KEY REFERENCES students(id),
+  teacher_sub TEXT NOT NULL,
+  school_id TEXT NOT NULL,
+  expelled_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
