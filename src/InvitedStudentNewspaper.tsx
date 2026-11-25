@@ -11,6 +11,7 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
   const [title,setTitle]=useState('');
   const [content,setContent]=useState('');
   const [submitted,setSubmitted]=useState(false);
+  const [teacherFeedback,setTeacherFeedback]=useState('');
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
   const [loading,setLoading]=useState(true);
@@ -27,6 +28,7 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
         setTitle(article?.title||'');
         setContent(article?.content||'');
         setSubmitted(article?.submitted||false);
+        setTeacherFeedback(article?.teacherFeedback||'');
       }catch(e:any){if(!disposed)setError(e?.message||'학생 접속에 실패했습니다.');}
       finally{if(!disposed)setLoading(false);}
     })();
@@ -36,6 +38,7 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
     if(!ctx)return;
     const paperRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'newspapers',ctx.paperId);
     const accessRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'studentAccess',ctx.uid);
+    const articleRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'newspapers',ctx.paperId,'articles',ctx.uid);
     const unsubscribePaper=onSnapshot(paperRef,snapshot=>{
       if(!snapshot.exists()){setRevoked(true);return;}
       setPublished(snapshot.data().status==='PUBLISHED');
@@ -44,7 +47,13 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
       if(!snapshot.exists() || snapshot.data()?.active!==true ||
         snapshot.data().expiresAt?.toMillis?.()<=Date.now())setRevoked(true);
     },()=>setRevoked(true));
-    return ()=>{unsubscribePaper();unsubscribeAccess();};
+    const unsubscribeArticle=onSnapshot(articleRef,snapshot=>{
+      if(snapshot.exists()){
+        setTeacherFeedback(typeof snapshot.data().teacherFeedback==='string'?snapshot.data().teacherFeedback:'');
+        setSubmitted(snapshot.data().submitted===true);
+      }
+    });
+    return ()=>{unsubscribePaper();unsubscribeAccess();unsubscribeArticle();};
   },[ctx]);
   const save=async(final:boolean)=>{
     if(!ctx||busy||published||revoked)return;
@@ -74,6 +83,11 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
           {(published||revoked)&&<p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 font-bold">
             {revoked?'교사가 이 계정의 접속 권한을 종료했거나 이용 기한이 만료되었습니다.':'신문이 최종 발간되어 기사 수정이 종료되었습니다.'}
           </p>}
+          {teacherFeedback&&<div className="rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-1">
+            <p className="font-extrabold text-sm text-amber-950">선생님의 원고 피드백</p>
+            <p className="text-sm text-amber-900 whitespace-pre-wrap break-words">{teacherFeedback}</p>
+            {!submitted&&!published&&!revoked&&<p className="text-xs text-amber-800">원고를 수정한 뒤 다시 [기사 제출]을 누르세요.</p>}
+          </div>}
           <label className="block text-sm font-bold text-slate-800">기사 제목
             <input value={title} disabled={published||revoked} onChange={e=>setTitle(e.target.value)} maxLength={200}
               className="mt-1 block w-full rounded-xl border border-slate-300 p-3 text-base" placeholder="기사 제목을 입력하세요"/>
