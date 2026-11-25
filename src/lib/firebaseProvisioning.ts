@@ -45,18 +45,52 @@ function waitForGoogleOAuth(clientId: string): Promise<string> {
       reject(Error('Google 인증 모듈을 찾을 수 없습니다. 새로고침해 주세요.'));
       return;
     }
-    // Each action requires explicit consent. Do not silently request Cloud-admin privileges.
-    const client = window.google.accounts.oauth2.initTokenClient({
-      client_id: clientId,
-      scope: managementScope,
-      prompt: 'consent',
-      callback: (response: {access_token?:string;error?:string}) => {
-        if (response.error || !response.access_token) reject(Error('Google Cloud 프로젝트 관리 권한을 승인하지 않았습니다.'));
-        else resolve(response.access_token);
-      },
-      error_callback: () => reject(Error('Google 관리자 권한 승인 창을 완료하지 못했습니다.'))
-    });
-    client.requestAccessToken({prompt:'consent'});
+    // GIS may call both callback and error_callback. Report a single,
+    // actionable failure without exposing access tokens or user data.
+    let completed=false;
+    const finishError=(message:string)=>{
+      if(completed)return;
+      completed=true;
+      reject(Error(message));
+    };
+    const finishSuccess=(token:string)=>{
+      if(completed)return;
+      completed=true;
+      resolve(token);
+    };
+    try {
+      const client = window.google.accounts.oauth2.initTokenClient({
+        client_id: clientId,
+        scope: managementScope,
+        prompt: 'consent',
+        callback: (response: {
+          access_token?:string;error?:string;error_description?:string
+        }) => {
+          if(response?.access_token){finishSuccess(response.access_token);return;}
+          const code=String(response?.error||'missing_access_token').slice(0,80);
+          const explanation=String(response?.error_description||'').slice(0,240);
+          const hint=code==='access_denied'
+            ? 'Google 동의 화면에서 권한을 거부했거나 OAuth 앱의 테스트 사용자·검증 설정이 허용되지 않았을 수 있습니다.'
+            : code==='invalid_scope'
+              ? 'Google Cloud 관리 권한 범위가 OAuth 앱에서 허용되는지 확인해 주세요.'
+              : 'Google Cloud 프로젝트 관리 권한을 받지 못했습니다.';
+          finishError('Google 관리 권한 인증 실패 ('+code+'). '+hint+
+            (explanation?' 상세: '+explanation:''));
+        },
+        error_callback: (error: {type?:string;message?:string}) => {
+          const code=String(error?.type||'unknown').slice(0,80);
+          const hints:Record<string,string>={
+            popup_closed:'계정 선택 또는 동의 창이 완료되지 않고 닫혔습니다. Google 계정 동의 화면을 확인해 주세요.',
+            popup_failed_to_open:'팝업이 열리지 않았습니다. 브라우저의 팝업 허용 설정을 확인해 주세요.',
+            unknown:'Google 권한 요청이 중단됐습니다. OAuth 테스트 사용자·승인 설정과 브라우저 오류를 확인해 주세요.'
+          };
+          finishError('Google 관리자 권한 승인 실패 ('+code+'). '+(hints[code]||hints.unknown));
+        }
+      });
+      client.requestAccessToken({prompt:'consent'});
+    }catch(e){
+      finishError('Google 권한 요청 시작 오류: '+(e instanceof Error?e.message:'알 수 없는 오류'));
+    }
   });
 }
 
