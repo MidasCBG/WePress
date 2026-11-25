@@ -9,7 +9,8 @@ import {
 } from 'lucide-react';
 import {createBackup, validateBackup, mergeBackup, downloadEditable, downloadNewspaperImage, requestDriveToken, saveDriveBackup, listDriveBackups, loadDriveBackup} from './lib/wepressStorage';
 import {LIVE_API_ENABLED, requestWePress} from './lib/wepressApi';
-import {getFirebaseConnection, startTeacherFirebaseSetup} from './lib/firebaseProvisioning';
+import {getFirebaseConnection, startTeacherFirebaseSetup, connectExistingTeacherFirebase} from './lib/firebaseProvisioning';
+import {storeConnectionInDrive, restoreConnectionFromDrive} from './lib/firebaseConnectionDrive';
 import {draftKey, loadStudentDraft, saveStudentDraft, clearStudentDraft, approximateRequestLength, compressArticleImage, downloadStudentDraft, parseStudentBackup, ARTICLE_REQUEST_MAX_CHARS} from './lib/studentDraft';
 
 // ============================================================================
@@ -1544,71 +1545,143 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
 
 function TeacherFirebaseSetup({ session, showToast }) {
   const [open,setOpen] = useState(false);
+  const [mode,setMode] = useState('create');
   const [projectId,setProjectId] = useState('');
   const [busy,setBusy] = useState(false);
   const [progress,setProgress] = useState('');
   const [connection,setConnection] = useState(()=>getFirebaseConnection(session.userId));
-  const createFirebase = async () => {
-    if(!window.confirm('교사 본인의 Google Cloud 프로젝트를 생성합니다. 기존 Cloudflare 신문 데이터는 변경되지 않습니다. Google에서 추가적인 프로젝트 관리 권한을 요청할 수 있습니다. 계속할까요?'))return;
-    setBusy(true);
+  const [savedOnDrive,setSavedOnDrive] = useState(false);
+  const [driveBusy,setDriveBusy] = useState(false);
+  const createOrConnect = async () => {
+    const name = projectId.trim();
+    if(!name){showToast('프로젝트 ID를 입력해 주세요.','error');return;}
+    if(!window.confirm(
+      mode==='create'
+        ? '현재 Google 계정의 Cloud 프로젝트를 새로 만들고 Firebase 서비스를 추가합니다. Google 관리자 권한 동의가 필요하며 Google의 프로젝트 생성 정책이 적용됩니다. 계속할까요?'
+        : '기존 Firebase 프로젝트에 대한 Google 계정의 관리 권한을 확인하고 WePress 연결 정보를 가져옵니다. 계속할까요?'
+    ))return;
+    setBusy(true);setProgress('Google 인증 요청 준비 중');
     try {
-      const item=await startTeacherFirebaseSetup({
-        clientId:GOOGLE_CLIENT_ID,ownerSub:session.userId,projectId,
-        displayName:'WePress - '+(session.schoolName||'교사 신문사'),
-        onProgress:setProgress
-      });
+      const args={clientId:GOOGLE_CLIENT_ID,ownerSub:session.userId,projectId:name,onProgress:setProgress};
+      const item=mode==='create'
+        ? await startTeacherFirebaseSetup({...args,displayName:'WePress - '+(session.schoolName||'교사 신문사')})
+        : await connectExistingTeacherFirebase(args);
       setConnection(item);
-      showToast('Firebase 프로젝트가 생성됐습니다. 학생 사용을 위한 보안 설정이 남아 있습니다.','success');
+      setSavedOnDrive(false);
+      showToast('Firebase 연결 정보를 등록했습니다. 다음으로 개인 Drive에 연결 설정을 보관해 주세요.','success');
     } catch(e) {
-      showToast('Firebase 생성 단계 확인: '+(e.message||'Google API 요청에 실패했습니다.'),'error');
-      setProgress('일부 단계만 완료됐을 수 있습니다. 입력한 프로젝트 ID를 Google Cloud에서 확인하세요.');
+      showToast('Firebase 연결 확인: '+(e.message||'Google API 요청 실패'),'error');
+      setProgress('작업이 일부 완료됐을 수 있습니다. 프로젝트 ID를 확인하고 [기존 프로젝트 연결]을 사용해 재시도할 수 있습니다.');
     } finally {setBusy(false);}
+  };
+  const saveLinkToDrive=async()=>{
+    if(!connection)return;
+    setDriveBusy(true);setProgress('개인 Google Drive 앱 설정 영역 연결 요청');
+    try{
+      await storeConnectionInDrive(GOOGLE_CLIENT_ID,connection);
+      setSavedOnDrive(true);
+      setProgress('개인 Google Drive에 연결 정보 저장 완료');
+      showToast('다른 기기에서도 Google 로그인 후 설정을 복원할 수 있습니다.','success');
+    }catch(e){showToast('Drive 저장 실패: '+e.message,'error');}
+    finally{setDriveBusy(false);}
+  };
+  const restoreLinkFromDrive=async()=>{
+    setDriveBusy(true);setProgress('개인 Google Drive의 연결 정보 확인');
+    try{
+      const item=await restoreConnectionFromDrive(GOOGLE_CLIENT_ID,session.userId);
+      if(!item){showToast('이 Google 계정에는 저장된 Firebase 연결 정보가 없습니다.','info');return;}
+      setConnection(item);setSavedOnDrive(true);setProjectId(item.projectId);
+      setProgress('개인 Firebase 연결 정보 복원 완료');
+      showToast('Firebase 연결 정보를 복원했습니다.','success');
+    }catch(e){showToast('Drive 복원 실패: '+e.message,'error');}
+    finally{setDriveBusy(false);}
   };
   return (
     <section className="rounded-2xl border border-indigo-200 bg-indigo-50/60 p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <div className="font-extrabold text-sm text-indigo-950">교사 개인 Firebase · 전환 준비</div>
+          <div className="font-extrabold text-sm text-indigo-950 flex items-center gap-2">
+            <span>교사 개인 Firebase</span>
+            <span className="text-[10px] rounded-full px-2 py-0.5 bg-indigo-100 text-indigo-900">
+              최초 연결 · 시험 단계
+            </span>
+          </div>
           <p className="text-xs text-indigo-800 mt-1 break-keep">
-            공통 Cloudflare는 나이스 검색을 맡고, 향후 교사별 Firebase로 기사·신문 데이터를 분리합니다.
+            교사 본인 계정으로 프로젝트를 등록합니다. 기존 신문사·학생 자료는 아직 Cloudflare D1에서 운영합니다.
           </p>
         </div>
         <button type="button" onClick={()=>setOpen(v=>!v)}
           className="rounded-xl px-4 py-2 bg-white border border-indigo-200 text-indigo-900 font-bold text-xs">
-          {open?'설정 닫기':'내 Firebase 설정'}
+          {open?'설정 닫기':'개인 Firebase 설정'}
         </button>
       </div>
       {connection && (
-        <div className="rounded-lg bg-white border border-indigo-200 p-3 text-xs text-indigo-950 break-all">
-          <div className="font-bold">현재 브라우저에 등록된 프로젝트: {connection.projectId}</div>
-          <div className="mt-1 text-amber-800 font-semibold">프로젝트 생성 기록만 보관됨 · 실시간 신문 데이터는 아직 Cloudflare D1을 사용합니다.</div>
+        <div className="rounded-xl bg-white border border-indigo-200 p-3 text-xs text-indigo-950 break-words">
+          <div className="font-bold">연결 정보 보관됨 · {connection.projectId}</div>
+          <p className="mt-1 text-slate-600">
+            {savedOnDrive?'개인 Google Drive에 연결 정보 보관 완료':'현재 브라우저에 연결 정보가 보관되었습니다.'}
+            {' '}Firestore 및 학생 협업 전환은 아직 완료되지 않았습니다.
+          </p>
         </div>
       )}
       {open && (
-        <div className="rounded-xl border border-indigo-200 bg-white p-4 space-y-3">
-          <h3 className="font-bold text-sm">1. WePress에서 바로 Firebase 프로젝트 만들기</h3>
-          <p className="text-xs text-slate-600 leading-relaxed break-keep">
-            별도 가입 절차 없이 현재 Google 계정으로 프로젝트 생성 API를 실행합니다.
-            Google에서 클라우드 관리 권한 동의가 추가로 필요하며, 프로젝트 생성 제한이나 조직 계정 정책에 따라 거절될 수 있습니다.
-            요청 전 관리 API가 Google OAuth 클라이언트에서 허용돼야 합니다.
+        <div className="rounded-xl border border-indigo-200 bg-white p-4 space-y-4">
+          <div className="space-y-2">
+            <h3 className="font-extrabold text-sm text-slate-900">1 · 내 Firebase 프로젝트 준비</h3>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={()=>setMode('create')} disabled={busy}
+                className={`rounded-lg px-3 py-2 text-xs font-bold border ${mode==='create'?'bg-indigo-900 text-white border-indigo-900':'bg-white text-slate-700 border-slate-300'}`}>
+                새 프로젝트 생성
+              </button>
+              <button type="button" onClick={()=>setMode('existing')} disabled={busy}
+                className={`rounded-lg px-3 py-2 text-xs font-bold border ${mode==='existing'?'bg-indigo-900 text-white border-indigo-900':'bg-white text-slate-700 border-slate-300'}`}>
+                기존 프로젝트 연결
+              </button>
+            </div>
+            <p className="text-xs leading-relaxed text-slate-600 break-keep">
+              Google Cloud 프로젝트 관리 권한을 별도로 승인합니다. Google 계정 정책 또는 OAuth 검증 상태에 따라 자동 생성이 제한될 수 있습니다.
+              새 프로젝트 생성은 Google 프로젝트 할당량을 사용합니다.
+            </p>
+            <label htmlFor="wepress-firebase-project-id" className="block text-xs font-bold text-slate-700">
+              {mode==='create'?'만들 프로젝트 ID':'연결할 Firebase 프로젝트 ID'}
+            </label>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input id="wepress-firebase-project-id" type="text" maxLength={30}
+                value={projectId} onChange={e=>setProjectId(e.target.value)}
+                autoComplete="off" spellCheck={false} placeholder="예: wepress-class-12345"
+                className="min-w-0 flex-1 rounded-lg border border-slate-300 p-2.5 text-sm font-mono" />
+              <button type="button" disabled={busy||driveBusy||!projectId.trim()} onClick={createOrConnect}
+                className="rounded-lg bg-indigo-800 hover:bg-indigo-900 text-white px-4 py-2.5 text-xs font-extrabold disabled:opacity-50">
+                {busy?'Google 확인 중…':mode==='create'?'프로젝트 생성하기':'기존 프로젝트 연결'}
+              </button>
+            </div>
+            {mode==='create' && <a href="https://console.firebase.google.com/" target="_blank" rel="noreferrer"
+              className="inline-block text-xs text-indigo-700 underline">
+              자동 생성이 제한되는 계정의 경우 Firebase 공식 콘솔 확인
+            </a>}
+          </div>
+          <div className="border-t border-slate-200 pt-4 space-y-2">
+            <h3 className="font-extrabold text-sm text-slate-900">2 · Google 로그인 후 다른 기기에서도 연결 정보 찾기</h3>
+            <p className="text-xs leading-relaxed text-slate-600 break-keep">
+              개인 Google Drive의 비공개 앱 데이터 영역에 Firebase 연결 정보만 보관합니다.
+              학생 원고나 Google 관리자 토큰은 저장하지 않습니다. 최초 1회 Drive 권한 승인이 필요합니다.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={!connection||busy||driveBusy} onClick={saveLinkToDrive}
+                className="rounded-lg bg-emerald-800 px-4 py-2 text-white text-xs font-bold disabled:opacity-40">
+                내 Drive에 연결 정보 저장
+              </button>
+              <button type="button" disabled={busy||driveBusy} onClick={restoreLinkFromDrive}
+                className="rounded-lg bg-white border border-slate-300 px-4 py-2 text-slate-800 text-xs font-bold disabled:opacity-40">
+                다른 기기에서 연결 정보 불러오기
+              </button>
+            </div>
+          </div>
+          {progress && <p role="status" className="text-xs font-semibold text-indigo-700">{progress}</p>}
+          <p className="border-t border-amber-200 bg-amber-50 rounded-lg p-3 text-xs text-amber-900 leading-relaxed break-keep">
+            Firebase 프로젝트 등록은 실제 데이터 저장 전환과 다릅니다. 현재는 Firestore·인증·보안 규칙을 검증하지 않았으므로
+            기사·신문사·학생 협업은 기존 D1에서 작동합니다. Google 권한 승인에 실패해도 기존 신문을 삭제하지 않습니다.
           </p>
-          <label className="block text-xs font-bold text-slate-700">새 프로젝트 ID (Google 전체에서 중복 불가)</label>
-          <div className="flex flex-col sm:flex-row gap-2">
-            <input type="text" maxLength={30} value={projectId} onChange={e=>setProjectId(e.target.value)}
-              placeholder="예: wepress-teacher-12345"
-              className="flex-1 min-w-0 rounded-lg border border-slate-300 p-2.5 text-sm font-mono" />
-            <button type="button" disabled={busy || !projectId.trim()} onClick={createFirebase}
-              className="rounded-lg bg-indigo-800 hover:bg-indigo-900 text-white px-4 py-2.5 text-xs font-extrabold disabled:opacity-50">
-              {busy?'Google 프로젝트 생성 중…':'내 프로젝트 생성·연결'}
-            </button>
-          </div>
-          {progress && <p role="status" className="text-xs text-indigo-800">{progress}</p>}
-          <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 leading-relaxed">
-            <strong>중요:</strong> 이 기능은 프로젝트 생성 API 시험 기능입니다. 자동 생성 후에도
-            Firestore 데이터베이스·인증·보안 규칙을 안전하게 구성하고 기존 D1 데이터를 이전·검증하기 전에는
-            학생 협업에 사용하지 않습니다. 생성된 프로젝트는 비용·서비스 약관이 적용될 수 있습니다.
-            연결 정보는 현재 브라우저에만 저장됩니다.
-          </div>
         </div>
       )}
     </section>
