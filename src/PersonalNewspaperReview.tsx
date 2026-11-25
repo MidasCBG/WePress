@@ -1,5 +1,5 @@
 import React,{useCallback,useEffect,useState} from 'react';
-import {collection,doc,getDoc,getDocs,updateDoc} from 'firebase/firestore';
+import {collection,doc,getDoc,getDocs,onSnapshot,updateDoc} from 'firebase/firestore';
 import {ArrowDown,ArrowUp,CheckCircle2,RefreshCcw,RotateCcw} from 'lucide-react';
 import {connectTeacherFirestore,type PersonalNewspaper} from './lib/personalFirestore';
 import {getFirebaseConnection} from './lib/firebaseProvisioning';
@@ -19,6 +19,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const [busy,setBusy]=useState(false);
   const [sessions,setSessions]=useState<Array<{uid:string;active:boolean}>>([]);
   const [error,setError]=useState('');
+  const [remoteUpdate,setRemoteUpdate]=useState(false);
   const [editingId,setEditingId]=useState<string|null>(null);
   const [editTitle,setEditTitle]=useState('');
   const [editBody,setEditBody]=useState('');
@@ -38,7 +39,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         loadEditorialSnapshot(ctx,paper.id),
         getDocs(collection(ctx.db,'teachers',ctx.uid,'studentAccess')),
       ]);
-      setData(snapshot);setItems(snapshot.items);
+      setData(snapshot);setItems(snapshot.items);setRemoteUpdate(false);
       setEditingId(null);setFeedbackId(null);
       setSessions(access.docs.filter(d=>d.data().newspaperId===paper.id)
         .map(d=>({uid:d.id,active:d.data().active===true})));
@@ -46,6 +47,31 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     finally{setBusy(false);}
   },[paper.id,connect]);
   useEffect(()=>{void refresh();},[refresh]);
+  useEffect(()=>{
+    let stopped=false;
+    const unsubscribe:Array<()=>void>=[];
+    (async()=>{
+      try{
+        const ctx=await connect();
+        if(stopped)return;
+        const sources=[
+          doc(ctx.db,'teachers',ctx.uid,'newspapers',paper.id),
+          collection(ctx.db,'teachers',ctx.uid,'newspapers',paper.id,'articles')
+        ];
+        sources.forEach(source=>{
+          let initial=true;
+          unsubscribe.push(onSnapshot(source,()=>{
+            if(initial){initial=false;return;}
+            if(!stopped)setRemoteUpdate(true);
+          },()=>{if(!stopped)setRemoteUpdate(true);}));
+        });
+      }catch{
+        // Initial connection errors are presented by refresh().
+      }
+    })();
+    return ()=>{stopped=true;unsubscribe.forEach(stop=>stop());};
+  },[connect,paper.id]);
+
   const updateOrder=(id:string,direction:-1|1)=>{
     setItems(previous=>{
       const order=previous.map(item=>item.articleId);
@@ -153,6 +179,15 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       </div>
     </div>
     {error&&<p role="alert" className="p-3 text-xs rounded-lg bg-red-50 text-red-800">{error} 필요하면 새로고침 후 다시 확인해 주세요.</p>}
+    {remoteUpdate&&<div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 border border-amber-200 p-3">
+      <p className="text-xs font-semibold text-amber-900">신문사 또는 학생 원고가 다른 화면에서 변경되었습니다. 작업을 저장하기 전 최신 자료를 확인하세요.</p>
+      <button type="button" disabled={busy} onClick={()=>{
+        if((JSON.stringify(items)!==JSON.stringify(data?.items)||editingId||feedbackId) &&
+          !window.confirm('현재 저장되지 않은 교사 편집 내용을 버리고 최신 자료를 불러오시겠습니까?'))return;
+        void refresh();
+      }} className="rounded-lg bg-amber-900 text-white px-3 py-2 text-xs font-bold disabled:opacity-40">최신 내용 불러오기</button>
+    </div>}
+
     {data&&<>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="space-y-2">
