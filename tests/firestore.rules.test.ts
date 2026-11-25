@@ -2,7 +2,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { collection, doc, getDoc, getDocs, setDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, setDoc, updateDoc, Timestamp, serverTimestamp } from 'firebase/firestore';
 import { ownerPinnedRules } from '../src/lib/firebaseFirestoreSetup';
 import { assertNewspaperCount, createPersonalNewspapers, savePersonalArticle, listPersonalArticles, savePersonalLayout, validateClassFolder } from '../src/lib/personalFirestore';
 
@@ -115,4 +115,59 @@ test('teacher can save article and layout while another teacher cannot read them
     firebase:{sign_in_provider:'google.com'}
   }).firestore();
   await assertFails(getDoc(doc(other,'teachers','teacher-uid-a','newspapers',paper.id,'articles','article-1')));
+});
+
+test('one-use anonymous invitation only grants own article in one newspaper',async()=>{
+  const ownerDb=env.authenticatedContext('teacher-uid-a',{
+    firebase:{sign_in_provider:'google.com'}
+  }).firestore();
+  const other=env.authenticatedContext('student-other',{
+    firebase:{sign_in_provider:'anonymous'}
+  }).firestore();
+  const student=env.authenticatedContext('student-invited',{
+    firebase:{sign_in_provider:'anonymous'}
+  }).firestore();
+  const teacherRoot=['teachers','teacher-uid-a'];
+  const paperId='paper-invite-1';
+  const paper=doc(ownerDb,...teacherRoot,'newspapers',paperId);
+  await setDoc(paper,{schoolId:'test-school',classFolderId:'2027-g6-c3',status:'WRITING'});
+  const expiresAt=Timestamp.fromMillis(Date.now()+3600000);
+  const invite=doc(ownerDb,...teacherRoot,'invitations','single-use-invite-1');
+  await setDoc(invite,{
+    projectId,teacherUid:'teacher-uid-a',schoolId:'test-school',
+    classFolderId:'2027-g6-c3',newspaperId:paperId,expiresAt,
+    studentUid:null,status:'open'
+  });
+  const inviteStudent=doc(student,...teacherRoot,'invitations','single-use-invite-1');
+  await assertSucceeds(getDoc(inviteStudent));
+  await assertSucceeds(updateDoc(inviteStudent,{studentUid:'student-invited',status:'claimed'}));
+  await assertFails(updateDoc(doc(other,...teacherRoot,'invitations','single-use-invite-1'),{
+    studentUid:'student-other',status:'claimed'
+  }));
+  const access=doc(student,...teacherRoot,'studentAccess','student-invited');
+  await assertSucceeds(setDoc(access,{
+    invitationId:'single-use-invite-1',newspaperId:paperId,
+    active:true,expiresAt
+  }));
+  await assertSucceeds(getDoc(doc(student,...teacherRoot,'newspapers',paperId)));
+  await assertFails(getDoc(doc(student,...teacherRoot,'newspapers','another-paper')));
+  const article=doc(student,...teacherRoot,'newspapers',paperId,'articles','student-invited');
+  await assertSucceeds(setDoc(article,{
+    authorUid:'student-invited',title:'Hello class',content:'My own article',
+    submitted:false,updatedAt:serverTimestamp()
+  }));
+  const saved=await assertSucceeds(getDoc(article));
+  assert.equal(saved.data()?.content,'My own article');
+  await assertFails(setDoc(doc(student,...teacherRoot,'newspapers',paperId,'articles','other-student'),{
+    authorUid:'other-student',title:'Spoofed',content:'Disallowed',submitted:true,
+    updatedAt:serverTimestamp()
+  }));
+  await assertFails(updateDoc(article,{authorUid:'other-student'}));
+  await assertFails(setDoc(doc(other,...teacherRoot,'studentAccess','student-other'),{
+    invitationId:'single-use-invite-1',newspaperId:paperId,
+    active:true,expiresAt
+  }));
+  await assertFails(getDoc(doc(other,...teacherRoot,'newspapers',paperId)));
+  await updateDoc(doc(ownerDb,...teacherRoot,'studentAccess','student-invited'),{active:false});
+  await assertFails(getDoc(doc(student,...teacherRoot,'newspapers',paperId)));
 });
