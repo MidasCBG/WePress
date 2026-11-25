@@ -242,6 +242,55 @@ async function main(request,env){
   const u=new URL(request.url),p=u.pathname;
   if(p==='/api/schools'&&request.method==='GET')return schoolSearch(request,env);
   if(p==='/api/v1/health'&&request.method==='GET')return {ok:!!env.DB,version:'1.1.0',database:!!env.DB};
+  // Discover only the teacher-owned Firebase client configuration for the
+  // selected school/grade/class. Never expose student rosters here.
+  if(p==='/api/v1/classroom/find'&&request.method==='GET'){
+    const school=String(u.searchParams.get('schoolId')||'');
+    const grade=Number(u.searchParams.get('grade'));
+    const classNum=Number(u.searchParams.get('classNum'));
+    if(!/^[A-Za-z0-9_-]{2,100}$/.test(school)||
+       !Number.isInteger(grade)||grade<1||grade>6||
+       !Number.isInteger(classNum)||classNum<1||classNum>99)
+      throw fail('학교·학년·반을 정확히 선택해 주세요.');
+    const row=await env.DB.prepare(
+      'SELECT school_id,school_name,grade,class_num,academic_year,teacher_uid,project_id,app_id,api_key,auth_domain FROM firebase_class_directory WHERE school_id=? AND grade=? AND class_num=?'
+    ).bind(school,grade,classNum).first();
+    if(!row)throw fail('아직 선생님이 개설하지 않은 학급입니다.',404);
+    return {classroom:{
+      schoolId:row.school_id,schoolName:row.school_name,
+      year:row.academic_year,grade:row.grade,classNum:row.class_num,
+      teacherUid:row.teacher_uid,projectId:row.project_id,
+      appId:row.app_id,apiKey:row.api_key,authDomain:row.auth_domain
+    }};
+  }
+  if(p==='/api/v1/classroom/register'&&request.method==='POST'){
+    const owner=await teacher(request,env);
+    const data=await jsonBody(request);
+    const school=String(data.schoolId||''),grade=Number(data.grade),classNum=Number(data.classNum);
+    const year=Number(data.year),schoolName=String(data.schoolName||'').trim();
+    const teacherUid=String(data.teacherUid||''),projectId=String(data.projectId||'');
+    const appId=String(data.appId||''),apiKey=String(data.apiKey||''),authDomain=String(data.authDomain||'');
+    if(!/^[A-Za-z0-9_-]{2,100}$/.test(school)||
+       !Number.isInteger(grade)||grade<1||grade>6||
+       !Number.isInteger(classNum)||classNum<1||classNum>99||
+       !Number.isInteger(year)||year<2020||year>2100||
+       schoolName.length<1||schoolName.length>100||
+       !/^[A-Za-z0-9:_-]{1,128}$/.test(teacherUid)||
+       !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(projectId)||
+       appId.length<6||appId.length>250||apiKey.length<15||apiKey.length>250||
+       authDomain!==projectId+'.firebaseapp.com'&&authDomain!==projectId+'.web.app')
+      throw fail('학급 또는 Firebase 연결 정보가 올바르지 않습니다.');
+    const prior=await env.DB.prepare(
+      'SELECT teacher_sub FROM firebase_class_directory WHERE school_id=? AND grade=? AND class_num=?'
+    ).bind(school,grade,classNum).first();
+    if(prior&&prior.teacher_sub!==owner.sub)
+      throw fail('해당 학교·학급은 다른 교사 계정에 등록되어 있습니다. 관리자에게 확인해 주세요.',409);
+    await env.DB.prepare(
+      'INSERT INTO firebase_class_directory(school_id,school_name,grade,class_num,academic_year,teacher_sub,teacher_uid,project_id,app_id,api_key,auth_domain,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(school_id,grade,class_num) DO UPDATE SET school_name=excluded.school_name,academic_year=excluded.academic_year,teacher_uid=excluded.teacher_uid,project_id=excluded.project_id,app_id=excluded.app_id,api_key=excluded.api_key,auth_domain=excluded.auth_domain,updated_at=excluded.updated_at'
+    ).bind(school,schoolName,grade,classNum,year,owner.sub,teacherUid,projectId,appId,apiKey,authDomain,today()).run();
+    return {ok:true,schoolId:school,grade,classNum};
+  }
+
   if(!p.startsWith('/api/v1/'))throw fail('요청 경로를 찾을 수 없습니다.',404);
   if(!env.DB)throw fail('D1 데이터베이스 바인딩(DB)을 설정해야 합니다.',503);
   if(request.method==='POST'&&p==='/api/v1/teacher/newspapers'){
