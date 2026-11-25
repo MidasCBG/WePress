@@ -1,5 +1,15 @@
 # WePress 변경 이력
 
+## v1.2.1 — 2026-11-25 (교사별 Firebase 전환 1단계)
+- 교사 Google 계정으로 Firebase 신규 프로젝트 생성 및 기존 프로젝트 연결 흐름 분리
+- Google Cloud 프로젝트 관리 OAuth 승인의 계정 식별자(sub)를 WePress 교사 계정과 확인
+- 프로젝트 ID 자동 제안 및 한 번 클릭으로 재생성
+- Google Drive 비공개 appDataFolder를 이용한 Firebase 프로젝트 연결 정보 보관 및 다른 컴퓨터에서 가져오기
+- Google Cloud 관리자 액세스 토큰/학생 데이터는 연결 설정에 저장하지 않음
+- 실제 Firebase 프로젝트 생성과 Drive 저장은 해당 Google 계정의 권한·OAuth 범위 및 API 활성화가 필요한 **시험 기능**
+- **아직 미구현:** Firestore 권한·실시간 협업·학생 코드 라우팅·실제 Firebase 데이터 저장 및 다중 기기 자동 복원(추가 동의 없이)
+
+
 ## v1.2.0 — 2026-11-25 (Firebase 전환 기반 단계)
 - 교사별 Firebase 프로젝트를 WePress 안에서 생성하도록 Google Cloud 프로젝트 관리 권한을 명시적으로 요청하는 **시험 기능** 추가. Firestore 및 학생 협업은 아직 D1에 남음.
 - Google API를 통해 Cloud 프로젝트 생성 → Firebase 서비스 활성화 → 웹앱 등록 → 연결 정보 조회 시도
