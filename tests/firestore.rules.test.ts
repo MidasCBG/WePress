@@ -5,7 +5,7 @@ import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebas
 import { collection, doc, getDoc, getDocs, setDoc, updateDoc, Timestamp, serverTimestamp } from 'firebase/firestore';
 import { ownerPinnedRules } from '../src/lib/firebaseFirestoreSetup';
 import { assertNewspaperCount, createPersonalNewspapers, savePersonalArticle, listPersonalArticles, savePersonalLayout, validateClassFolder } from '../src/lib/personalFirestore';
-import {initialLayout,loadEditorialSnapshot,saveEditorialLayout,publishEditorial,validateLayout,correctEditorialArticle} from '../src/lib/personalEditorial';
+import {initialLayout,loadEditorialSnapshot,saveEditorialLayout,publishEditorial,validateLayout,correctEditorialArticle,requestArticleRevision} from '../src/lib/personalEditorial';
 
 const projectId='demo-wepress-owner-security';
 let env:any;
@@ -245,4 +245,44 @@ test('teacher article correction is version-locked and frozen after final public
   const layoutVersion=await saveEditorialLayout(ctx,paper.id,layout,updated);
   await publishEditorial(ctx,paper.id,layoutVersion);
   await assert.rejects(()=>correctEditorialArticle(ctx,paper.id,'student-correct','Too late','No',layoutVersion+1),/최종 발간/);
+});
+
+test('teacher feedback appears only on invited author article, revision blocks publication until resubmitted',async()=>{
+  const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const student=env.authenticatedContext('feedback-student',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const stranger=env.authenticatedContext('feedback-stranger',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const root=['teachers','teacher-uid-a'];
+  const ctx={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(ctx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',
+    teacherName:'Teacher',teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  const expiresAt=Timestamp.fromMillis(Date.now()+3600000);
+  const accessExpiresAt=Timestamp.fromMillis(Date.now()+86400000);
+  await setDoc(doc(owner,...root,'invitations','feedback-invite'),{
+    projectId,teacherUid:'teacher-uid-a',schoolId:'test-school',
+    classFolderId:'2027-g6-c3',newspaperId:paper.id,
+    expiresAt,accessExpiresAt,status:'claimed',studentUid:'feedback-student'
+  });
+  await setDoc(doc(owner,...root,'studentAccess','feedback-student'),{
+    invitationId:'feedback-invite',newspaperId:paper.id,
+    active:true,expiresAt:accessExpiresAt
+  });
+  const article=doc(student,...root,'newspapers',paper.id,'articles','feedback-student');
+  await assertSucceeds(setDoc(article,{
+    authorUid:'feedback-student',title:'Initial',content:'Draft',
+    submitted:true,updatedAt:serverTimestamp()
+  }));
+  const initial=await loadEditorialSnapshot(ctx,paper.id);
+  const v=await requestArticleRevision(ctx,paper.id,'feedback-student','본문을 보완해 주세요.',initial.version);
+  const feedback=await assertSucceeds(getDoc(article));
+  assert.equal(feedback.data()?.teacherFeedback,'본문을 보완해 주세요.');
+  assert.equal(feedback.data()?.submitted,false);
+  await assertFails(getDoc(doc(stranger,...root,'newspapers',paper.id,'articles','feedback-student')));
+  const layout=[{articleId:'feedback-student',x:0,y:0,width:50,height:100}];
+  await assert.rejects(()=>saveEditorialLayout(ctx,paper.id,layout,v),/잘못된 기사/);
+  await assertSucceeds(updateDoc(article,{content:'Revised copy',submitted:true,updatedAt:serverTimestamp()}));
+  const savedVersion=await saveEditorialLayout(ctx,paper.id,layout,v);
+  await publishEditorial(ctx,paper.id,savedVersion);
+  await assertFails(updateDoc(article,{content:'Too late',updatedAt:serverTimestamp()}));
 });
