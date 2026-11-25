@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import { collection, doc, getDoc, getDocs, setDoc, updateDoc, onSnapshot, Timestamp, serverTimestamp } from 'firebase/firestore';
 import { ownerPinnedRules, isDefaultDenyRules } from '../src/lib/firebaseFirestoreSetup';
-import { assertNewspaperCount, createPersonalNewspapers, savePersonalArticle, listPersonalArticles, savePersonalLayout, validateClassFolder } from '../src/lib/personalFirestore';
+import { assertNewspaperCount, createPersonalNewspapers, verifyPersonalNewspaperJoin, savePersonalArticle, listPersonalArticles, savePersonalLayout, validateClassFolder } from '../src/lib/personalFirestore';
 import {initialLayout,loadEditorialSnapshot,saveEditorialLayout,publishEditorial,validateLayout,correctEditorialArticle,requestArticleRevision} from '../src/lib/personalEditorial';
 import {adjustPageItem,applyPageAdjustment,hitTestOverlap} from '../src/lib/personalPageGeometry';
 import {snapLayout,placeArticle,removeArticle,resizeBoundary,fontSizeForArticle,estimateOverflow} from '../src/lib/personalMagneticLayout';
@@ -1143,6 +1143,8 @@ test('stage 3: new newspapers bind school and selected class without importing o
   assert.equal(stored.data()?.year,2027);
   const publicPaper=await getDoc(doc(teacher,'teachers',ctx.uid,'publicPapers',paper.id));
   assert.equal(publicPaper.data()?.schoolName,'테스트초등학교');
+  const liveCheck=await verifyPersonalNewspaperJoin(ctx,paper);
+  assert.deepEqual(liveCheck,{schoolId:'school-new',year:2027,grade:5,classNum:7,code:paper.code});
   assert.equal(publicPaper.data()?.grade,5);
   assert.equal(publicPaper.data()?.classNum,7);
   assert.equal(matchesInvitedClass({grade:5,classNum:7},'5','7'),true);
