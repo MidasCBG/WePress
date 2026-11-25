@@ -10,6 +10,8 @@ import {adjustPageItem,applyPageAdjustment,hitTestOverlap} from '../src/lib/pers
 import {snapLayout,placeArticle,removeArticle,resizeBoundary,fontSizeForArticle,estimateOverflow} from '../src/lib/personalMagneticLayout';
 import {defaultDesign,validateDesign} from '../src/lib/personalDesign';
 import {buildSharedPreview} from '../src/lib/personalSharedPreview';
+import {createNewspaperSlots,assignArticle,vacateSlot,restoreReserved,slotArticles,validateSlots,resizeSlotEdge} from '../src/lib/personalSlots';
+import {validateMastheadLogo,MAX_MASTHEAD_LOGO_CHARS} from '../src/lib/personalDesign';
 import {articleRevisionToken,saveMyPersonalArticle,getMyPersonalArticle} from '../src/lib/personalStudent';
 import {listStudentInvitations,revokeStudentInvitation} from '../src/lib/personalInvitations';
 import {createPersonalSurvey,listPersonalSurveys,getMySurveyAnswer,submitMySurveyAnswer,listTeacherSurveyResults,setSurveyActive,validateSurvey} from '../src/lib/personalSurveys';
@@ -646,4 +648,82 @@ test('magnetic design and individual fonts save with the layout and reject out-o
   const after=await loadEditorialSnapshot(ctx,paper.id);
   assert.equal(after.design.masthead.kicker,'NEWS TODAY');
   assert.equal(after.design.fonts['font-article'],14);
+});
+
+test('initial newspaper regions stay fixed when a story returns for revision',()=>{
+  let slots=createNewspaperSlots(5);
+  assert.equal(slots.length,5);
+  assert.equal(slots[4].width,100);
+  slots=assignArticle(slots,'story-a','slot-1');
+  slots=assignArticle(slots,'story-b','slot-2');
+  slots=assignArticle(slots,'story-c','slot-3');
+  const before=slots.map(({slotId,x,y,width,height})=>({slotId,x,y,width,height}));
+  const revised=vacateSlot(slots,'story-b',true);
+  assert.deepEqual(revised.map(({slotId,x,y,width,height})=>({slotId,x,y,width,height})),before);
+  assert.equal(revised[1].articleId,null);
+  assert.equal(revised[1].reservedArticleId,'story-b');
+  assert.equal(revised[0].articleId,'story-a');
+  assert.equal(revised[2].articleId,'story-c');
+  assert.equal(slotArticles(revised).length,2);
+  const restored=restoreReserved(revised,'story-b');
+  assert.equal(restored[1].articleId,'story-b');
+  assert.equal(restored[1].reservedArticleId,null);
+  assert.doesNotThrow(()=>validateSlots(restored,new Set(['story-a','story-b','story-c'])));
+  assert.throws(()=>createNewspaperSlots(13),/1~12개/);
+});
+test('fixed newspaper area edges move together even with vacant slots',()=>{
+  let slots=createNewspaperSlots(4);
+  slots=assignArticle(slots,'left-story','slot-1');
+  slots=vacateSlot(slots,'left-story',true);
+  const widened=resizeSlotEdge(slots,'slot-1','right',12);
+  assert.equal(widened[0].width,62);
+  assert.equal(widened[1].x,62);
+  assert.equal(widened[1].width,38);
+  assert.equal(widened[2].width,62);
+  assert.equal(widened[0].reservedArticleId,'left-story');
+  const taller=resizeSlotEdge(widened,'slot-1','bottom',9);
+  assert.equal(taller[0].height,59);
+  assert.equal(taller[2].y,59);
+  assert.doesNotThrow(()=>validateSlots(taller,new Set()));
+});
+test('newspaper masthead mark allows only small PNG image data',()=>{
+  const design=defaultDesign('학교신문');
+  const png='data:image/png;base64,'+'a'.repeat(120);
+  design.masthead.logoDataUrl=png;
+  assert.equal(validateMastheadLogo(png),png);
+  assert.equal(validateDesign(design,new Set()).masthead.logoDataUrl,png);
+  assert.throws(()=>validateMastheadLogo('data:image/svg+xml;base64,PHN2Zz4='));
+  assert.throws(()=>validateMastheadLogo('data:image/png;base64,'+'a'.repeat(MAX_MASTHEAD_LOGO_CHARS)));
+});
+
+test('revision request preserves reserved location in personal Firestore across reload',async()=>{
+  const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(ctx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',
+    teacherName:'Teacher',teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  for(const id of ['story-one','story-two']){
+    await setDoc(doc(owner,'teachers','teacher-uid-a','newspapers',paper.id,'articles',id),{
+      authorUid:id,title:id,content:'Story text',submitted:true,updatedAt:serverTimestamp()
+    });
+  }
+  const first=await loadEditorialSnapshot(ctx,paper.id);
+  let slots=createNewspaperSlots(4);
+  slots=assignArticle(assignArticle(slots,'story-one','slot-1'),'story-two','slot-3');
+  const v=await saveEditorialLayout(ctx,paper.id,slotArticles(slots),first.version,
+    defaultDesign('학교신문'),slots);
+  const before=await loadEditorialSnapshot(ctx,paper.id);
+  const updated=await requestArticleRevision(ctx,paper.id,'story-one',
+    '기사를 줄여 다시 보내 주세요.',v,
+    before.articles.find(a=>a.id==='story-one')!.updatedAtToken);
+  const after=await loadEditorialSnapshot(ctx,paper.id);
+  assert.equal(after.version,updated);
+  assert.equal(after.slots[0].articleId,null);
+  assert.equal(after.slots[0].reservedArticleId,'story-one');
+  assert.equal(after.slots[2].articleId,'story-two');
+  assert.equal(after.slots[2].x,slots[2].x);
+  assert.equal(after.slots[2].y,slots[2].y);
+  assert.equal(after.items.length,1);
+  await assert.rejects(()=>publishEditorial(ctx,paper.id,updated),/비어 있는 신문 영역/);
 });
