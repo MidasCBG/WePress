@@ -568,7 +568,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
           {student.active&&<button type="button" disabled={busy} onClick={()=>void changeEditor(student.uid,student.role!=='EDITOR')}
             className="rounded border border-indigo-300 bg-white text-indigo-900 px-2 py-1 disabled:opacity-40">
             {student.role==='EDITOR'?'편집장 해제':'편집장 지정'}
-          </button>
+          </button>}
           {student.active&&<button type="button" disabled={busy} onClick={()=>revoke(student.uid)}
             className="rounded border border-rose-300 bg-white text-rose-800 px-2 py-1 disabled:opacity-40">접속 해제</button>}
         </div>)}
