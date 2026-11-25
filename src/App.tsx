@@ -850,6 +850,38 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
     return () => window.clearInterval(interval);
   }, [googleUser]);
   const [newspaperCount, setNewspaperCount] = useState(2);
+  const [creatingNewspapers,setCreatingNewspapers] = useState(false);
+  const creatingNewspapersRef = useRef(false);
+  const [existingPaperCount,setExistingPaperCount] = useState(null);
+  const [existingPaperQueryStatus,setExistingPaperQueryStatus] = useState('idle');
+  const [creationIntent,setCreationIntent] = useState('manage');
+
+  const enterTeacherWorkspace = (userIdOverride) => {
+    onCompleteSession({
+      role:'TEACHER',userId:userIdOverride||googleUser.sub,name:userName.trim(),
+      schoolId:selectedSchool.id,schoolName:selectedSchool.name,teacherType,
+      grade:grade?Number(grade):null,classNum:classNum?Number(classNum):null,
+      grades:selectedGrades,subjects:selectedSubjects,
+      loggedInGoogle:true,googleEmail:googleUser.email,googleCredential:googleUser.credential
+    });
+  };
+  useEffect(()=>{
+    setExistingPaperCount(null);
+    setExistingPaperQueryStatus('idle');
+    setCreationIntent('manage');
+    if(!LIVE_API_ENABLED || !googleAuthed || !selectedSchool?.id)return;
+    let disposed=false;
+    setExistingPaperQueryStatus('loading');
+    requestWePress('teacher/state',{token:googleUser.credential})
+      .then(data=>{
+        if(disposed)return;
+        setExistingPaperCount((data.newspapers||[]).filter(np=>np.schoolId===selectedSchool.id).length);
+        setExistingPaperQueryStatus('ready');
+      }).catch(()=>{
+        if(!disposed)setExistingPaperQueryStatus('error');
+      });
+    return ()=>{disposed=true;};
+  },[googleAuthed,googleUser?.sub,selectedSchool?.id]);
 
   // 학생 전용 설정 상태 (학년·학급 기본 미선택)
   const [studentGrade, setStudentGrade] = useState('');
@@ -897,36 +929,40 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
   // 교사 시작하기: Google 로그인 확인 + 신문 부수만큼 4자리 고유 코드 일괄 발급
   const handleTeacherStart = async (e) => {
     e.preventDefault();
-    if (!selectedSchool) {
-      showToast('먼저 학교를 검색하여 선택해주세요.', 'error');
-      return;
+    if (creatingNewspapersRef.current) return;
+    if (!selectedSchool) {showToast('학교를 먼저 선택해 주세요.','error');return;}
+    if (teacherType === 'HOMEROOM' && !grade) {showToast('담당 학년을 선택해 주세요.','error');return;}
+    if (teacherType === 'SUBJECT' && (!selectedGrades.length || !selectedSubjects.length)) {
+      showToast('담당 학년과 교과를 선택해 주세요.','error');return;
     }
-    if (teacherType === 'HOMEROOM' && !grade) {
-      showToast('담임교사는 담당 학년을 선택해주세요.', 'error');
-      return;
+    if (!userName.trim()) {showToast('교사 이름을 입력해 주세요.','error');return;}
+    if (!googleAuthed) {showToast('Google 계정 인증을 먼저 완료해 주세요.','error');return;}
+    const count=Number(newspaperCount);
+    if(!Number.isInteger(count)||count<1||count>20){
+      showToast('제작할 신문사 수는 1~20개 정수로 입력해 주세요.','error');return;
     }
-    if (teacherType === 'SUBJECT') {
-      if (selectedGrades.length === 0) {
-        showToast('교과교사는 담당 학년을 하나 이상 선택해야 합니다.', 'error');
-        return;
-      }
-      if (selectedSubjects.length === 0) {
-        showToast('교과교사는 담당 교과를 하나 이상 선택해야 합니다.', 'error');
-        return;
-      }
-    }
-    if (!userName.trim()) {
-      showToast('선생님 성함을 입력해주세요.', 'error');
-      return;
-    }
-    if (!googleAuthed) {
-      showToast('Google 계정으로 로그인을 먼저 진행해주세요.', 'error');
-      return;
-    }
-
+    creatingNewspapersRef.current=true;
+    setCreatingNewspapers(true);
     try {
-      const count = Math.max(1, Math.min(20, Number(newspaperCount) || 1));
       if (LIVE_API_ENABLED) {
+        // Read the live list again immediately before creation to avoid stale counts.
+        const current=await requestWePress('teacher/state',{token:googleUser.credential});
+        const existing=(current.newspapers||[]).filter(np=>np.schoolId===selectedSchool.id);
+        setDb(prev=>({...prev,newspapers:[
+          ...prev.newspapers.filter(np=>np.schoolId!==selectedSchool.id),
+          ...(current.newspapers||[])
+        ]}));
+        setExistingPaperCount(existing.length);
+        setExistingPaperQueryStatus('ready');
+        if(existing.length && creationIntent!=='add'){
+          enterTeacherWorkspace();
+          showToast('기존 신문사 '+existing.length+'개를 불러왔습니다. 새로 만들려면 작업실의 [신문 추가 발급]을 사용해 주세요.','info');
+          return;
+        }
+        if(existing.length && !window.confirm(
+          '현재 '+existing.length+'개가 있습니다. '+count+'개를 추가 발급하면 총 '+(existing.length+count)+
+          '개가 됩니다. 계속하시겠습니까?'
+        ))return;
         const result=await requestWePress('teacher/newspapers',{method:'POST',body:{
           googleCredential:googleUser.credential,
           schoolId:selectedSchool.id,
@@ -934,78 +970,35 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
           teacherType,grade:grade?Number(grade):null,classNum:classNum?Number(classNum):null,
           grades:selectedGrades,subjects:selectedSubjects,count
         }});
-        setDb(prev=>({...prev,newspapers:[...prev.newspapers,...result.newspapers]}));
-        onCompleteSession({
-          role:'TEACHER',userId:googleUser.sub,name:userName.trim(),
-          schoolId:selectedSchool.id,schoolName:selectedSchool.name,teacherType,
-          grade:grade?Number(grade):null,classNum:classNum?Number(classNum):null,
-          grades:selectedGrades,subjects:selectedSubjects,
-          loggedInGoogle:true,googleEmail:googleUser.email,googleCredential:googleUser.credential
-        });
-        showToast(result.newspapers.length+'개 신문사의 입장 코드를 공유 서버에 발급했습니다.','success');
+        const newlyCreated=result.newspapers||[];
+        if(newlyCreated.length!==count)throw Error('요청한 수와 생성 결과가 다릅니다. 목록을 새로 확인해 주세요.');
+        setDb(prev=>({...prev,newspapers:[
+          ...prev.newspapers.filter(np=>np.schoolId!==selectedSchool.id),
+          ...existing,
+          ...newlyCreated
+        ]}));
+        enterTeacherWorkspace();
+        showToast('신문사 '+count+'개를 새로 발급했습니다. 전체 '+(existing.length+newlyCreated.length)+'개입니다.','success');
         return;
       }
-      const newCodes = generateUniqueSchoolCodes(db.newspapers, selectedSchool.id, count);
-      const teacherId = 'TCH-' + Date.now();
-
-      // 공개 대상 범위: 담임이 학급까지 선택하면 CLASS, 학년만 선택했거나 교과교사면 GRADE
-      const targetScope =
-        teacherType === 'HOMEROOM' && classNum
-          ? { type: 'CLASS', grades: [Number(grade)], classNum: Number(classNum) }
-          : {
-              type: 'GRADE',
-              grades: teacherType === 'HOMEROOM' ? [Number(grade)] : selectedGrades,
-              classNum: null,
-            };
-
-      const createdNewspapers = newCodes.map((code, idx) => ({
-        id: `NP-${Date.now()}-${idx + 1}`,
-        schoolId: selectedSchool.id,
-        code,
-        teacherId,
-        teacherName: userName.trim(),
-        targetScope,
-        title: `${idx + 1}번 신문사`,
-        publishDate: '2026년 11월 25일',
-        participants: '',
-        status: 'WRITING',
-        editorId: null,
-        lastEditorId: null,
-        version: 1,
-        styleId: 'classic-times',
-        paperId: 'newsprint',
-        fontColor: '#1c1917',
-        members: [],
-        layoutItems: [],
-        memos: [],
+      const codes=generateUniqueSchoolCodes(db.newspapers,selectedSchool.id,count);
+      const teacherId='TCH-'+Date.now();
+      const scope=teacherType==='HOMEROOM'&&classNum
+        ? {type:'CLASS',grades:[Number(grade)],classNum:Number(classNum)}
+        : {type:'GRADE',grades:teacherType==='HOMEROOM'?[Number(grade)]:selectedGrades,classNum:null};
+      const previously=db.newspapers.filter(np=>np.schoolId===selectedSchool.id && np.teacherId===teacherId).length;
+      const created=codes.map((code,idx)=>({
+        id:'NP-'+crypto.randomUUID(),schoolId:selectedSchool.id,code,teacherId,
+        teacherName:userName.trim(),targetScope:scope,title:(previously+idx+1)+'번 신문사',
+        publishDate:new Date().toLocaleDateString('ko-KR'),participants:'',status:'WRITING',
+        editorId:null,lastEditorId:null,version:1,styleId:'classic-times',paperId:'newsprint',
+        fontColor:'#1c1917',members:[],layoutItems:[],memos:[]
       }));
-
-      setDb((prev) => ({
-        ...prev,
-        newspapers: [...createdNewspapers, ...prev.newspapers],
-      }));
-
-      onCompleteSession({
-        role: 'TEACHER',
-        userId: teacherId,
-        name: userName.trim(),
-        schoolId: selectedSchool.id,
-        schoolName: selectedSchool.name,
-        teacherType,
-        grade: grade ? Number(grade) : null,
-        classNum: classNum ? Number(classNum) : null,
-        grades: selectedGrades,
-        subjects: selectedSubjects,
-        loggedInGoogle: true,
-      });
-
-      showToast(
-        `${count}개 신문사(${newCodes.map((c, i) => `${i + 1}번:${c}`).join(', ')})가 발급되었습니다.`,
-        'success'
-      );
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
+      setDb(prev=>({...prev,newspapers:[...prev.newspapers,...created]}));
+      enterTeacherWorkspace(teacherId);
+      showToast('신문사 '+created.length+'개를 생성했습니다.','success');
+    }catch(error){showToast('신문사 처리 실패: '+error.message,'error');}
+    finally{creatingNewspapersRef.current=false;setCreatingNewspapers(false);}
   };
 
   // 학생 시작하기: 학급에 먼저 접속 (Google 로그인 불필요)
