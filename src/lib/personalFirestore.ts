@@ -213,15 +213,15 @@ export async function verifyPersonalFirestoreWrites(ctx:TeacherFirestore):Promis
   const id=crypto.randomUUID();
   const ref=doc(ctx.db,'teachers',ctx.uid,'connectionChecks',id);
   const nonce=crypto.randomUUID();
+  let created=false;
   try {
     await setDoc(ref,{nonce,verifiedAt:serverTimestamp()});
+    created=true;
     const saved=await getDoc(ref);
     if(!saved.exists()||saved.data()?.nonce!==nonce){
       throw Error('Firestore에 저장한 확인값을 다시 읽어오지 못했습니다.');
     }
   }finally{
-    try{await deleteDoc(ref);}catch(error){
-      console.warn('Firestore connection check cleanup:',error);
-    }
+    if(created)await deleteDoc(ref);
   }
 }
