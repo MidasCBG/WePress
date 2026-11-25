@@ -16,6 +16,7 @@ import {setPersonalStudentEditor,submitEditorProposal,swapEditorSlots,readEditor
 import {electSelfAsEditor,transferEditor,beginEditorSession,commitEditorDesign,editingIsActive,normalizeSharedView} from '../src/lib/personalEditorWorkspace';
 import {editorDraftKey,parseEditorDraft,EDITOR_DRAFT_FORMAT,EDITOR_DRAFT_LIFETIME_MS} from '../src/lib/personalEditorDraft';
 import {normalizeNewspaperCode,confirmStudentNewspaperCode} from '../src/lib/personalJoinCode';
+import {preparePrintableNewspaper} from '../src/lib/personalPrint';
 import {articleRevisionToken,saveMyPersonalArticle,getMyPersonalArticle} from '../src/lib/personalStudent';
 import {listStudentInvitations,revokeStudentInvitation} from '../src/lib/personalInvitations';
 import {createPersonalSurvey,listPersonalSurveys,getMySurveyAnswer,submitMySurveyAnswer,listTeacherSurveyResults,setSurveyActive,validateSurvey} from '../src/lib/personalSurveys';
@@ -950,4 +951,53 @@ test('four-digit newspaper confirmation requires the existing authenticated stud
   await assertFails(getDocs(collection(allowed,...root,'newspaperCodes')));
   await assertFails(setDoc(doc(allowed,...root,'newspaperCodes','1234'),{newspaperId:first.id}));
   await assertSucceeds(getDoc(doc(owner,...root,'newspaperCodes',second.code)));
+});
+
+test('saved newspaper prints using the actual fixed article positions, fonts, header and photos',()=>{
+  const design=defaultDesign('6학년 특별호');
+  design.masthead.logoDataUrl='data:image/png;base64,AA==';
+  design.masthead.publishers='우리 모둠';
+  design.fonts['story-a']=13;
+  let slots=createNewspaperSlots(4);
+  slots=assignArticle(slots,'story-a','slot-2');
+  slots=assignArticle(slots,'story-b','slot-4');
+  const data={
+    paperId:'print-paper',title:'신문사',status:'EDITING',version:8,
+    design,slots,items:slotArticles(slots),
+    articles:[
+      {id:'story-a',authorUid:'student-a',title:'기후 소식',
+        subtitle:'지구의 변화',content:'지구의 환경 이야기',submitted:true,updatedAtToken:null},
+      {id:'story-b',authorUid:'student-b',title:'마을 이야기',
+        subtitle:'',content:'우리 동네의 변화',submitted:true,updatedAtToken:null},
+      {id:'draft',authorUid:'student-c',title:'미제출 기사',
+        subtitle:'',content:'내 글',submitted:false,updatedAtToken:null},
+    ]
+  } as any;
+  const result=preparePrintableNewspaper(data,{'story-a':'data:image/jpeg;base64,AAAA'});
+  assert.equal(result.title,'6학년 특별호');
+  assert.equal(result.version,8);
+  assert.equal(result.stories.length,2);
+  assert.equal(result.emptySlots,2);
+  assert.deepEqual(result.stories.map(s=>s.slotId),['slot-2','slot-4']);
+  assert.equal(result.stories[0].x,slots[1].x);
+  assert.equal(result.stories[0].fontSize,13);
+  assert.equal(result.stories[0].photo,'data:image/jpeg;base64,AAAA');
+  assert.equal(result.stories[1].photo,null);
+  assert.equal(result.stories.some(s=>s.id==='draft'),false);
+  // Proof that preparation does not move the original saved slots.
+  assert.deepEqual(data.slots,slots);
+});
+test('print model rejects invalid saved geometry and refuses duplicate stories',()=>{
+  const design=defaultDesign('신문 제목');
+  const base={paperId:'print-paper',title:'신문사',status:'EDITING',
+    version:2,design,items:[],articles:[
+      {id:'a',authorUid:'a',title:'제목',subtitle:'',content:'본문',
+        submitted:true,updatedAtToken:null}
+    ]} as any;
+  const slots=createNewspaperSlots(2);
+  const illegal=slots.map(slot=>({...slot}));
+  illegal[0].x=-1;
+  assert.throws(()=>preparePrintableNewspaper({...base,slots:illegal},{}),/좌표/);
+  const repeated=slots.map(slot=>({...slot,articleId:'a'}));
+  assert.throws(()=>preparePrintableNewspaper({...base,slots:repeated},{}),/두 번/);
 });
