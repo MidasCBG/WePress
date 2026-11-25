@@ -21,6 +21,7 @@ export type TeacherFirestore = {
 
 export type NewspaperDraft = {
   schoolId: string;
+  classFolderId?: string;
   teacherName: string;
   teacherType: string;
   grade?: number | null;
@@ -111,6 +112,7 @@ export async function createPersonalNewspapers(
 ): Promise<PersonalNewspaper[]> {
   const count = assertNewspaperCount(requestedCount);
   if (!draft.schoolId || !draft.teacherName?.trim()) throw Error('학교와 교사 정보가 필요합니다.');
+  if(draft.classFolderId)ensureId(draft.classFolderId,'학급 보관함');
   if (!/^[0-9a-f-]{36}$/i.test(requestId)) throw Error('잘못된 생성 요청 식별자입니다.');
 
   const ownerRef = doc(ctx.db, 'teachers', ctx.uid);
@@ -129,12 +131,18 @@ export async function createPersonalNewspapers(
     const receipt = await transaction.get(receiptRef);
     if (receipt.exists()) {
       const saved = receipt.data();
-      if (saved.count !== count || saved.schoolId !== draft.schoolId) {
+      if (saved.count !== count || saved.schoolId !== draft.schoolId ||
+          (saved.classFolderId||null)!==(draft.classFolderId||null)) {
         throw Error('기존 생성 요청과 입력값이 일치하지 않습니다.');
       }
       return saved.items as Array<{id:string;code:string;title:string}>;
     }
 
+    const folderRef = draft.classFolderId
+      ? doc(ctx.db,'teachers',ctx.uid,'classrooms',draft.classFolderId) : null;
+    const folderSnapshot = folderRef ? await transaction.get(folderRef) : null;
+    if(folderRef && (!folderSnapshot?.exists() || folderSnapshot.data()?.id!==draft.classFolderId))
+      throw Error('학년도·학급 보관함이 없습니다. 학급 보관함을 먼저 생성하세요.');
     const ownerSnapshot = await transaction.get(ownerRef);
     const previousCount = Number(ownerSnapshot.data()?.newspaperSequence || 0);
     const codeRefs = planned.map(p => doc(ctx.db, 'teachers', ctx.uid, 'newspaperCodes', p.code));
@@ -162,7 +170,8 @@ export async function createPersonalNewspapers(
       transaction.set(codeRefs[index], {newspaperId:item.id, createdAt:serverTimestamp()});
     });
     transaction.set(receiptRef, {
-      schoolId: draft.schoolId, count, items, createdAt:serverTimestamp()
+      schoolId: draft.schoolId, classFolderId:draft.classFolderId||null,
+      count, items, createdAt:serverTimestamp()
     });
     return items;
   });
