@@ -36,7 +36,7 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
   },[encoded]);
   useEffect(()=>{
     if(!ctx)return;
-    const paperRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'newspapers',ctx.paperId);
+    const paperRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'publicPapers',ctx.paperId);
     const accessRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'studentAccess',ctx.uid);
     const articleRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'newspapers',ctx.paperId,'articles',ctx.uid);
     const unsubscribePaper=onSnapshot(paperRef,snapshot=>{
