@@ -1,8 +1,8 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { FolderKanban, RefreshCw, Plus, ShieldCheck } from 'lucide-react';
 import {
-  connectTeacherFirestore, listPersonalNewspapers, createPersonalNewspapers,
-  type PersonalNewspaper,
+  connectTeacherFirestore, listPersonalNewspapers, createPersonalNewspapers, listClassFolders,
+  type PersonalNewspaper, type ClassFolder,
 } from './lib/personalFirestore';
 import { getFirebaseConnection } from './lib/firebaseProvisioning';
 
@@ -25,6 +25,8 @@ export default function PersonalNewspapersPanel({
 }){
   const [ready,setReady]=useState(false);
   const [papers,setPapers]=useState<PersonalNewspaper[]>([]);
+  const [folders,setFolders]=useState<ClassFolder[]>([]);
+  const [selectedFolder,setSelectedFolder]=useState('');
   const [count,setCount]=useState('2');
   const [busy,setBusy]=useState(false);
   const pendingRef=useRef<string|null>(null);
@@ -40,7 +42,10 @@ export default function PersonalNewspapersPanel({
     setBusy(true);
     try{
       const ctx=await connect();
-      setPapers((await listPersonalNewspapers(ctx)).filter(x=>x.schoolId===session.schoolId));
+      const [allPapers,allFolders]=await Promise.all([listPersonalNewspapers(ctx),listClassFolders(ctx)]);
+      setPapers(allPapers.filter(x=>x.schoolId===session.schoolId));
+      setFolders(allFolders);
+      setSelectedFolder(previous=>allFolders.some(x=>x.id===previous)?previous:(allFolders[0]?.id||''));
       setReady(true);
     }catch(e:any){
       setReady(false);
@@ -53,14 +58,15 @@ export default function PersonalNewspapersPanel({
     if(!Number.isInteger(number)||number<1||number>20){
       showToast('추가할 신문사 수는 1~20 사이의 정수여야 합니다.','error');return;
     }
-    if(!window.confirm('개인 Firestore에 신문사 '+number+'개를 새로 만듭니다. 기존 학생 접속 서비스에는 아직 공개되지 않습니다. 계속할까요?'))return;
+    if(!selectedFolder){showToast('먼저 학년도·학급 보관함을 만들고 목록을 불러와 선택하세요.','error');return;}
+    if(!window.confirm('선택한 학급 보관함에 신문사 '+number+'개를 새로 만듭니다. 기존 학생 접속 서비스에는 아직 공개되지 않습니다. 계속할까요?'))return;
     setBusy(true);
     const requestId=pendingRef.current||crypto.randomUUID();
     pendingRef.current=requestId;
     try{
       const ctx=await connect();
       const created=await createPersonalNewspapers(ctx,{
-        schoolId:session.schoolId,teacherName:session.name,
+        schoolId:session.schoolId,classFolderId:selectedFolder,teacherName:session.name,
         teacherType:session.teacherType,grade:session.grade,
         classNum:session.classNum,grades:session.grades,subjects:session.subjects,
       },number,requestId);
@@ -91,6 +97,13 @@ export default function PersonalNewspapersPanel({
           className="inline-flex gap-1 items-center rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold disabled:opacity-40">
           <RefreshCw className="w-4 h-4"/> 개인 신문사 목록 확인
         </button>
+        <label className="text-xs text-slate-700 font-bold">학년도·학급
+          <select className="ml-2 border border-slate-300 rounded-lg px-2 py-2"
+            value={selectedFolder} disabled={busy} onChange={e=>{setSelectedFolder(e.target.value);pendingRef.current=null;}}>
+            {!folders.length && <option value="">먼저 학급 보관함 생성</option>}
+            {folders.map(f=><option key={f.id} value={f.id}>{f.label}</option>)}
+          </select>
+        </label>
         <label className="text-xs text-slate-700 font-bold">
           추가 수
           <input type="number" min="1" max="20" value={count}
@@ -104,13 +117,13 @@ export default function PersonalNewspapersPanel({
       </div>
       {ready&&<div aria-live="polite" className="space-y-2">
         <p className="flex gap-2 items-center text-xs font-bold text-emerald-900">
-          <ShieldCheck className="w-4 h-4"/> 이 학교에 저장된 개인 신문사 {papers.length}개
+          <ShieldCheck className="w-4 h-4"/> 선택한 학급 보관함 {papers.filter(p=>p.classFolderId===selectedFolder).length}개 · 이 학교 전체 {papers.length}개
         </p>
         <div className="flex flex-wrap gap-2">
-          {papers.map(p=><span key={p.id} className="px-3 py-1.5 text-xs rounded-lg bg-indigo-50 border border-indigo-100 text-indigo-900">
+          {papers.filter(p=>p.classFolderId===selectedFolder).map(p=><span key={p.id} className="px-3 py-1.5 text-xs rounded-lg bg-indigo-50 border border-indigo-100 text-indigo-900">
             {p.title}
           </span>)}
-          {!papers.length&&<span className="text-xs text-slate-500">아직 생성된 신문사가 없습니다.</span>}
+          {!papers.some(p=>p.classFolderId===selectedFolder)&&<span className="text-xs text-slate-500">선택한 학급 보관함에 아직 신문사가 없습니다.</span>}
         </div>
       </div>}
     </section>
