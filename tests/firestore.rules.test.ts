@@ -1201,3 +1201,60 @@ test('stage 3: invited student can confirm only the assigned school, class, and 
   await assertFails(getDoc(doc(enrolled,...root,'newspapers',selected.id)));
   await assertFails(getDocs(collection(enrolled,...root,'newspaperCodes')));
 });
+
+test('stage 4: another browser receives each committed auto-draft without overwriting a stale writer',async()=>{
+  const owner=env.authenticatedContext('teacher-uid-a',
+    {firebase:{sign_in_provider:'google.com'}}).firestore();
+  const clientA=env.authenticatedContext('stage4-student',
+    {firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const clientB=env.authenticatedContext('stage4-student',
+    {firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const root=['teachers','teacher-uid-a'] as const;
+  const ownerCtx={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(ownerCtx,{
+    schoolId:'stage4-test-school',classFolderId:'2027-g6-c3',
+    teacherName:'Teacher',teacherType:'HOMEROOM',grade:6,classNum:3,
+  },1,crypto.randomUUID());
+  const accessUntil=Timestamp.fromMillis(Date.now()+86_400_000);
+  await setDoc(doc(owner,...root,'invitations','stage4-student-invite'),{
+    projectId,teacherUid:'teacher-uid-a',schoolId:'stage4-test-school',
+    classFolderId:'2027-g6-c3',newspaperId:paper.id,status:'claimed',
+    studentUid:'stage4-student',expiresAt:accessUntil,accessExpiresAt:accessUntil
+  });
+  await setDoc(doc(owner,...root,'studentAccess','stage4-student'),{
+    invitationId:'stage4-student-invite',newspaperId:paper.id,
+    active:true,expiresAt:accessUntil
+  });
+  const makeCtx=(db:any)=>({uid:'stage4-student',paperId:paper.id,db,
+    link:{teacherUid:'teacher-uid-a'}}) as any;
+  const ctxA=makeCtx(clientA),ctxB=makeCtx(clientB);
+  const articleRef=doc(clientB,...root,'newspapers',paper.id,'articles','stage4-student');
+  let latestSeen:any=null;
+  const errors:string[]=[];
+  const unsubscribe=onSnapshot(articleRef,snapshot=>{
+    if(!snapshot.metadata.hasPendingWrites && snapshot.exists())latestSeen=snapshot.data();
+  },e=>errors.push(e.message));
+  async function waitUntil(check:()=>boolean){
+    const timeout=Date.now()+8000;
+    while(Date.now()<timeout){
+      if(check())return;
+      await new Promise(r=>setTimeout(r,40));
+    }
+    throw Error('Second student client did not receive the committed article');
+  }
+  try{
+    const base={title:'우리 반 뉴스',subtitle:'',content:'첫 번째 원고',submitted:false};
+    const oldToken=await saveMyPersonalArticle(ctxA,base,null);
+    await waitUntil(()=>latestSeen?.content===base.content);
+    assert.equal((await getMyPersonalArticle(ctxB))?.revisionToken,oldToken);
+    const nextToken=await saveMyPersonalArticle(ctxA,{...base,content:'자동 저장된 두 번째 원고'},oldToken);
+    await waitUntil(()=>latestSeen?.content==='자동 저장된 두 번째 원고');
+    assert.notEqual(oldToken,nextToken);
+    await assert.rejects(
+      ()=>saveMyPersonalArticle(ctxB,{...base,content:'덮어쓰면 안 되는 구버전'},oldToken),
+      /다른 화면에서 원고가 변경/
+    );
+    assert.equal((await getMyPersonalArticle(ctxB))?.content,'자동 저장된 두 번째 원고');
+    assert.deepEqual(errors,[]);
+  }finally{unsubscribe();}
+});
