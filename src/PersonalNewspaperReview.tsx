@@ -4,7 +4,7 @@ import {ArrowDown,ArrowUp,CheckCircle2,RefreshCcw,RotateCcw} from 'lucide-react'
 import {connectTeacherFirestore,type PersonalNewspaper} from './lib/personalFirestore';
 import {getFirebaseConnection} from './lib/firebaseProvisioning';
 import {
-  loadEditorialSnapshot,saveEditorialLayout,publishEditorial,initialLayout,
+  loadEditorialSnapshot,saveEditorialLayout,publishEditorial,initialLayout,correctEditorialArticle,
   type EditorialSnapshot,type PaperLayoutItem,
 } from './lib/personalEditorial';
 
@@ -19,6 +19,9 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const [busy,setBusy]=useState(false);
   const [sessions,setSessions]=useState<Array<{uid:string;active:boolean}>>([]);
   const [error,setError]=useState('');
+  const [editingId,setEditingId]=useState<string|null>(null);
+  const [editTitle,setEditTitle]=useState('');
+  const [editBody,setEditBody]=useState('');
   const connect=useCallback(async()=>{
     const connection=getFirebaseConnection(session.userId);
     if(!connection||connection.status!=='READY'||!session.googleCredential)
@@ -34,6 +37,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         getDocs(collection(ctx.db,'teachers',ctx.uid,'studentAccess')),
       ]);
       setData(snapshot);setItems(snapshot.items);
+      setEditingId(null);
       setSessions(access.docs.filter(d=>d.data().newspaperId===paper.id)
         .map(d=>({uid:d.id,active:d.data().active===true})));
     }catch(e:any){setError(e.message||'자료를 불러오지 못했습니다.');}
@@ -84,6 +88,19 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       setData({...data,status:'PUBLISHED',version:data.version+1});
       showToast('신문 발간이 완료되었으며 학생 원고 수정이 차단됩니다.','success');
     }catch(e:any){setError(e.message||'발간에 실패했습니다.');}
+    finally{setBusy(false);}
+  };
+  const correct=async()=>{
+    if(!data||!editingId||busy)return;
+    setBusy(true);setError('');
+    try{
+      const ctx=await connect();
+      const version=await correctEditorialArticle(ctx,paper.id,editingId,editTitle,editBody,data.version);
+      setData({...data,version,articles:data.articles.map(article=>
+        article.id===editingId?{...article,title:editTitle.trim(),content:editBody}:article)});
+      setEditingId(null);
+      showToast('교사가 수정한 기사 내용이 개인 저장 공간에 반영되었습니다.','success');
+    }catch(e:any){setError(e.message||'수정에 실패했습니다.');}
     finally{setBusy(false);}
   };
   const revoke=async(uid:string)=>{
@@ -138,7 +155,25 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
                 </div>}
             </div>
             <p className="text-[11px] text-slate-600 whitespace-pre-wrap break-words max-h-20 overflow-y-auto">{article.content}</p>
+            {data.status!=='PUBLISHED'&&<button type="button" disabled={busy||changed}
+              onClick={()=>{setEditingId(article.id);setEditTitle(article.title);setEditBody(article.content);}}
+              className="border rounded-lg px-2 py-1 text-[11px] font-bold disabled:opacity-40">
+              기사 내용 교정
+            </button>}
           </div>)}
+          {editingId&&<div className="rounded-xl border border-indigo-300 bg-indigo-50 p-3 space-y-2">
+            <h6 className="text-xs font-extrabold text-indigo-900">기사 교정</h6>
+            <input value={editTitle} maxLength={200} onChange={e=>setEditTitle(e.target.value)}
+              className="w-full rounded-lg border p-2 text-sm" aria-label="교정 기사 제목"/>
+            <textarea value={editBody} onChange={e=>setEditBody(e.target.value)} rows={6}
+              className="w-full rounded-lg border p-2 text-xs leading-relaxed" aria-label="교정 기사 본문"/>
+            <div className="flex gap-2">
+              <button type="button" disabled={busy} onClick={correct}
+                className="rounded-lg bg-indigo-900 px-3 py-2 text-white text-xs font-bold disabled:opacity-40">교정 저장</button>
+              <button type="button" disabled={busy} onClick={()=>setEditingId(null)}
+                className="rounded-lg border border-indigo-200 px-3 py-2 text-xs">취소</button>
+            </div>
+          </div>}
           <button type="button" disabled={busy||data.status==='PUBLISHED'}
             onClick={()=>setItems(initialLayout(data.articles))}
             className="text-xs border border-indigo-200 px-3 py-2 rounded-lg flex items-center gap-1">
