@@ -949,7 +949,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
         const current=await requestWePress('teacher/state',{token:googleUser.credential});
         const existing=(current.newspapers||[]).filter(np=>np.schoolId===selectedSchool.id);
         setDb(prev=>({...prev,newspapers:[
-          ...prev.newspapers.filter(np=>np.schoolId!==selectedSchool.id),
+          ...prev.newspapers.filter(np=>np.teacherId!==googleUser.sub),
           ...(current.newspapers||[])
         ]}));
         setExistingPaperCount(existing.length);
@@ -973,8 +973,8 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
         const newlyCreated=result.newspapers||[];
         if(newlyCreated.length!==count)throw Error('요청한 수와 생성 결과가 다릅니다. 목록을 새로 확인해 주세요.');
         setDb(prev=>({...prev,newspapers:[
-          ...prev.newspapers.filter(np=>np.schoolId!==selectedSchool.id),
-          ...existing,
+          ...prev.newspapers.filter(np=>np.teacherId!==googleUser.sub),
+          ...(current.newspapers||[]),
           ...newlyCreated
         ]}));
         enterTeacherWorkspace();
@@ -1393,7 +1393,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    제작할 신문 수 (모둠 수)
+                    새로 발급할 신문사 수 (이번에 추가할 개수)
                   </label>
                   <input
                     type="number"
@@ -1406,6 +1406,32 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
                 </div>
               </div>
 
+              {googleAuthed && selectedSchool && LIVE_API_ENABLED && (
+                <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 space-y-2 text-xs text-slate-700">
+                  {existingPaperQueryStatus==='loading' && <p>기존 신문사 목록을 확인하고 있습니다.</p>}
+                  {existingPaperQueryStatus==='error' && <p className="text-amber-800">기존 신문사 수를 확인하지 못했습니다. 신문사 생성 전에 연결 상태를 확인합니다.</p>}
+                  {existingPaperQueryStatus==='ready' && (
+                    <>
+                      <p className="font-extrabold">현재 이 학교에 생성된 나의 신문사: {existingPaperCount}개</p>
+                      {existingPaperCount > 0 && (
+                        <div className="flex flex-col gap-2">
+                          <label className="flex items-center gap-2 cursor-pointer">
+                            <input type="radio" name="newspaper-entry-mode" checked={creationIntent==='manage'}
+                              onChange={()=>setCreationIntent('manage')}/>
+                            기존 {existingPaperCount}개 신문사 관리 화면 열기 (신규 발급 없음)
+                          </label>
+                          <label className="flex items-center gap-2 cursor-pointer">
+                            <input type="radio" name="newspaper-entry-mode" checked={creationIntent==='add'}
+                              onChange={()=>setCreationIntent('add')}/>
+                            새 신문사 {Number(newspaperCount)||0}개 추가 (예상 전체 {existingPaperCount+(Number(newspaperCount)||0)}개)
+                          </label>
+                        </div>
+                      )}
+                      {existingPaperCount===0 && <p>입력한 {Number(newspaperCount)||0}개의 신문사를 새로 발급합니다.</p>}
+                    </>
+                  )}
+                </div>
+              )}
               <div className="pt-3 space-y-4 border-t border-slate-100">
                 <div className="flex flex-col items-start gap-2 min-w-0">
                   <div className="text-xs font-extrabold text-slate-700">Google 교사 계정 인증</div>
@@ -1450,17 +1476,14 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
                     showToast={showToast}
                   />
                 )}
-                <p className="text-xs text-amber-800 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 leading-relaxed break-keep">
-                  Firebase 전환 준비 기간에는 아래 신문사 생성 버튼이 기존 Cloudflare D1 시험 저장소를 사용합니다.
-                  개인 Firebase 연결이 완료되더라도 새 저장 방식이 검증되기 전까지 학생 자료를 자동 전환하지 않습니다.
-                </p>
+
                 <button
                   type="submit"
-                  disabled={!googleAuthed}
-                  title={!googleAuthed ? 'Google 계정 인증 완료 후 신문사를 생성할 수 있습니다.' : '신문사 생성 및 코드 발급'}
+                  disabled={!googleAuthed || creatingNewspapers || (LIVE_API_ENABLED && existingPaperQueryStatus!=='ready')}
+                  title={!googleAuthed ? 'Google 계정 인증 완료 후 신문사를 생성할 수 있습니다.' : '신문사 목록을 확인하고 발급합니다.'}
                   className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-amber-300 font-extrabold text-sm shadow-sm flex items-center justify-center gap-2 whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
                 >
-                  신문사 생성 및 코드 발급
+                  {creatingNewspapers?'신문사 확인 중…':existingPaperCount>0&&creationIntent==='manage'?'기존 신문사 관리 화면 열기':`신문사 ${Number(newspaperCount)||0}개 생성 및 코드 발급`}
                   <ChevronRight className="w-4 h-4 shrink-0" />
                 </button>
               </div>
