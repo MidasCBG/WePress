@@ -3065,7 +3065,8 @@ function StudentArticleWriter({ session, newspaper, db, setDb, isLocked, showToa
         </div>
         <div className="pt-2 flex items-center justify-between">
           <span className="text-xs text-slate-400">
-            작성자: {session.name} · {existingArticle?.submitted ? '제출됨 (수정 시 지면에 즉시 반영)' : '작성 중'}
+            작성자: {session.name} · {existingArticle?.submitted ? '제출된 원고 수정 중' : '작성 중'}
+            <span className="block mt-1 text-[11px] text-slate-500 break-keep">기기 임시저장은 공용 컴퓨터에 남을 수 있습니다. 다른 학생이 사용하는 기기에서는 개인 작업본 관리에 주의하세요.</span>
           </span>
           <button
             disabled={isLocked}
@@ -3185,6 +3186,7 @@ function StudentArticleWriter({ session, newspaper, db, setDb, isLocked, showToa
                                 count: firstObjectiveQ.responses[idx] || 0,
                               })),
                             });
+                            markDirty();
                             showToast('설문 결과 그래프가 기사 본문에 삽입되었습니다.', 'success');
                           }}
                           className="flex-1 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 text-[11px] font-bold"
@@ -4355,7 +4357,7 @@ function UserGuideModal({ onClose, showToast }) {
     </ul>
   </div>
 
-  <div class="card" style="background:#fffbeb;border-color:#fcd34d;"><strong>현재 기능 상태:</strong> 나이스 학교 검색과 Google 계정 선택은 실제 외부 서비스로 연결됩니다. 교사 검토 화면에서는 PNG/PDF 지면 및 편집 가능한 JSON을 내보내거나 JSON을 다시 열 수 있습니다. Google Drive에는 편집본을 저장·불러올 수 있으나 Drive API 활성화와 접근 권한 승인이 필요합니다. 여러 기기 간 신문사 공유 및 최종 발간 알림은 Cloudflare D1 서버를 구성하고 연결한 뒤에만 작동합니다.</div>
+  <div class="card" style="background:#fffbeb;border-color:#fcd34d;"><strong>현재 기능 상태:</strong> 기사 입력 시 약 3초 후 서버 및 브라우저 임시저장을 시도합니다. 학생별 24자리 이어하기 코드로 다음 수업에 기존 작업을 다시 열 수 있습니다(Cloudflare D1 공유 서버의 최신 Worker와 student_recovery 테이블을 적용해야 함). 원고 작업본(JSON) 내보내기·불러오기와 사진 950KB 이하 자동 최적화를 지원합니다. 나이스 학교 검색과 Google 계정 선택은 실제 외부 서비스로 연결됩니다. 교사 검토 화면에서는 PNG/PDF 지면 및 편집 가능한 JSON을 내보내거나 JSON을 다시 열 수 있습니다. Google Drive에는 편집본을 저장·불러올 수 있으나 Drive API 활성화와 접근 권한 승인이 필요합니다. 여러 기기 간 신문사 공유 및 최종 발간 알림은 Cloudflare D1 서버를 구성하고 연결한 뒤에만 작동합니다.</div>
   <div class="footer">기리공작소 · WePress (위프레스) v1.1.3 사용자 가이드</div>
 </body>
 </html>`;
@@ -4417,7 +4419,7 @@ function UserGuideModal({ onClose, showToast }) {
 
         {/* 기능 상태를 명확하게 알리는 공통 안내 */}
         <div className="px-6 py-3 border-b border-amber-200 bg-amber-50 text-xs text-amber-950 leading-relaxed break-keep">
-          <strong>연동 상태 안내:</strong> 나이스 학교 검색과 Google 계정 선택은 외부 서비스로 연결됩니다.
+          <strong>연동 상태 안내:</strong> 학생 기사는 입력 후 약 3초가 지나면 서버와 브라우저에 임시저장을 시도합니다. 서버가 연결되지 않을 때에는 작업본(JSON)을 내려받아 다음 수업에 다시 불러올 수 있습니다. 처음 학급에 접속하면 학생별 24자리 이어하기 코드가 발급되며, 다시 접속할 때 해당 코드를 입력해야 기존 작업을 찾습니다. 이미지 첨부는 1600px / 950KB 이하로 자동 최적화합니다. 나이스 학교 검색과 Google 계정 선택은 외부 서비스로 연결됩니다.
           교사 검토 화면의 PNG/PDF 내보내기, 편집본(JSON) 저장·복원, Google Drive 편집본 저장·불러오기는 구현했습니다.
           다만 Cloudflare D1 공유 서버가 설정되지 않았다면 교사·학생 데이터 및 발간 완료 상태는 서로 다른 기기에 전달되지 않습니다.
         </div>
