@@ -57,11 +57,20 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled}:{
     return ()=>window.clearTimeout(id);
   },[started,dirty,design,slots,draftIdentity,baseVersion,committedRevision]);
   useEffect(()=>{
-    if(!started||!dirty)return;
-    const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue='';};
+    if(!started||!dirty||!design||!baseVersion)return;
+    const saveLocal=()=>writeEditorDraft(draftIdentity,baseVersion,committedRevision,slots,design);
+    const warn=(e:BeforeUnloadEvent)=>{
+      saveLocal();
+      e.preventDefault();e.returnValue='';
+    };
+    const onVisibility=()=>{if(document.visibilityState==='hidden')saveLocal();};
     window.addEventListener('beforeunload',warn);
-    return ()=>window.removeEventListener('beforeunload',warn);
-  },[started,dirty]);
+    document.addEventListener('visibilitychange',onVisibility);
+    return ()=>{
+      window.removeEventListener('beforeunload',warn);
+      document.removeEventListener('visibilitychange',onVisibility);
+    };
+  },[started,dirty,design,slots,draftIdentity,baseVersion,committedRevision]);
   const restoreDraft=()=>{
     if(!recoverable||!preview||!started)return;
     try{
