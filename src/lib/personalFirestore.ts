@@ -169,6 +169,9 @@ export async function createPersonalNewspapers(
         version:1, styleId:'classic-times', paperId:'newsprint',
         fontColor:'#1c1917', createdAt:serverTimestamp(),
       });
+      transaction.set(doc(ctx.db,'teachers',ctx.uid,'publicPapers',item.id),{
+        title:item.title,status:'WRITING',updatedAt:serverTimestamp(),
+      });
       transaction.set(codeRefs[index], {newspaperId:item.id, createdAt:serverTimestamp()});
     });
     transaction.set(receiptRef, {
