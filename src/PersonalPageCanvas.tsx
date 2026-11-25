@@ -20,7 +20,7 @@ export default function PersonalPageCanvas({articles,items,photos,onChange,disab
     try{onChange(placeArticle(items,id,target));onSelect(id);}catch{/* Full page or stale item is kept unchanged. */}
   };
   const onPageDrop=(event:React.DragEvent)=>{
-    event.preventDefault();
+    event.preventDefault();event.stopPropagation();
     const id=event.dataTransfer.getData('application/x-wepress-article');
     if(id&&articles.some(a=>a.id===id&&a.submitted))moveTo(id);
   };
