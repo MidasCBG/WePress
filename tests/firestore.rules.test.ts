@@ -7,6 +7,8 @@ import { ownerPinnedRules, isDefaultDenyRules } from '../src/lib/firebaseFiresto
 import { assertNewspaperCount, createPersonalNewspapers, savePersonalArticle, listPersonalArticles, savePersonalLayout, validateClassFolder } from '../src/lib/personalFirestore';
 import {initialLayout,loadEditorialSnapshot,saveEditorialLayout,publishEditorial,validateLayout,correctEditorialArticle,requestArticleRevision} from '../src/lib/personalEditorial';
 import {adjustPageItem,applyPageAdjustment,hitTestOverlap} from '../src/lib/personalPageGeometry';
+import {snapLayout,placeArticle,removeArticle,resizeBoundary,fontSizeForArticle,estimateOverflow} from '../src/lib/personalMagneticLayout';
+import {defaultDesign,validateDesign} from '../src/lib/personalDesign';
 import {articleRevisionToken,saveMyPersonalArticle,getMyPersonalArticle} from '../src/lib/personalStudent';
 import {listStudentInvitations,revokeStudentInvitation} from '../src/lib/personalInvitations';
 import {createPersonalSurvey,listPersonalSurveys,getMySurveyAnswer,submitMySurveyAnswer,listTeacherSurveyResults,setSurveyActive,validateSurvey} from '../src/lib/personalSurveys';
@@ -546,4 +548,43 @@ test('personal canvas keeps draggable and resizable articles within page bounds'
   assert.equal(invalid[0].x,0);
   assert.throws(()=>validateLayout([a,{...b,x:49}],new Set(['a','b'])),/서로 겹칩니다/);
   assert.throws(()=>adjustPageItem(a,Number.NaN,0,'move'));
+});
+
+test('magnetic article swap and sidebar insertion reflow without any gaps',()=>{
+  let layout=snapLayout(['a','b','c','d']);
+  assert.deepEqual(layout.map(x=>[x.x,x.y,x.width,x.height]),[
+    [0,0,50,50],[50,0,50,50],[0,50,50,50],[50,50,50,50]]);
+  layout=placeArticle(layout,'a','d');
+  assert.deepEqual(layout.map(x=>x.articleId),['d','b','c','a']);
+  layout=placeArticle(layout,'e','c');
+  assert.deepEqual(layout.map(x=>x.articleId),['d','b','e','c','a']);
+  layout=removeArticle(layout,'b');
+  assert.deepEqual(layout.map(x=>x.articleId),['d','e','c','a']);
+  assert.doesNotThrow(()=>validateLayout(layout,new Set(layout.map(x=>x.articleId))));
+  assert.throws(()=>snapLayout(Array.from({length:13},(_,i)=>'id'+i)),/최대 12개/);
+});
+test('magnetic edges resize shared column and adjacent row without overlaps',()=>{
+  const initial=snapLayout(['a','b','c','d']);
+  const width=resizeBoundary(initial,'a','right',15);
+  assert.equal(width[0].width,65);
+  assert.equal(width[1].x,65);
+  assert.equal(width[1].width,35);
+  const height=resizeBoundary(initial,'a','bottom',10);
+  assert.equal(height[0].height,60);
+  assert.equal(height[1].height,60);
+  assert.equal(height[2].y,60);
+  assert.equal(height[2].height,40);
+  assert.deepEqual(resizeBoundary(initial,'a','left',20),initial);
+  assert.doesNotThrow(()=>validateLayout(height,new Set(['a','b','c','d'])));
+});
+test('masthead and article font settings validate and warn about overflow',()=>{
+  const design=defaultDesign('우리 반 신문');
+  design.masthead.publishers='편집부';
+  design.fonts.a=10;
+  assert.equal(validateDesign(design,new Set(['a'])).fonts.a,10);
+  assert.equal(fontSizeForArticle(design.fonts,'a'),10);
+  assert.equal(estimateOverflow('가'.repeat(2000),25,50,18),true);
+  assert.equal(estimateOverflow('짧은 기사',50,50,10),false);
+  assert.throws(()=>validateDesign({...design,fonts:{a:24}},new Set(['a'])),/글자 크기/);
+  assert.throws(()=>validateDesign({...design,masthead:{...design.masthead,accent:'#ff0000'}},new Set(['a'])),/헤드/);
 });
