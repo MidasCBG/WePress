@@ -1081,6 +1081,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
 
         {/* 오른쪽 입장 폼 */}
         <div className="lg:col-span-7 bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-6">
+          {role==='TEACHER' && (<>
           {/* 1단계: 학교 검색 및 선택 */}
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-1">
@@ -1177,6 +1178,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
 
           </div>
 
+          </>)}
           {/* 2단계: 역할 선택 (기본: 학생) */}
           <div className="space-y-2">
             <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
