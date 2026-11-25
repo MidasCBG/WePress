@@ -120,11 +120,13 @@ export async function createPersonalNewspapers(
 
   // Prepare IDs and codes outside runTransaction: retry callbacks must not
   // generate new random data or trigger side effects.
-  const planned = Array.from({length: count}, () => ({
-    id: doc(newspaperCollection(ctx)).id, code: fourDigitCode()
-  }));
-  if (new Set(planned.map(p => p.code)).size !== count) {
-    throw Error('신문사 코드 충돌이 발생했습니다. 다시 시도해 주세요.');
+  const planned: Array<{id:string;code:string}> = [];
+  const reserved = new Set<string>();
+  while(planned.length<count){
+    const code=fourDigitCode();
+    if(reserved.has(code))continue;
+    reserved.add(code);
+    planned.push({id:doc(newspaperCollection(ctx)).id,code});
   }
 
   const result = await runTransaction(ctx.db, async (transaction: Transaction) => {
