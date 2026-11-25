@@ -37,6 +37,39 @@ service cloud.firestore {
     }
     match /teachers/${uid} {
       allow read, write: if teacher();
+      // Classroom selection narrows the routing scope. Each anonymous UID may
+      // create only its own lobby record for one existing teacher-owned folder.
+      // A student's self-reported name is NOT proof of identity.
+      match /classLobbies/{folderId}/students/{studentUid} {
+        function folder(){
+          return get(/databases/$(database)/documents/teachers/${uid}/classrooms/$(folderId)).data;
+        }
+        allow get: if teacher() || (anonymousStudent() && studentUid == request.auth.uid);
+        allow list: if teacher();
+        allow create: if anonymousStudent()
+          && studentUid == request.auth.uid
+          && exists(/databases/$(database)/documents/teachers/${uid}/classrooms/$(folderId))
+          && request.resource.data.keys().hasOnly([
+            'name','schoolId','year','grade','classNum','status','assignedNewspaperId','createdAt'
+          ])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() >= 1
+          && request.resource.data.name.size() <= 40
+          && request.resource.data.schoolId == folder().schoolId
+          && request.resource.data.year == folder().year
+          && request.resource.data.grade == folder().grade
+          && request.resource.data.classNum == folder().classNum
+          && request.resource.data.status == 'WAITING'
+          && request.resource.data.assignedNewspaperId == null
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if teacher();
+      }
+      function activeClassMember(folderId) {
+        return anonymousStudent()
+          && exists(/databases/$(database)/documents/teachers/${uid}/classLobbies/$(folderId)/students/$(request.auth.uid))
+          && get(/databases/$(database)/documents/teachers/${uid}/classLobbies/$(folderId)/students/$(request.auth.uid)).data.status in ['WAITING','APPROVED'];
+      }
+
 
       match /invitations/{invitationId} {
         allow get: if teacher() || (
@@ -72,6 +105,24 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/teachers/${uid}/invitations/$(request.resource.data.invitationId)).data.newspaperId == request.resource.data.newspaperId
           && get(/databases/$(database)/documents/teachers/${uid}/invitations/$(request.resource.data.invitationId)).data.accessExpiresAt == request.resource.data.expiresAt
           && request.resource.data.expiresAt > request.time
+        ) || (
+          // No per-student invitation: an approved classroom scope plus an
+          // existing four-digit paper code grants ONLY that single paper.
+          anonymousStudent()
+          && studentUid == request.auth.uid
+          && request.resource.data.keys().hasOnly([
+            'newspaperId','classFolderId','code','active','expiresAt'
+          ])
+          && request.resource.data.active == true
+          && request.resource.data.code is string
+          && request.resource.data.code.matches('[0-9]{4}')
+          && activeClassMember(request.resource.data.classFolderId)
+          && exists(/databases/$(database)/documents/teachers/${uid}/newspaperCodes/$(request.resource.data.code))
+          && get(/databases/$(database)/documents/teachers/${uid}/newspaperCodes/$(request.resource.data.code)).data.newspaperId == request.resource.data.newspaperId
+          && get(/databases/$(database)/documents/teachers/${uid}/newspaperCodes/$(request.resource.data.code)).data.classFolderId == request.resource.data.classFolderId
+          && get(/databases/$(database)/documents/teachers/${uid}/classLobbies/$(request.resource.data.classFolderId)/students/$(request.auth.uid)).data.assignedNewspaperId == null
+          && request.resource.data.expiresAt > request.time
+          && request.resource.data.expiresAt <= request.time + duration.value(90,'d')
         );
         allow update, delete: if teacher();
       }
@@ -180,7 +231,8 @@ service cloud.firestore {
       // Four digits are only a secondary confirmation after a valid invitation.
       // Never expose a global code search or grant student access by code alone.
       match /newspaperCodes/{code} {
-        allow get: if teacher() || hasPaperAccess(resource.data.newspaperId);
+        allow get: if teacher() || hasPaperAccess(resource.data.newspaperId)
+          || (activeClassMember(resource.data.classFolderId));
         allow list, create, update, delete: if teacher();
       }
 
