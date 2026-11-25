@@ -2,7 +2,7 @@ name: Deploy WePress and isolated test build to GitHub Pages
 
 on:
   push:
-    branches: [main, feature/firebase-stage4-autosave]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -26,10 +26,10 @@ jobs:
         with:
           ref: main
           path: production-src
-      - name: Check out stage 3 and 4 test version
+      - name: Check out classroom entry test version
         uses: actions/checkout@v4
         with:
-          ref: feature/firebase-stage4-autosave
+          ref: feature/firebase-classroom-lobby
           path: stage-src
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -47,7 +47,7 @@ jobs:
       - name: Install test version dependencies
         working-directory: stage-src
         run: npm install --no-audit --no-fund
-      - name: Build isolated test site with its own asset base
+      - name: Build isolated classroom entry test site
         working-directory: stage-src
         env:
           VITE_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
