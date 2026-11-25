@@ -8,6 +8,7 @@ import {
 import { getFirebaseConnection } from './lib/firebaseProvisioning';
 import {createStudentInvitation,makeInvitationLink} from './lib/personalInvitations';
 import PersonalNewspaperReview from './PersonalNewspaperReview';
+import TeacherClassLobby from './TeacherClassLobby';
 
 /**
  * Transitional teacher-only personal data view.
@@ -133,8 +134,7 @@ export default function PersonalNewspapersPanel({
         <span className="text-[10px] bg-amber-100 text-amber-900 px-2 py-1 rounded-full">교사 전용</span>
       </div>
       <p className="text-xs text-slate-600 leading-relaxed">
-        선택한 학년도·학급의 신문사를 만들고 학생에게 일회용 링크를 전달할 수 있습니다.
-        학생 원고 제출·교사 피드백·발간은 이 저장 공간에서 연결됩니다. 학생에게는 개인 초대 링크와 해당 신문사의 4자리 코드를 함께 안내해 주세요. 신문사마다 개인 초대 링크와 4자리 확인 코드를 발급합니다.
+        학생은 학교·학년·반을 선택하고 이름을 입력해 학급에 들어옵니다. 모둠별 4자리 코드만 안내하거나 1인 1신문으로 일괄 배정하세요.
       </p>
       <div className="flex flex-wrap gap-2 items-center">
         <button type="button" disabled={busy} onClick={refresh}
@@ -159,6 +159,7 @@ export default function PersonalNewspapersPanel({
           <Plus className="w-4 h-4"/> 개인 보관함에 추가
         </button>
       </div>
+      {folders.some(folder=>folder.id===selectedFolder)&&<TeacherClassLobby key={selectedFolder} session={session} folder={folders.find(folder=>folder.id===selectedFolder)!} papers={papers.filter(p=>p.classFolderId===selectedFolder)} refreshPapers={refresh} showToast={showToast}/>} 
       {reviewPaper && <PersonalNewspaperReview
         session={session} paper={reviewPaper} showToast={showToast}
         onClose={()=>setReviewPaper(null)}/>}
@@ -182,10 +183,7 @@ export default function PersonalNewspapersPanel({
               {joinCheckBusy===p.id?'점검 중…':'입장 설정 점검'}
             </button>
             {joinCheckResult[p.id]&&<span role="status" className="text-[11px] text-indigo-900">{joinCheckResult[p.id]}</span>}
-            <button type="button" disabled={!!inviteBusy} onClick={()=>invite(p)}
-              className="rounded-lg bg-white border border-indigo-200 px-2 py-1 text-xs font-bold disabled:opacity-40">
-              {inviteBusy===p.id?'발급 중…':'학생 일회용 초대 링크'}
-            </button>
+
           </div>)}
           {!papers.some(p=>p.classFolderId===selectedFolder)&&<span className="text-xs text-slate-500">선택한 학급 보관함에 아직 신문사가 없습니다.</span>}
         </div>
