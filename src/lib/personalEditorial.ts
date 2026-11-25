@@ -95,6 +95,10 @@ export async function saveEditorialLayout(
     const valid=validateLayout(items,ids);
     tx.update(ref,{layoutItems:valid,status:'EDITING',version:version+1,
       updatedAt:serverTimestamp()});
+    tx.set(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paperId),{
+      title:String(current.title||'신문사'),status:'EDITING',
+      updatedAt:serverTimestamp(),
+    },{merge:true});
     return version+1;
   });
 }
@@ -119,6 +123,10 @@ export async function publishEditorial(
       throw Error('지면에 배치된 원고 중 아직 제출하지 않은 기사가 있습니다.');
     tx.update(ref,{status:'PUBLISHED',version:version+1,
       publishedAt:serverTimestamp(),updatedAt:serverTimestamp()});
+    tx.set(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paperId),{
+      title:String(data.title||'신문사'),status:'PUBLISHED',
+      updatedAt:serverTimestamp(),
+    },{merge:true});
   });
 }
 
@@ -191,6 +199,10 @@ export async function requestArticleRevision(
     tx.update(paperRef,{
       status:'REVISION',version:version+1,updatedAt:serverTimestamp(),
     });
+    tx.set(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paperId),{
+      title:String(paper.data().title||'신문사'),status:'REVISION',
+      updatedAt:serverTimestamp(),
+    },{merge:true});
     return version+1;
   });
 }
