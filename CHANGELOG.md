@@ -1,5 +1,15 @@
 # WePress 변경 이력
 
+## v1.0.6 — 2026-11-25
+- 클릭만으로 Google 로그인 완료가 표시되는 가짜 인증 제거
+- Google Identity Services 공식 계정 선택 버튼 및 ID 토큰 수신 화면 추가
+- OAuth 클라이언트 ID 미설정 시 안내 메시지를 표시하고 로그인 성공 처리 금지
+- Google 계정 이메일 표시 및 계정 변경 기능
+- GitHub Actions Repository Variable `GOOGLE_CLIENT_ID`를 Vite 빌드에 연결
+
+**설정 필요:** Google Cloud 웹 OAuth Client ID와 인증된 JavaScript 출처 등록. 현재 학생 권한·발급코드 검증은 별도 서버 측 구현이 필요함.
+
+
 ## v1.0.5 — 2026-11-25
 - 나이스 학교 검색 결과를 검색 입력란 아래의 겹쳐지는 드롭다운으로 전환, 폼 높이 변경 방지
 - 검색 결과 목록 높이 제한 및 내부 스크롤 적용
