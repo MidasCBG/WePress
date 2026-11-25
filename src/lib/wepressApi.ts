@@ -13,6 +13,10 @@ export async function requestWePress(path:string, opts:{token?:string,method?:st
     ...(opts.body ? {body:JSON.stringify(opts.body)}:{})
   });
   const data=await response.json().catch(()=>({}));
-  if(!response.ok)throw Error(data.error || '공유 서버 요청 실패 (HTTP '+response.status+')');
+  if(!response.ok){
+    const error:any=new Error(data.error || '공유 서버 요청 실패 (HTTP '+response.status+')');
+    error.status=response.status;
+    throw error;
+  }
   return data;
 }
