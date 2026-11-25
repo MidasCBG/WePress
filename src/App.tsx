@@ -488,7 +488,7 @@ export default function App() {
               <HelpCircle className="w-4 h-4" />
               <span className="hidden sm:inline">사용법 도움말</span>
             </button>
-              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.2.9">
+              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.2.10">
                 <img
                   src="https://midascbg.github.io/pe-class/giri.png"
                   onError={(event) => { event.currentTarget.src = 'https://raw.githubusercontent.com/MidasCBG/pe-class/main/giri.png'; }}
@@ -497,7 +497,7 @@ export default function App() {
                 />
                 <div className="flex flex-col gap-0.5 leading-none whitespace-nowrap">
                   <span className="text-[11px] font-black text-stone-800">기리공작소</span>
-                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.2.9</span>
+                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.2.10</span>
                 </div>
               </div>
           </div>
@@ -4630,6 +4630,8 @@ function UserGuideModal({ onClose, showToast }) {
           <br/>• <strong>교사 검토·지면 편집:</strong> 개인 신문사의 [원고 검토·발간]에서 기사 교정 또는 수정 요청을 보내고,
           학생의 재제출 내용을 확인합니다. 제출 기사를 선택해 2단 지면에 배치한 후 저장하고 최종 발간합니다. 학생이 원고를 수정하면 실시간 변경 알림으로 알려주며, 최신 원고를 다시 읽은 뒤 인쇄하거나 PDF로 보관할 수 있습니다.
           발간 뒤에는 원고 수정이 차단되며 교사는 학생 접속을 개별 해제할 수 있습니다.
+          <br/>• <strong>신문사 설문 조사:</strong> 교사 [원고 검토·발간]의 설문 관리에서 객관식 질문과 선택지 2~6개를 만들고 응답 수와 비율을 확인합니다.
+          학생은 초대받은 신문사 설문에 익명 계정당 한 번만 응답합니다. 다른 학생의 응답은 볼 수 없고, 교사는 설문을 종료하거나 재개할 수 있습니다.
           <br/>• <strong>연결 순서:</strong> 최초 Google 권한 승인 → 개인 프로젝트 생성 또는 연결 →
           Firestore·교사 Google 인증·학생 익명 인증·보안 규칙 설정 → 연결 점검 → 학급 보관함 및 신문사 추가.
           기존 4자리 코드 방식과 지면 공동 편집기의 완전 통합은 아직 별도 작업입니다.
@@ -4668,7 +4670,7 @@ function UserGuideModal({ onClose, showToast }) {
 <html lang="ko">
 <head>
 <meta charset="UTF-8" />
-<title>WePress (위프레스) 사용법 안내서 v1.2.9 - 기리공작소</title>
+<title>WePress (위프레스) 사용법 안내서 v1.2.10 - 기리공작소</title>
 <style>
   body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; line-height: 1.7; color: #1e293b; max-width: 860px; margin: 40px auto; padding: 0 24px; background: #f8fafc; }
   .header { background: #1c1917; color: #fff; padding: 28px 32px; border-radius: 16px; margin-bottom: 28px; }
@@ -4687,7 +4689,7 @@ function UserGuideModal({ onClose, showToast }) {
 </head>
 <body>
   <div class="header">
-    <span class="badge">기리공작소 · WePress v1.2.9</span>
+    <span class="badge">기리공작소 · WePress v1.2.10</span>
     <h1>WePress (위프레스) 학교 신문 제작 플랫폼 사용 설명서</h1>
     <p style="margin:0; color:#d6d3d1; font-size:14px;">교사·학생 화면과 신문 제작 흐름을 확인하는 시연 버전 안내서</p>
   </div>
@@ -4745,12 +4747,13 @@ function UserGuideModal({ onClose, showToast }) {
       <li><strong>학생의 개인 신문 입장:</strong> 교사는 개인 신문사 카드에서 학생별 24시간 유효한 일회용 초대 링크를 발급합니다. 학생은 Google 로그인 없이 익명 인증으로 입장하고 자신의 원고만 작성하거나 제출합니다. 링크는 재사용할 수 없으며 다른 브라우저의 이어쓰기는 보장되지 않습니다.</li>
       <li><strong>교사 기사 교정 및 학생 수정 요청:</strong> [원고 검토·발간]에서 기사 내용 교정 또는 학생별 수정 요청을 선택합니다. 학생은 자신의 원고에 달린 피드백만 읽고 다시 제출할 수 있습니다. 학생 기자 화면에서는 기기 임시 작업본 복원, JSON 작업본 저장·불러오기, 서버 최신 원고 다시 읽기를 제공합니다. 교사가 최신 원고를 수정했다면 오래된 내용을 덮어쓰지 않도록 저장을 차단합니다.</li>
       <li><strong>신문 지면 배치·발간:</strong> 제출 기사 선택 → 2단 지면 자동 배치 또는 순서 조정 → [배치 저장] → [교사 최종 발간] 순서로 진행합니다. 미제출 기사가 포함되면 발간을 차단합니다. 여러 화면에서 변경된 경우에는 최신 원고를 다시 확인한 후 저장해야 하며, 최종 발간 뒤에는 학생 원고 수정이 차단됩니다. [원고 모음 인쇄·PDF]에서 제출 원고를 인쇄하거나 브라우저의 PDF 저장 기능으로 보관할 수 있습니다. 이는 간단한 원고 모음으로 고급 지면과 동일한 편집본은 아닙니다.</li>
+      <li><strong>신문사 설문:</strong> 교사는 개인 신문사 [원고 검토·발간]의 [신문사 설문 조사]에서 질문(200자 이내)과 선택지 2~6개를 만듭니다. 학생은 초대받은 신문사의 설문에 한 번만 답할 수 있고, 같은 신문사에 있는 다른 학생도 응답 내용을 직접 볼 수 없습니다. 교사는 선택지별 응답 수와 비율을 확인하고 설문을 종료·재개할 수 있습니다. 이 기능은 개인 Firestore에 저장되며 기존 설문 편집기의 전체 화면 구성과는 별도입니다.</li>
       <li><strong>학생 접속 해제:</strong> 교사는 개인 신문사에서 초대받은 학생의 접속을 개별 해제할 수 있습니다. 작성된 기사 원고는 보존합니다.</li>
       <li><strong>작업 순서:</strong> Google 로그인 → 개인 프로젝트 하나 생성 또는 연결 → Firestore·교사 Google 인증·학생 익명 인증·보안 규칙 활성화 → 연결 확인 → 학년도·학급 보관함과 신문사 추가 → 학생 초대. 기존 4자리 코드 입장 및 전체 신문 지면 편집기와의 자동 통합은 아직 개발 중입니다. 설정 항목 옆 물음표에 마우스를 올리거나 키보드로 초점을 맞추면 간단한 설명을 볼 수 있습니다.</li>
       <li><strong>현재 구현 범위:</strong> 학급 보관함의 생성·목록 확인은 개인 Firestore에 저장되지만 기존 운영 신문사·기사와의 자동 연결은 아직 진행 중입니다. 실제 학생 자료 운영 전에 보안 검증을 마쳐야 합니다.</li>
     </ul>
   </div>
-  <div class="footer">기리공작소 · WePress (위프레스) v1.2.9 사용자 가이드</div>
+  <div class="footer">기리공작소 · WePress (위프레스) v1.2.10 사용자 가이드</div>
 </body>
 </html>`;
 
@@ -4758,7 +4761,7 @@ function UserGuideModal({ onClose, showToast }) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'WePress_위프레스_사용설명서_v1.2.9.html';
+    link.download = 'WePress_위프레스_사용설명서_v1.2.10.html';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -4781,7 +4784,7 @@ function UserGuideModal({ onClose, showToast }) {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-extrabold px-2 py-0.5 rounded bg-stone-800 text-amber-300 border border-stone-700">
-                  기리공작소 · v1.2.9
+                  기리공작소 · v1.2.10
                 </span>
                 <span className="text-xs text-stone-400">처음 오신 분들을 위한 안내서</span>
               </div>
