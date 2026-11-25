@@ -27,7 +27,18 @@ function studentApp(link:InvitationLink){
  * newspaper code. The anonymous Firebase account claims it atomically.
  * Rules verify the claim and bind all future access to that Firebase UID.
  */
-export async function claimPersonalInvitation(
+const pendingClaims=new Map<string,Promise<StudentPersonalContext>>();
+export function claimPersonalInvitation(encoded:string):Promise<StudentPersonalContext>{
+  const existing=pendingClaims.get(encoded);
+  if(existing)return existing;
+  const task=claimPersonalInvitationOnce(encoded).catch(error=>{
+    pendingClaims.delete(encoded);
+    throw error;
+  });
+  pendingClaims.set(encoded,task);
+  return task;
+}
+async function claimPersonalInvitationOnce(
   encoded:string
 ):Promise<StudentPersonalContext>{
   const link=parseInvitationLink(encoded);
