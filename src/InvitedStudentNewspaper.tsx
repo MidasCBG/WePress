@@ -9,6 +9,7 @@ import {
 export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
   const [ctx,setCtx]=useState<StudentPersonalContext|null>(null);
   const [title,setTitle]=useState('');
+  const [subtitle,setSubtitle]=useState('');
   const [content,setContent]=useState('');
   const [submitted,setSubmitted]=useState(false);
   const [teacherFeedback,setTeacherFeedback]=useState('');
@@ -26,6 +27,7 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
         if(disposed)return;
         setCtx(result);
         setTitle(article?.title||'');
+        setSubtitle(article?.subtitle||'');
         setContent(article?.content||'');
         setSubmitted(article?.submitted||false);
         setTeacherFeedback(article?.teacherFeedback||'');
@@ -59,7 +61,7 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
     if(!ctx||busy||published||revoked)return;
     setBusy(true);setError('');
     try{
-      await saveMyPersonalArticle(ctx,{title,content,submitted:final});
+      await saveMyPersonalArticle(ctx,{title,subtitle,content,submitted:final});
       setSubmitted(final);
     }catch(e:any){setError(e?.message||'저장에 실패했습니다.');}
     finally{setBusy(false);}
@@ -91,6 +93,11 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
           <label className="block text-sm font-bold text-slate-800">기사 제목
             <input value={title} disabled={published||revoked} onChange={e=>setTitle(e.target.value)} maxLength={200}
               className="mt-1 block w-full rounded-xl border border-slate-300 p-3 text-base" placeholder="기사 제목을 입력하세요"/>
+          </label>
+          <label className="block text-sm font-bold text-slate-800">부제목 (선택)
+            <input value={subtitle} disabled={published||revoked} onChange={e=>setSubtitle(e.target.value)}
+              maxLength={250} className="mt-1 block w-full rounded-xl border border-slate-300 p-3 text-sm"
+              placeholder="기사를 짧게 소개하는 부제목"/>
           </label>
           <label className="block text-sm font-bold text-slate-800">기사 본문
             <textarea value={content} disabled={published||revoked} onChange={e=>setContent(e.target.value)} rows={13}
