@@ -6,7 +6,8 @@ import {getFirebaseConnection} from './lib/firebaseProvisioning';
 import {listStudentInvitations,revokeStudentInvitation,type TeacherInvitationRecord} from './lib/personalInvitations';
 import PersonalSurveysPanel from './PersonalSurveysPanel';
 import PersonalPageCanvas from './PersonalPageCanvas';
-import {defaultDesign,type NewspaperDesign} from './lib/personalDesign';
+import {defaultDesign,compressMastheadLogo,type NewspaperDesign} from './lib/personalDesign';
+import {type NewspaperSlot,createNewspaperSlots,migrateToSlots,slotArticles,assignArticle,vacateSlot,restoreReserved,resizeSlotEdge} from './lib/personalSlots';
 import {snapLayout,placeArticle,removeArticle,fontSizeForArticle,estimateOverflow} from './lib/personalMagneticLayout';
 import {buildSharedPreview} from './lib/personalSharedPreview';
 import {listTeacherArticlePhotos} from './lib/personalPhotos';
@@ -24,6 +25,9 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const [data,setData]=useState<EditorialSnapshot|null>(null);
   const [photos,setPhotos]=useState<Record<string,string>>({});
   const [items,setItems]=useState<PaperLayoutItem[]>([]);
+  const [slots,setSlots]=useState<NewspaperSlot[]>([]);
+  const [slotCount,setSlotCount]=useState(4);
+  const [logoBusy,setLogoBusy]=useState(false);
   const [design,setDesign]=useState<NewspaperDesign|null>(null);
   const [selectedArticle,setSelectedArticle]=useState<string|null>(null);
   const [sharing,setSharing]=useState(false);
@@ -56,6 +60,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         getDoc(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paper.id)),
       ]);
       setData(snapshot);setItems(snapshot.items);setDesign(snapshot.design);setRemoteUpdate(false);
+      setSlots(snapshot.slots);setSlotCount(snapshot.slots.length||Math.max(2,snapshot.items.length));
       setInvitations(invitationList);
       setSharing(publicDoc.data()?.sharePreview===true);
       setPhotos(Object.fromEntries(photoList.map(photo=>[photo.articleId,photo.dataUrl])));
@@ -125,17 +130,33 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     return ()=>window.clearTimeout(timeout);
   },[sharing,data,items,design,remoteUpdate,connect,paper.id]);
 
-  const updateOrder=(id:string,direction:-1|1)=>{
-    setItems(previous=>{
-      const index=previous.findIndex(item=>item.articleId===id);
-      const target=previous[index+direction]?.articleId;
-      return target?placeArticle(previous,id,target):previous;
-    });
-  };
   const toggle=(id:string)=>{
-    setItems(previous=>previous.some(item=>item.articleId===id)
-      ?removeArticle(previous,id):placeArticle(previous,id));
-    setSelectedArticle(id);
+    try{
+      const next=slots.some(slot=>slot.articleId===id)
+        ?vacateSlot(slots,id,false)
+        :assignArticle(slots,id,(slots.find(slot=>slot.reservedArticleId===id&&slot.articleId===null)
+          ||slots.find(slot=>slot.articleId===null))?.slotId||'');
+      setSlots(next);setItems(slotArticles(next));setSelectedArticle(id);
+    }catch(e:any){setError(e?.message||'빈 지면 영역이 없습니다.');}
+  };
+  const initializeSlots=(count:number)=>{
+    if(data?.status==='PUBLISHED')return;
+    if(slots.length&&!window.confirm('신문 영역을 다시 나누면 기존 위치·크기 조절 결과가 초기화됩니다. 계속할까요?'))return;
+    if(data?.items.length && count<data.items.length){setError('기존 기사 수보다 적은 영역으로 줄일 수 없습니다.');return;}
+    const next=migrateToSlots(items,count);
+    setSlots(next);setItems(slotArticles(next));setSelectedArticle(null);setError('');
+  };
+  const setSlotPlacement=(next:NewspaperSlot[])=>{
+    setSlots(next);setItems(slotArticles(next));
+  };
+  const uploadMark=async(file:File|null)=>{
+    if(!file||busy||logoBusy||data?.status==='PUBLISHED')return;
+    setLogoBusy(true);setError('');
+    try{
+      const logoDataUrl=await compressMastheadLogo(file);
+      updateMasthead('logoDataUrl',logoDataUrl);
+    }catch(e:any){setError(e?.message||'신문 마크를 읽을 수 없습니다.');}
+    finally{setLogoBusy(false);}
   };
   const updateMasthead=(field:keyof NewspaperDesign['masthead'],value:string|number)=>{
     setDesign(previous=>{
@@ -157,9 +178,10 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       const cleanDesign=design?{...design,
         fonts:Object.fromEntries(Object.entries(design.fonts)
           .filter(([id])=>items.some(item=>item.articleId===id)))}:data.design;
-      const version=await saveEditorialLayout(ctx,paper.id,items,data.version,cleanDesign);
+      if(!slots.length)throw Error('신문 지면 영역 수를 먼저 설정해 주세요.');
+      const version=await saveEditorialLayout(ctx,paper.id,items,data.version,cleanDesign,slots);
       setDesign(cleanDesign);
-      setData({...data,items,design:cleanDesign,status:'EDITING',version});
+      setData({...data,items,slots,design:cleanDesign,status:'EDITING',version});
       showToast('신문 지면 배치가 개인 Firestore에 저장되었습니다.','success');
     }catch(e:any){setError(e.message||'저장하지 못했습니다.');}
     finally{setBusy(false);}
@@ -184,7 +206,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       await correctEditorialArticle(ctx,paper.id,editingId,editTitle,editBody,data.version,
         data.articles.find(article=>article.id===editingId)?.updatedAtToken??null);
       const refreshed=await loadEditorialSnapshot(ctx,paper.id);
-      setData(refreshed);setItems(refreshed.items);setDesign(refreshed.design);
+      setData(refreshed);setItems(refreshed.items);setSlots(refreshed.slots);setDesign(refreshed.design);
       setEditingId(null);
       showToast('교사가 수정한 기사 내용이 개인 저장 공간에 반영되었습니다.','success');
     }catch(e:any){setError(e.message||'수정에 실패했습니다.');}
@@ -199,8 +221,8 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         data.articles.find(article=>article.id===feedbackId)?.updatedAtToken??null);
       const refreshed=await loadEditorialSnapshot(ctx,paper.id);
       setData(refreshed);
-      setItems(snapLayout(refreshed.items.filter(item=>item.articleId!==feedbackId)
-        .map(item=>item.articleId),refreshed.items));
+      setItems(refreshed.items);
+      setSlots(refreshed.slots);
       setDesign(refreshed.design);
       setSelectedArticle(null);
       setFeedbackId(null);setFeedbackText('');
@@ -238,6 +260,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   };
   const submitted=data?.articles.filter(a=>a.submitted)||[];
   const changed=!!data&&(JSON.stringify(items)!==JSON.stringify(data.items)||
+    JSON.stringify(slots)!==JSON.stringify(data.slots)||
     JSON.stringify(design)!==JSON.stringify(data.design));
   const printArticles=data?.status==='PUBLISHED' && data.items.length>0
     ? data.items.map(item=>data.articles.find(article=>article.id===item.articleId)).filter((article):article is NonNullable<typeof article>=>!!article&&article.submitted)
@@ -272,7 +295,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     {remoteUpdate&&<div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 border border-amber-200 p-3">
       <p className="text-xs font-semibold text-amber-900">신문사 또는 학생 원고가 다른 화면에서 변경되었습니다. 작업을 저장하기 전 최신 자료를 확인하세요.</p>
       <button type="button" disabled={busy} onClick={()=>{
-        if((JSON.stringify(items)!==JSON.stringify(data?.items)||editingId||feedbackId) &&
+        if((JSON.stringify(items)!==JSON.stringify(data?.items)||JSON.stringify(slots)!==JSON.stringify(data?.slots)||editingId||feedbackId) &&
           !window.confirm('현재 저장되지 않은 교사 편집 내용을 버리고 최신 자료를 불러오시겠습니까?'))return;
         void refresh();
       }} className="rounded-lg bg-amber-900 text-white px-3 py-2 text-xs font-bold disabled:opacity-40">최신 내용 불러오기</button>
@@ -321,6 +344,22 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
                 ].map(([value,label])=><option key={value} value={value}>{label}</option>)}
               </select>
             </label>
+            <div className="border-t border-slate-200 pt-3 space-y-2">
+              <h6 className="text-xs font-extrabold">신문 제목 왼쪽 마크</h6>
+              {design.masthead.logoDataUrl&&<img alt="신문 마크 미리보기" src={design.masthead.logoDataUrl}
+                className="w-16 h-16 object-contain rounded border bg-white"/>}
+              <label className="block text-[11px]">
+                <span className="sr-only">신문 마크 이미지 선택</span>
+                <input type="file" accept="image/png,image/jpeg,image/webp"
+                  disabled={busy||logoBusy||data.status==='PUBLISHED'}
+                  className="w-full text-[11px]"
+                  onChange={e=>void uploadMark(e.target.files?.[0]||null)}/>
+              </label>
+              {design.masthead.logoDataUrl&&<button type="button" onClick={()=>updateMasthead('logoDataUrl','')}
+                disabled={busy||data.status==='PUBLISHED'}
+                className="rounded border bg-white px-2 py-1 text-xs">마크 삭제</button>}
+              <p className="text-[11px] text-slate-500">이미지 파일을 작은 PNG 마크로 변환해 제목 왼쪽에 배치합니다.</p>
+            </div>
             <label className="block text-[11px] font-bold text-slate-700">신문 바탕
               <select value={design.masthead.background} className="mt-1 w-full rounded-lg border bg-white p-2 text-xs"
                 disabled={busy||data.status==='PUBLISHED'} onChange={e=>updateMasthead('background',e.target.value)}>
@@ -330,7 +369,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
                 ].map(([value,label])=><option key={value} value={value}>{label}</option>)}
               </select>
             </label>
-            {selectedArticle&&items.some(item=>item.articleId===selectedArticle)&&<div className="rounded-lg border border-indigo-200 bg-white p-3 space-y-2">
+            {selectedArticle&&slots.some(slot=>slot.articleId===selectedArticle)&&<div className="rounded-lg border border-indigo-200 bg-white p-3 space-y-2">
               <h6 className="font-extrabold text-xs">선택 기사 글자 크기</h6>
               <p className="text-[11px] break-all">{data.articles.find(a=>a.id===selectedArticle)?.title}</p>
               <input type="range" min="8" max="18" step="1"
@@ -347,16 +386,28 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
                   :null;})()}
             </div>}
           </>}
-          <button type="button" disabled={busy||data.status==='PUBLISHED'} onClick={()=>{
-            setItems(snapLayout(submitted.map(a=>a.id).slice(0,12)));
-          }} className="rounded-lg border border-indigo-300 bg-white p-2 w-full text-xs font-bold disabled:opacity-40">
-            기사 자동 배치
-          </button>
+          <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-3 space-y-2">
+            <h6 className="text-xs font-extrabold">처음 신문 지면 나누기</h6>
+            <p className="text-[11px]">처음 설정한 영역은 기사 수정 요청이 발생해도 자리를 유지합니다.</p>
+            <label className="block text-xs">기사 영역 수 (1~12개)
+              <select className="w-full rounded border p-2 mt-1" value={slotCount}
+                disabled={busy||data.status==='PUBLISHED'}
+                onChange={e=>setSlotCount(Number(e.target.value))}>
+                {Array.from({length:12},(_,i)=>i+1).map(n=><option key={n} value={n}>{n}개 영역</option>)}
+              </select>
+            </label>
+            <button type="button" disabled={busy||data.status==='PUBLISHED'}
+              onClick={()=>initializeSlots(slotCount)}
+              className="rounded-lg bg-indigo-900 text-white p-2 w-full text-xs font-bold disabled:opacity-40">
+              {slots.length?'영역 수 다시 설정':'이 영역 수로 편집 시작'}
+            </button>
+            <p className="text-[11px] text-slate-600">현재 {slots.length||0}개 영역 · 기사 {items.length}개 배치</p>
+          </div>
         </aside>
         <div className="space-y-2 min-w-0">
-          <PersonalPageCanvas articles={data.articles} items={items}
+          <PersonalPageCanvas articles={data.articles} slots={slots}
             photos={photos} design={design||defaultDesign(data.title)}
-            onChange={setItems} selected={selectedArticle} onSelect={setSelectedArticle}
+            onChange={setSlotPlacement} selected={selectedArticle} onSelect={setSelectedArticle}
             disabled={busy||data.status==='PUBLISHED'||remoteUpdate}/>
         </div>
         <aside className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2 xl:sticky xl:top-4">
