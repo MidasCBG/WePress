@@ -6,7 +6,7 @@ export default function InvitedStudentSharedPreview({preview}:{preview:SharedPre
   const h=preview.masthead;
   return <section className="mt-5 border-t border-slate-200 pt-5 space-y-2">
     <h2 className="font-extrabold text-sm text-indigo-950">함께 보는 신문 편집 화면</h2>
-    <p className="text-xs text-slate-600">편집 중인 신문 구성을 실시간으로 함께 확인하며 의견을 나눌 수 있습니다. 이 화면에서는 지면을 수정할 수 없습니다.</p>
+    <p className="text-xs text-slate-600">편집장이 [저장 및 공유]를 누른 최종 배치를 보여줍니다. 편집 중에는 이전에 저장한 신문을 유지하고, 저장이 끝나면 자동으로 갱신됩니다.</p>
     <div className="relative mx-auto w-full max-w-lg aspect-[1/1.414] border border-stone-400 shadow-sm overflow-hidden"
       style={{background:h.background}}>
       <div className="absolute inset-x-0 top-0 px-[5%] pt-[4%] border-b-2"
