@@ -244,7 +244,8 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
           {codeError&&<p role="alert" className="text-sm text-red-800">{codeError}</p>}
           {codeFailures>=5&&<p className="text-xs text-amber-900">확인 횟수를 초과했습니다. 화면을 새로고침하거나 선생님께 코드를 다시 확인해 주세요.</p>}
         </form>}
-        {ctx && (codeVerified||revoked) && <>
+        {ctx && revoked && <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm font-bold text-amber-900">교사가 이 계정의 접속 권한을 종료했거나 이용 기한이 만료되었습니다. 다시 입장하려면 선생님께 문의해 주세요.</p>}
+        {ctx && codeVerified && <>
           <p className="text-xs flex items-center gap-2 text-emerald-700 font-bold">
             <CheckCircle2 className="w-4 h-4"/> 신문사 코드 및 초대 확인 완료
           </p>
