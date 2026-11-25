@@ -264,60 +264,6 @@ export default function App() {
   // 사용법 도움말 모달 상태
   const [showHelpModal, setShowHelpModal] = useState(false);
 
-  // 빠른 데모 전환 도우미 (사용자가 명세서의 모든 역할을 즉시 테스트할 수 있도록 제공)
-  const switchDemoRole = (preset) => {
-    if (preset === 'TEACHER') {
-      setSession({
-        role: 'TEACHER',
-        userId: 'TCH-01',
-        name: '이서연 선생님',
-        schoolId: 'SCH-001',
-        teacherType: 'HOMEROOM',
-        grade: 5,
-        classNum: 2,
-        loggedInGoogle: true,
-        googleEmail: googleUser.email,
-        googleSubject: googleUser.sub,
-      });
-      showToast('담임교사(이서연 선생님) 계정으로 전환되었습니다.', 'success');
-    } else if (preset === 'EDITOR') {
-      setSession({
-        role: 'STUDENT',
-        userId: 'STU-01',
-        name: '김가람',
-        schoolId: 'SCH-001',
-        grade: 5,
-        classNum: 2,
-        newspaperId: 'NP-101',
-      });
-      setActiveTab('EDIT');
-      showToast('편집장 학생(김가람)으로 전환되었습니다.', 'success');
-    } else if (preset === 'MEMBER') {
-      setSession({
-        role: 'STUDENT',
-        userId: 'STU-02',
-        name: '박도윤',
-        schoolId: 'SCH-001',
-        grade: 5,
-        classNum: 2,
-        newspaperId: 'NP-101',
-      });
-      setActiveTab('WRITE');
-      showToast('모둠원 학생(박도윤)으로 전환되었습니다.', 'success');
-    } else if (preset === 'UNASSIGNED') {
-      setSession({
-        role: 'STUDENT',
-        userId: 'STU-04',
-        name: '정하준',
-        schoolId: 'SCH-001',
-        grade: 5,
-        classNum: 2,
-        newspaperId: null,
-      });
-      showToast('학급 대기 학생(정하준)으로 전환되었습니다.', 'info');
-    }
-  };
-
   // 현재 학생에게 도착한 미응답 진행중 설문 찾기 (명세서 4장 설문 대상 판정)
   const pendingSurveysForStudent =
     session?.role === 'STUDENT'
@@ -445,7 +391,7 @@ export default function App() {
               <HelpCircle className="w-4 h-4" />
               <span className="hidden sm:inline">사용법 도움말</span>
             </button>
-              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.0.8">
+              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.0.9">
                 <img
                   src="https://midascbg.github.io/pe-class/giri.png"
                   onError={(event) => { event.currentTarget.src = 'https://raw.githubusercontent.com/MidasCBG/pe-class/main/giri.png'; }}
@@ -454,7 +400,7 @@ export default function App() {
                 />
                 <div className="flex flex-col gap-0.5 leading-none whitespace-nowrap">
                   <span className="text-[11px] font-black text-stone-800">기리공작소</span>
-                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.0.8</span>
+                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.0.9</span>
                 </div>
               </div>
           </div>
@@ -3782,7 +3728,7 @@ function UserGuideModal({ onClose, showToast }) {
 <html lang="ko">
 <head>
 <meta charset="UTF-8" />
-<title>WePress (위프레스) 사용법 안내서 v1.0.8 - 기리공작소</title>
+<title>WePress (위프레스) 사용법 안내서 v1.0.9 - 기리공작소</title>
 <style>
   body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; line-height: 1.7; color: #1e293b; max-width: 860px; margin: 40px auto; padding: 0 24px; background: #f8fafc; }
   .header { background: #1c1917; color: #fff; padding: 28px 32px; border-radius: 16px; margin-bottom: 28px; }
@@ -3801,7 +3747,7 @@ function UserGuideModal({ onClose, showToast }) {
 </head>
 <body>
   <div class="header">
-    <span class="badge">기리공작소 · WePress v1.0.8</span>
+    <span class="badge">기리공작소 · WePress v1.0.9</span>
     <h1>WePress (위프레스) 학교 신문 제작 플랫폼 사용 설명서</h1>
     <p style="margin:0; color:#d6d3d1; font-size:14px;">교사와 학생이 함께 취재·설문·지면 편집·검토 및 발간까지 진행하는 협업 웹앱 가이드</p>
   </div>
@@ -3846,7 +3792,7 @@ function UserGuideModal({ onClose, showToast }) {
     </ul>
   </div>
 
-  <div class="footer">기리공작소 · WePress (위프레스) v1.0.8 사용자 가이드</div>
+  <div class="footer">기리공작소 · WePress (위프레스) v1.0.9 사용자 가이드</div>
 </body>
 </html>`;
 
@@ -3854,7 +3800,7 @@ function UserGuideModal({ onClose, showToast }) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'WePress_위프레스_사용설명서_v1.0.8.html';
+    link.download = 'WePress_위프레스_사용설명서_v1.0.9.html';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -3877,7 +3823,7 @@ function UserGuideModal({ onClose, showToast }) {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-extrabold px-2 py-0.5 rounded bg-stone-800 text-amber-300 border border-stone-700">
-                  기리공작소 · v1.0.8
+                  기리공작소 · v1.0.9
                 </span>
                 <span className="text-xs text-stone-400">처음 오신 분들을 위한 안내서</span>
               </div>
