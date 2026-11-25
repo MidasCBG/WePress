@@ -240,6 +240,7 @@ export type ClassFolder = {
   grade: number;
   classNum: number;
   label: string;
+  schoolId?: string;
 };
 export function validateClassFolder(year:unknown, grade:unknown, classNum:unknown): ClassFolder {
   const y=Number(year), g=Number(grade), c=Number(classNum);
@@ -255,9 +256,10 @@ export async function listClassFolders(ctx:TeacherFirestore):Promise<ClassFolder
     .sort((a,b)=>b.year-a.year||a.grade-b.grade||a.classNum-b.classNum);
 }
 export async function addClassFolder(
-  ctx:TeacherFirestore, year:unknown, grade:unknown, classNum:unknown
+  ctx:TeacherFirestore, year:unknown, grade:unknown, classNum:unknown, schoolId?:string
 ):Promise<ClassFolder> {
   const folder=validateClassFolder(year,grade,classNum);
+  if(schoolId)folder.schoolId=schoolId;
   await setDoc(doc(ctx.db,'teachers',ctx.uid,'classrooms',folder.id),{
     ...folder,updatedAt:serverTimestamp()
   },{merge:true});
