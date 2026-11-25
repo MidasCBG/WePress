@@ -115,7 +115,8 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
       setAccessExpiresAt(expiresAt);setAccessReady(true);
     },()=>{setRevoked(true);setAccessReady(false);});
     const unsubscribeArticle=onSnapshot(articleRef,snapshot=>{
-      if(snapshot.metadata.hasPendingWrites)return;
+      // Never replace a server-confirmed article with an older local cache snapshot.
+      if(snapshot.metadata.hasPendingWrites||snapshot.metadata.fromCache)return;
       const data=snapshot.exists()?snapshot.data():null;
       const remoteRevision=articleRevisionToken(data?.updatedAt);
       setTeacherFeedback(typeof data?.teacherFeedback==='string'?data.teacherFeedback:'');
