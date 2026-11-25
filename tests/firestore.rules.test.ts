@@ -253,7 +253,8 @@ test('teacher article correction is version-locked and frozen after final public
   const layout=initialLayout((await loadEditorialSnapshot(ctx,paper.id)).articles);
   const layoutVersion=await saveEditorialLayout(ctx,paper.id,layout,updated);
   await publishEditorial(ctx,paper.id,layoutVersion);
-  await assert.rejects(()=>correctEditorialArticle(ctx,paper.id,'student-correct','Too late','No',layoutVersion+1,(await loadEditorialSnapshot(ctx,paper.id)).articles[0].updatedAtToken),/최종 발간/);
+  const publishedArticle=(await loadEditorialSnapshot(ctx,paper.id)).articles[0];
+  await assert.rejects(()=>correctEditorialArticle(ctx,paper.id,'student-correct','Too late','No',layoutVersion+1,publishedArticle.updatedAtToken),/최종 발간/);
 });
 
 test('teacher feedback appears only on invited author article, revision blocks publication until resubmitted',async()=>{
