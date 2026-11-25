@@ -7,7 +7,7 @@ import {
 } from './lib/personalStudent';
 import {draftKey,loadStudentDraft,saveStudentDraft,clearStudentDraft,downloadStudentDraft,parseStudentBackup} from './lib/studentDraft';
 import InvitedStudentSurveys from './InvitedStudentSurveys';
-import {confirmStudentNewspaperCode} from './lib/personalJoinCode';
+import {confirmStudentNewspaperCode,matchesInvitedClass} from './lib/personalJoinCode';
 import InvitedStudentSharedPreview from './InvitedStudentSharedPreview';
 import InvitedStudentEditor from './InvitedStudentEditor';
 import {electSelfAsEditor,transferEditor,editingIsActive,normalizeSharedView,type EditorAssignment,type EditorCommittedDesign} from './lib/personalEditorWorkspace';
@@ -25,6 +25,9 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
   const [busy,setBusy]=useState(false);
   const [loading,setLoading]=useState(true);
   const [enteredCode,setEnteredCode]=useState('');
+  const [enteredGrade,setEnteredGrade]=useState('');
+  const [enteredClass,setEnteredClass]=useState('');
+  const [schoolConfirmed,setSchoolConfirmed]=useState(false);
   const [codeVerified,setCodeVerified]=useState(false);
   const [codeBusy,setCodeBusy]=useState(false);
   const [codeError,setCodeError]=useState('');
@@ -60,6 +63,7 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
         if(disposed)return;
         setCtx(result);
         setCodeVerified(false);setEnteredCode('');
+        setEnteredGrade('');setEnteredClass('');setSchoolConfirmed(false);
         setAccessReady(false);setAccessExpiresAt(null);setRevoked(false);
         setPhoto(photoUrl);
         setTitle(article?.title||'');
@@ -200,6 +204,9 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
   };
   const verifyCode=async()=>{
     if(!ctx||!accessReady||accessBlocked||codeBusy||codeVerified||codeFailures>=5)return;
+    if(!ctx.classroom||!schoolConfirmed||!matchesInvitedClass(ctx.classroom,enteredGrade,enteredClass)){
+      setCodeError('초대받은 학교·학년·반 정보가 일치하는지 확인해 주세요.');return;
+    }
     setCodeBusy(true);setCodeError('');
     try{
       const valid=await confirmStudentNewspaperCode(ctx,enteredCode);
@@ -238,8 +245,24 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
         {error && <p role="alert" className="rounded-lg bg-rose-50 text-rose-800 p-3 text-sm">{error}</p>}
         {ctx && accessReady && !codeVerified && !accessBlocked && <form className="rounded-xl border-2 border-indigo-200 bg-indigo-50 p-5 space-y-3"
           onSubmit={e=>{e.preventDefault();void verifyCode();}}>
-          <h2 className="text-base font-extrabold text-indigo-950">신문사 코드 확인</h2>
-          <p className="text-xs text-indigo-800">개인 초대 확인이 완료됐습니다. 선생님께 안내받은 신문사 숫자 4자리를 입력하면 내 기사 작성 화면이 열립니다.</p>
+          <h2 className="text-base font-extrabold text-indigo-950">학교·학급 및 신문사 코드 확인</h2>
+          <p className="text-xs text-indigo-800">학생 개인 초대 확인이 완료됐습니다. 선생님이 안내한 학교·학년·반과 신문사 코드를 확인해 주세요. 코드만으로 다른 신문사에 입장할 수는 없습니다.</p>
+          {ctx.classroom?<div className="space-y-2 rounded-lg bg-white border border-indigo-200 p-3">
+            <p className="text-xs font-bold text-indigo-950">초대된 학교: {ctx.classroom.schoolName||ctx.classroom.schoolId} · {ctx.classroom.year}학년도</p>
+            <label className="flex gap-2 items-center text-xs text-slate-800"><input type="checkbox" checked={schoolConfirmed} onChange={e=>setSchoolConfirmed(e.target.checked)}/> 위 학교가 내가 속한 학교입니다.</label>
+            <div className="flex gap-3">
+              <label className="text-xs font-bold text-slate-700">학년
+                <select value={enteredGrade} onChange={e=>setEnteredGrade(e.target.value)} className="block mt-1 rounded border p-2 bg-white">
+                  <option value="">학년 선택</option>{[1,2,3,4,5,6].map(n=><option key={n} value={n}>{n}학년</option>)}
+                </select>
+              </label>
+              <label className="text-xs font-bold text-slate-700">반
+                <select value={enteredClass} onChange={e=>setEnteredClass(e.target.value)} className="block mt-1 rounded border p-2 bg-white">
+                  <option value="">반 선택</option>{Array.from({length:99},(_,n)=>n+1).map(n=><option key={n} value={n}>{n}반</option>)}
+                </select>
+              </label>
+            </div>
+          </div>:<p role="alert" className="text-xs text-amber-900">이전 시험 신문사는 학급 정보가 없어 새 입장 방식을 사용할 수 없습니다. 선생님께 새 신문사 초대를 요청하세요.</p>}
           <label className="block text-sm font-bold text-slate-800">신문사 코드 (4자리)
             <input inputMode="numeric" autoComplete="off" pattern="[0-9]{4}"
               maxLength={4} value={enteredCode} disabled={codeBusy||codeFailures>=5}
@@ -247,7 +270,7 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
               className="mt-1 block w-full max-w-44 rounded-lg border border-indigo-300 bg-white px-4 py-3 text-xl font-mono tracking-widest"
               placeholder="0000"/>
           </label>
-          <button type="submit" disabled={codeBusy||enteredCode.length!==4||codeFailures>=5}
+          <button type="submit" disabled={codeBusy||enteredCode.length!==4||codeFailures>=5||!ctx.classroom||!schoolConfirmed||!matchesInvitedClass(ctx.classroom,enteredGrade,enteredClass)}
             className="rounded-lg bg-indigo-900 px-4 py-2 text-white text-sm font-bold disabled:opacity-40">
             {codeBusy?'확인 중…':'신문사 입장'}
           </button>

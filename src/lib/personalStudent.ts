@@ -12,6 +12,7 @@ export type StudentPersonalContext={
   db:ReturnType<typeof getFirestore>;
   paperId:string;
   invitationId:string;
+  classroom?:{schoolId:string;schoolName:string;year:number;grade:number;classNum:number};
 };
 
 function studentApp(link:InvitationLink){
@@ -84,7 +85,17 @@ async function claimPersonalInvitationOnce(
   }
   const paper=await getDoc(doc(db,'teachers',link.teacherUid,'publicPapers',invite.newspaperId));
   if(!paper.exists())throw Error('신문사 자료를 읽을 권한이 없습니다.');
-  return {link,uid:user.uid,db,paperId:invite.newspaperId,invitationId:link.inviteId};
+  const classroomData=paper.data();
+  // Class data is displayed only after the invitation is claimed and verified.
+  const classroom=typeof classroomData.schoolId==='string' &&
+    Number.isInteger(classroomData.year) &&
+    Number.isInteger(classroomData.grade) &&
+    Number.isInteger(classroomData.classNum)
+    ?{schoolId:classroomData.schoolId,schoolName:String(classroomData.schoolName||''),
+      year:classroomData.year as number,grade:classroomData.grade as number,
+      classNum:classroomData.classNum as number}:undefined;
+  return {link,uid:user.uid,db,paperId:invite.newspaperId,
+    invitationId:link.inviteId,classroom};
 }
 
 /** Stable revision token, precise to Firestore nanoseconds. */

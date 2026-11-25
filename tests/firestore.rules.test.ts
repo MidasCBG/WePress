@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import { collection, doc, getDoc, getDocs, setDoc, updateDoc, onSnapshot, Timestamp, serverTimestamp } from 'firebase/firestore';
 import { ownerPinnedRules, isDefaultDenyRules } from '../src/lib/firebaseFirestoreSetup';
-import { assertNewspaperCount, createPersonalNewspapers, savePersonalArticle, listPersonalArticles, savePersonalLayout, validateClassFolder } from '../src/lib/personalFirestore';
+import { assertNewspaperCount, createPersonalNewspapers, verifyPersonalNewspaperJoin, savePersonalArticle, listPersonalArticles, savePersonalLayout, validateClassFolder } from '../src/lib/personalFirestore';
 import {initialLayout,loadEditorialSnapshot,saveEditorialLayout,publishEditorial,validateLayout,correctEditorialArticle,requestArticleRevision} from '../src/lib/personalEditorial';
 import {adjustPageItem,applyPageAdjustment,hitTestOverlap} from '../src/lib/personalPageGeometry';
 import {snapLayout,placeArticle,removeArticle,resizeBoundary,fontSizeForArticle,estimateOverflow} from '../src/lib/personalMagneticLayout';
@@ -15,7 +15,7 @@ import {validateMastheadLogo,MAX_MASTHEAD_LOGO_CHARS} from '../src/lib/personalD
 import {setPersonalStudentEditor,submitEditorProposal,swapEditorSlots,readEditorProposal,applyEditorProposal,dismissEditorProposal} from '../src/lib/personalEditorDelegation';
 import {electSelfAsEditor,transferEditor,beginEditorSession,commitEditorDesign,editingIsActive,normalizeSharedView} from '../src/lib/personalEditorWorkspace';
 import {editorDraftKey,parseEditorDraft,EDITOR_DRAFT_FORMAT,EDITOR_DRAFT_LIFETIME_MS} from '../src/lib/personalEditorDraft';
-import {normalizeNewspaperCode,confirmStudentNewspaperCode} from '../src/lib/personalJoinCode';
+import {normalizeNewspaperCode,confirmStudentNewspaperCode,matchesInvitedClass} from '../src/lib/personalJoinCode';
 import {preparePrintableNewspaper} from '../src/lib/personalPrint';
 import {measuredOverflow,inspectRenderedNewspaper,printOverflowMessage} from '../src/lib/personalPrintPreflight';
 import {articleRevisionToken,saveMyPersonalArticle,getMyPersonalArticle} from '../src/lib/personalStudent';
@@ -1119,4 +1119,85 @@ test('two independent student clients see editor status and only the committed l
   }finally{
     subscribers.forEach(subscriber=>subscriber.close());
   }
+});
+
+test('stage 3: new newspapers bind school and selected class without importing old data',async()=>{
+  const teacher=env.authenticatedContext('teacher-uid-a',
+    {firebase:{sign_in_provider:'google.com'}}).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db:teacher,
+    user:{uid:'teacher-uid-a'}} as any;
+  // A folder deliberately different from the teacher's login class.
+  await setDoc(doc(teacher,'teachers',ctx.uid,'classrooms','2027-g5-c7'),{
+    id:'2027-g5-c7',year:2027,grade:5,classNum:7,
+    label:'2027학년도 · 5학년 7반'
+  });
+  const [paper]=await createPersonalNewspapers(ctx,{
+    schoolId:'school-new',schoolName:'테스트초등학교',
+    classFolderId:'2027-g5-c7',teacherName:'교사',
+    teacherType:'HOMEROOM',grade:6,classNum:1
+  },1,crypto.randomUUID());
+  const stored=await getDoc(doc(teacher,'teachers',ctx.uid,'newspapers',paper.id));
+  assert.equal(stored.data()?.schoolId,'school-new');
+  assert.equal(stored.data()?.grade,5);
+  assert.equal(stored.data()?.classNum,7);
+  assert.equal(stored.data()?.year,2027);
+  const publicPaper=await getDoc(doc(teacher,'teachers',ctx.uid,'publicPapers',paper.id));
+  assert.equal(publicPaper.data()?.schoolName,'테스트초등학교');
+  const liveCheck=await verifyPersonalNewspaperJoin(ctx,paper);
+  assert.deepEqual(liveCheck,{schoolId:'school-new',year:2027,grade:5,classNum:7,code:paper.code});
+  assert.equal(publicPaper.data()?.grade,5);
+  assert.equal(publicPaper.data()?.classNum,7);
+  assert.equal(matchesInvitedClass({grade:5,classNum:7},'5','7'),true);
+  assert.equal(matchesInvitedClass({grade:5,classNum:7},'6','7'),false);
+  assert.equal(matchesInvitedClass({grade:5,classNum:7},'5','1'),false);
+  assert.equal(matchesInvitedClass(undefined,'5','7'),false);
+});
+
+test('stage 3: invited student can confirm only the assigned school, class, and four-digit newspaper',async()=>{
+  const owner=env.authenticatedContext('teacher-uid-a',
+    {firebase:{sign_in_provider:'google.com'}}).firestore();
+  const enrolled=env.authenticatedContext('stage3-student',
+    {firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const outsider=env.authenticatedContext('stage3-outsider',
+    {firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  await setDoc(doc(owner,'teachers',ctx.uid,'classrooms','2028-g4-c2'),{
+    id:'2028-g4-c2',year:2028,grade:4,classNum:2,label:'2028학년도 4학년 2반'
+  });
+  const papers=await createPersonalNewspapers(ctx,{
+    schoolId:'new-school-stage3',schoolName:'새학교',
+    classFolderId:'2028-g4-c2',teacherName:'Teacher',teacherType:'HOMEROOM',
+    grade:4,classNum:2
+  },2,crypto.randomUUID());
+  const selected=papers[0],other=papers[1];
+  const root=['teachers',ctx.uid] as const;
+  const expire=Timestamp.fromMillis(Date.now()+60_000);
+  const accessUntil=Timestamp.fromMillis(Date.now()+24*3600_000);
+  await setDoc(doc(owner,...root,'invitations','stage3-one-use'),{
+    projectId,teacherUid:ctx.uid,schoolId:'new-school-stage3',
+    classFolderId:'2028-g4-c2',newspaperId:selected.id,
+    expiresAt:expire,accessExpiresAt:accessUntil,
+    studentUid:null,status:'open'
+  });
+  await assertSucceeds(updateDoc(doc(enrolled,...root,'invitations','stage3-one-use'),{
+    status:'claimed',studentUid:'stage3-student'
+  }));
+  await assertSucceeds(setDoc(doc(enrolled,...root,'studentAccess','stage3-student'),{
+    invitationId:'stage3-one-use',newspaperId:selected.id,
+    active:true,expiresAt:accessUntil
+  }));
+  const publicDoc=await assertSucceeds(getDoc(doc(enrolled,...root,'publicPapers',selected.id)));
+  const scope=publicDoc.data()!;
+  assert.equal(scope.schoolName,'새학교');
+  assert.equal(scope.year,2028);
+  assert.equal(matchesInvitedClass({grade:scope.grade,classNum:scope.classNum},'4','2'),true);
+  assert.equal(matchesInvitedClass({grade:scope.grade,classNum:scope.classNum},'4','3'),false);
+  const studentCtx={uid:'stage3-student',db:enrolled,paperId:selected.id,
+    link:{teacherUid:ctx.uid}} as any;
+  assert.equal(await confirmStudentNewspaperCode(studentCtx,selected.code),true);
+  assert.equal(await confirmStudentNewspaperCode(studentCtx,other.code),false);
+  await assertFails(getDoc(doc(outsider,...root,'publicPapers',selected.id)));
+  await assertFails(getDoc(doc(enrolled,...root,'publicPapers',other.id)));
+  await assertFails(getDoc(doc(enrolled,...root,'newspapers',selected.id)));
+  await assertFails(getDocs(collection(enrolled,...root,'newspaperCodes')));
 });

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FolderKanban, RefreshCw, Plus, ShieldCheck } from 'lucide-react';
 import {
   connectTeacherFirestore, listPersonalNewspapers, createPersonalNewspapers, listClassFolders,
+  verifyPersonalNewspaperJoin,
   type PersonalNewspaper, type ClassFolder,
 } from './lib/personalFirestore';
 import { getFirebaseConnection } from './lib/firebaseProvisioning';
@@ -20,7 +21,7 @@ export default function PersonalNewspapersPanel({
 }:{
   session:{
     userId:string;googleCredential?:string;googleEmail?:string;
-    schoolId:string;name:string;teacherType:string;grade?:number|null;
+    schoolId:string;schoolName?:string;name:string;teacherType:string;grade?:number|null;
     classNum?:number|null;grades?:number[];subjects?:string[];
   };
   showToast:(message:string,kind:string)=>void;
@@ -32,6 +33,8 @@ export default function PersonalNewspapersPanel({
   const [count,setCount]=useState('2');
   const [busy,setBusy]=useState(false);
   const [inviteBusy,setInviteBusy]=useState<string|null>(null);
+  const [joinCheckBusy,setJoinCheckBusy]=useState<string|null>(null);
+  const [joinCheckResult,setJoinCheckResult]=useState<Record<string,string>>({});
   const [reviewPaper,setReviewPaper]=useState<PersonalNewspaper|null>(null);
   const pendingRef=useRef<string|null>(null);
   const connect=useCallback(async()=>{
@@ -59,6 +62,20 @@ export default function PersonalNewspapersPanel({
   useEffect(()=>{
     if(getFirebaseConnection(session.userId)?.status==='READY')void refresh();
   },[refresh,session.userId]);
+  const verifyJoin=async(paper:PersonalNewspaper)=>{
+    if(joinCheckBusy)return;
+    setJoinCheckBusy(paper.id);
+    try{
+      const ctx=await connect();
+      const status=await verifyPersonalNewspaperJoin(ctx,paper);
+      const result=`입장 준비 확인: ${status.year}학년도 ${status.grade}학년 ${status.classNum}반 · 코드 ${status.code}`;
+      setJoinCheckResult(previous=>({...previous,[paper.id]:result}));
+      showToast(result+' (학생 계정 실제 접속 확인은 별도)','success');
+    }catch(e:any){
+      setJoinCheckResult(previous=>({...previous,[paper.id]:'점검 실패: '+e.message}));
+      showToast('신문사 입장 설정 점검 실패: '+e.message,'error');
+    }finally{setJoinCheckBusy(null);}
+  };
   const invite=async(paper:PersonalNewspaper)=>{
     if(inviteBusy)return;
     setInviteBusy(paper.id);
@@ -83,16 +100,19 @@ export default function PersonalNewspapersPanel({
       showToast('추가할 신문사 수는 1~20 사이의 정수여야 합니다.','error');return;
     }
     if(!selectedFolder){showToast('먼저 학년도·학급 보관함을 만들고 목록을 불러와 선택하세요.','error');return;}
-    if(!window.confirm('선택한 학급 보관함에 신문사 '+number+'개를 새로 만듭니다. 기존 학생 접속 서비스에는 아직 공개되지 않습니다. 계속할까요?'))return;
+    if(!window.confirm('선택한 학급 보관함에 새 신문사 '+number+'개를 만듭니다. 이전 시험 신문사와 기사 데이터는 가져오지 않습니다. 계속할까요?'))return;
     setBusy(true);
     const requestId=pendingRef.current||crypto.randomUUID();
     pendingRef.current=requestId;
     try{
       const ctx=await connect();
+      const folder=folders.find(item=>item.id===selectedFolder);
+      if(!folder)throw Error('선택한 학급 보관함을 찾을 수 없습니다. 목록을 다시 불러와 주세요.');
       const created=await createPersonalNewspapers(ctx,{
-        schoolId:session.schoolId,classFolderId:selectedFolder,teacherName:session.name,
-        teacherType:session.teacherType,grade:session.grade,
-        classNum:session.classNum,grades:session.grades,subjects:session.subjects,
+        schoolId:session.schoolId,schoolName:session.schoolName,
+        classFolderId:folder.id,teacherName:session.name,
+        teacherType:session.teacherType,grade:folder.grade,
+        classNum:folder.classNum,grades:[folder.grade],subjects:session.subjects,
       },number,requestId);
       if(created.length!==number)throw Error('요청 수량과 응답 결과가 다릅니다.');
       setPapers((await listPersonalNewspapers(ctx)).filter(x=>x.schoolId===session.schoolId));
@@ -114,7 +134,7 @@ export default function PersonalNewspapersPanel({
       </div>
       <p className="text-xs text-slate-600 leading-relaxed">
         선택한 학년도·학급의 신문사를 만들고 학생에게 일회용 링크를 전달할 수 있습니다.
-        학생 원고 제출·교사 피드백·발간은 이 저장 공간에서 연결됩니다. 학생에게는 개인 초대 링크와 해당 신문사의 4자리 코드를 함께 안내해 주세요. 기존 고급 지면 편집 기능은 통합 중입니다.
+        학생 원고 제출·교사 피드백·발간은 이 저장 공간에서 연결됩니다. 학생에게는 개인 초대 링크와 해당 신문사의 4자리 코드를 함께 안내해 주세요. 신문사마다 개인 초대 링크와 4자리 확인 코드를 발급합니다.
       </p>
       <div className="flex flex-wrap gap-2 items-center">
         <button type="button" disabled={busy} onClick={refresh}
@@ -157,6 +177,11 @@ export default function PersonalNewspapersPanel({
               className="rounded-lg bg-white border border-indigo-200 px-2 py-1 text-xs font-bold">
               원고 검토·발간
             </button>
+            <button type="button" disabled={!!joinCheckBusy} onClick={()=>void verifyJoin(p)}
+              className="rounded-lg bg-white border border-indigo-200 px-2 py-1 text-xs font-bold disabled:opacity-40">
+              {joinCheckBusy===p.id?'점검 중…':'입장 설정 점검'}
+            </button>
+            {joinCheckResult[p.id]&&<span role="status" className="text-[11px] text-indigo-900">{joinCheckResult[p.id]}</span>}
             <button type="button" disabled={!!inviteBusy} onClick={()=>invite(p)}
               className="rounded-lg bg-white border border-indigo-200 px-2 py-1 text-xs font-bold disabled:opacity-40">
               {inviteBusy===p.id?'발급 중…':'학생 일회용 초대 링크'}

@@ -7,7 +7,7 @@ import {
   getAuth, GoogleAuthProvider, signInWithCredential, type User
 } from 'firebase/auth';
 import {
-  getFirestore, collection, doc, getDoc, getDocs, deleteDoc, updateDoc, runTransaction, serverTimestamp, setDoc,
+  getFirestore, collection, doc, getDoc, getDocFromServer, getDocs, deleteDoc, updateDoc, runTransaction, serverTimestamp, setDoc,
   type Firestore, type Transaction,
 } from 'firebase/firestore';
 import type { FirebaseConnection } from './firebaseProvisioning';
@@ -21,6 +21,7 @@ export type TeacherFirestore = {
 
 export type NewspaperDraft = {
   schoolId: string;
+  schoolName?: string;
   classFolderId?: string;
   teacherName: string;
   teacherType: string;
@@ -145,6 +146,12 @@ export async function createPersonalNewspapers(
     const folderSnapshot = folderRef ? await transaction.get(folderRef) : null;
     if(folderRef && (!folderSnapshot?.exists() || folderSnapshot.data()?.id!==draft.classFolderId))
       throw Error('학년도·학급 보관함이 없습니다. 학급 보관함을 먼저 생성하세요.');
+    // The selected folder, rather than a possibly stale teacher login choice,
+    // defines the newspaper's year, grade, and class.
+    const folder=folderSnapshot?.data();
+    if(folderRef && (!Number.isInteger(folder?.year)||!Number.isInteger(folder?.grade)||
+       !Number.isInteger(folder?.classNum)))
+      throw Error('학급 보관함의 학년도·학년·반 정보가 올바르지 않습니다.');
     const ownerSnapshot = await transaction.get(ownerRef);
     const previousCount = Number(ownerSnapshot.data()?.newspaperSequence || 0);
     const codeRefs = planned.map(p => doc(ctx.db, 'teachers', ctx.uid, 'newspaperCodes', p.code));
@@ -164,13 +171,17 @@ export async function createPersonalNewspapers(
     items.forEach((item, index) => {
       transaction.set(doc(newspaperCollection(ctx), item.id), {
         ...draft, ...item, teacherId:ctx.uid,
+        ...(folder?{year:folder.year,grade:folder.grade,classNum:folder.classNum}:{}),
         status:'WRITING', members:[],layoutItems:[],memos:[],
         participants:'', editorId:null, lastEditorId:null,
         version:1, styleId:'classic-times', paperId:'newsprint',
         fontColor:'#1c1917', createdAt:serverTimestamp(),
       });
       transaction.set(doc(ctx.db,'teachers',ctx.uid,'publicPapers',item.id),{
-        title:item.title,status:'WRITING',updatedAt:serverTimestamp(),
+        title:item.title,status:'WRITING',schoolId:draft.schoolId,
+        schoolName:draft.schoolName||'',
+        ...(folder?{year:folder.year,grade:folder.grade,classNum:folder.classNum}:{}),
+        updatedAt:serverTimestamp(),
       });
       transaction.set(codeRefs[index], {newspaperId:item.id, createdAt:serverTimestamp()});
     });
@@ -184,6 +195,40 @@ export async function createPersonalNewspapers(
   return result.map(item => ({
     ...draft, ...item, teacherId:ctx.uid, status:'WRITING' as const
   }));
+}
+
+/** Stage 3 real-project join preflight: server reads only, no sample records.
+ * Teacher verifies this paper's class, public scope and four-digit index
+ * before distributing invitations. Anonymous student access is tested separately.
+ */
+export async function verifyPersonalNewspaperJoin(
+  ctx:TeacherFirestore,paper:PersonalNewspaper
+):Promise<{schoolId:string;year:number;grade:number;classNum:number;code:string}>{
+  ensureId(paper.id,'신문사');
+  if(!paper.classFolderId||!/^[0-9]{4}$/.test(paper.code))
+    throw Error('신문사 학급 또는 4자리 코드 정보가 없습니다.');
+  ensureId(paper.classFolderId,'학급 보관함');
+  const root=['teachers',ctx.uid] as const;
+  const [privateDoc,publicDoc,folderDoc,codeDoc]=await Promise.all([
+    getDocFromServer(doc(ctx.db,...root,'newspapers',paper.id)),
+    getDocFromServer(doc(ctx.db,...root,'publicPapers',paper.id)),
+    getDocFromServer(doc(ctx.db,...root,'classrooms',paper.classFolderId)),
+    getDocFromServer(doc(ctx.db,...root,'newspaperCodes',paper.code))
+  ]);
+  if(!privateDoc.exists()||!publicDoc.exists()||!folderDoc.exists()||!codeDoc.exists())
+    throw Error('신문사·학급·공개 정보 또는 코드 등록이 누락됐습니다.');
+  const owner=privateDoc.data(),visible=publicDoc.data(),folder=folderDoc.data();
+  if(owner.teacherId!==ctx.uid||owner.classFolderId!==paper.classFolderId||
+     owner.schoolId!==paper.schoolId||owner.code!==paper.code||
+     codeDoc.data().newspaperId!==paper.id||
+     visible.schoolId!==owner.schoolId||
+     visible.year!==folder.year||visible.grade!==folder.grade||
+     visible.classNum!==folder.classNum||
+     owner.year!==folder.year||owner.grade!==folder.grade||
+     owner.classNum!==folder.classNum)
+    throw Error('학교·학년·반 또는 신문사 코드 연결이 일치하지 않습니다.');
+  return {schoolId:owner.schoolId,year:folder.year,grade:folder.grade,
+    classNum:folder.classNum,code:paper.code};
 }
 
 /** School-year/class "folders" are Firestore documents, not physical directories.
