@@ -84,10 +84,12 @@ export async function saveEditorialLayout(
     if(version!==expectedVersion)throw Error('신문이 다른 화면에서 변경되었습니다. 새로고침 후 다시 편집해 주세요.');
     if(current.status==='PUBLISHED')throw Error('이미 발간된 신문은 편집할 수 없습니다.');
     const ids=new Set<string>();
-    const stored=await tx.get(collection(ctx.db,'teachers',ctx.uid,'newspapers',paperId,'articles'));
-    for(const entry of stored.docs){
-      if(entry.data().submitted===true)ids.add(entry.id);
-    }
+    const articleRefs=items.map(item=>doc(ctx.db,'teachers',ctx.uid,'newspapers',paperId,'articles',item.articleId));
+    // Firestore web transactions read documents (not collection queries).
+    const stored=await Promise.all(articleRefs.map(articleRef=>tx.get(articleRef)));
+    stored.forEach((entry,index)=>{
+      if(entry.exists() && entry.data().submitted===true)ids.add(items[index].articleId);
+    });
     const valid=validateLayout(items,ids);
     tx.update(ref,{layoutItems:valid,status:'EDITING',version:version+1,
       updatedAt:serverTimestamp()});
