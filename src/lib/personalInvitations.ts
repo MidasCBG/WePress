@@ -12,6 +12,7 @@ export type StudentInvitation = {
   projectId:string; teacherUid:string; schoolId:string; classFolderId:string;
   newspaperId:string; studentUid:string|null; status:'open'|'claimed'|'revoked';
   expiresAt:Timestamp;
+  accessExpiresAt:Timestamp;
 };
 
 export async function createStudentInvitation(
@@ -31,6 +32,7 @@ export async function createStudentInvitation(
     schoolId:paper.data().schoolId,classFolderId:paper.data().classFolderId,
     newspaperId:paperId,status:'open',studentUid:null,
     expiresAt:Timestamp.fromMillis(Date.now()+ttlHours*3600000),
+    accessExpiresAt:Timestamp.fromMillis(Date.now()+90*24*3600000),
   };
   await setDoc(invitation,item);
   return invitation.id;
