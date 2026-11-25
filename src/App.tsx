@@ -1167,9 +1167,9 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast, teacherEnt
           {/* 2단계: 역할 선택 (기본: 학생) */}
           <div className="space-y-2">
             <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-              2단계 · 역할 선택 및 이름 입력
+              {teacherEntry?'교사 정보 입력':'2단계 · 역할 선택 및 이름 입력'}
             </label>
-            <div className="grid grid-cols-2 gap-3">
+            <div className={teacherEntry?'hidden':'grid grid-cols-2 gap-3'}>
               <button
                 type="button"
                 onClick={() => setRole('STUDENT')}
