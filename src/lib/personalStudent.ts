@@ -66,6 +66,8 @@ async function claimPersonalInvitationOnce(
     tx.update(inviteRef,{status:'claimed',studentUid:user.uid});
     return {...record,status:'claimed',studentUid:user.uid};
   });
+  if(!invite.accessExpiresAt?.toMillis || invite.accessExpiresAt.toMillis()<=Date.now())
+    throw Error('학생 이용 기간이 만료되었습니다. 교사에게 새 초대를 요청하세요.');
   const accessRef=doc(db,'teachers',link.teacherUid,'studentAccess',user.uid);
   const existing=await getDoc(accessRef);
   if(existing.exists()){
@@ -77,7 +79,7 @@ async function claimPersonalInvitationOnce(
     await setDoc(accessRef,{
       invitationId:link.inviteId,
       newspaperId:invite.newspaperId,
-      active:true,expiresAt:invite.expiresAt
+      active:true,expiresAt:invite.accessExpiresAt
     });
   }
   const paper=await getDoc(doc(db,'teachers',link.teacherUid,'newspapers',invite.newspaperId));
