@@ -183,7 +183,7 @@ export async function createPersonalNewspapers(
         ...(folder?{year:folder.year,grade:folder.grade,classNum:folder.classNum}:{}),
         updatedAt:serverTimestamp(),
       });
-      transaction.set(codeRefs[index], {newspaperId:item.id, createdAt:serverTimestamp()});
+      transaction.set(codeRefs[index], {newspaperId:item.id, classFolderId:draft.classFolderId||null, createdAt:serverTimestamp()});
     });
     transaction.set(receiptRef, {
       schoolId: draft.schoolId, classFolderId:draft.classFolderId||null,
