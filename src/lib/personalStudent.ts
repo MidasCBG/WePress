@@ -92,19 +92,21 @@ export async function getMyPersonalArticle(ctx:StudentPersonalContext){
     'newspapers',ctx.paperId,'articles',ctx.uid);
   const snapshot=await getDoc(ref);
   return snapshot.exists()?snapshot.data() as {
-    title:string;content:string;submitted:boolean;teacherFeedback?:string
+    title:string;subtitle?:string;content:string;submitted:boolean;teacherFeedback?:string
   }:null;
 }
 
 export async function saveMyPersonalArticle(ctx:StudentPersonalContext,values:{
-  title:string;content:string;submitted:boolean
+  title:string;subtitle?:string;content:string;submitted:boolean
 }):Promise<void>{
   const title=values.title.trim();
   if(!title||title.length>200)throw Error('기사 제목은 1~200자로 입력해 주세요.');
+  const subtitle=(values.subtitle||'').trim();
+  if(subtitle.length>250)throw Error('부제목은 최대 250자까지 입력할 수 있습니다.');
   if(values.content.length>100000)throw Error('본문은 100,000자 이하여야 합니다.');
   await setDoc(doc(ctx.db,'teachers',ctx.link.teacherUid,
     'newspapers',ctx.paperId,'articles',ctx.uid),{
-    authorUid:ctx.uid,title,content:values.content,
+    authorUid:ctx.uid,title,subtitle,content:values.content,
     submitted:Boolean(values.submitted),updatedAt:serverTimestamp()
   },{merge:true});
 }
