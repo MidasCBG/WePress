@@ -41,7 +41,7 @@ export default function ClassroomEntry(){
     finally{setBusy(false);}
   };
   if(route)return <ClassroomStudentLobby route={route} name={name.trim()} onExit={()=>setRoute(null)}/>;
-  if(mode==='teacher')return <App/>;
+  if(mode==='teacher')return <App teacherEntry/>;
   return <main className="min-h-screen bg-stone-100 p-5 flex items-center justify-center">
     <section className="w-full max-w-lg bg-white rounded-2xl shadow border p-6 space-y-4">
       <p className="text-xs text-indigo-700 font-extrabold">WePress · 우리 반 신문</p>
