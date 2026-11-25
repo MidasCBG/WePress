@@ -163,6 +163,9 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   };
   const submitted=data?.articles.filter(a=>a.submitted)||[];
   const changed=!!data&&JSON.stringify(items)!==JSON.stringify(data.items);
+  const printArticles=data?.status==='PUBLISHED' && data.items.length>0
+    ? data.items.map(item=>data.articles.find(article=>article.id===item.articleId)).filter((article):article is NonNullable<typeof article>=>!!article&&article.submitted)
+    : data?.articles.filter(article=>article.submitted)||[];
   return <section className="rounded-xl bg-white border border-indigo-200 p-4 space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div>
@@ -175,7 +178,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         <button type="button" disabled={busy} onClick={()=>void refresh()} className="rounded-lg border px-3 py-2 text-xs font-bold flex items-center gap-1">
           <RefreshCcw className="w-4 h-4"/> 새로고침
         </button>
-        <button type="button" disabled={!data||busy} onClick={()=>window.print()}
+        <button type="button" disabled={!data||busy||changed||remoteUpdate} onClick={()=>window.print()}
           className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold flex items-center gap-1 disabled:opacity-40">
           <Printer className="w-4 h-4"/> 원고 모음 인쇄·PDF
         </button>
@@ -326,12 +329,12 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         <p className="text-center text-xs mt-2">WePress · 원고 모음 인쇄본 · {new Date().toLocaleDateString('ko-KR')}</p>
       </header>
       <div className="paper-articles">
-        {data.articles.filter(a=>a.submitted).map(a=><article key={a.id} className="paper-story">
+        {printArticles.map(a=><article key={a.id} className="paper-story">
           <h2 className="font-serif font-black text-lg mb-2">{a.title}</h2>
           <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{a.content}</p>
         </article>)}
       </div>
-      {data.articles.filter(a=>a.submitted).length===0&&<p>제출된 원고가 없습니다.</p>}
+      {printArticles.length===0&&<p>인쇄할 제출 원고가 없습니다.</p>}
     </div>}
   </section>;
 }
