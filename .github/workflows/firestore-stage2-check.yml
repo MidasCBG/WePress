@@ -1,6 +1,9 @@
 name: WePress Firestore Stage 2 Check
 
 on:
+  push:
+    branches:
+      - feature/personal-firestore-stage2
   pull_request:
     paths:
       - 'src/**'
@@ -28,6 +31,17 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Build
         run: npm run build
+      - name: Install headless Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Real browser A4 PDF rendering tests
+        run: npm run test:print-browser
+      - name: Upload A4 PDF and screenshot for review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wepress-stage2-a4-print
+          path: artifacts/stage2/
+          if-no-files-found: ignore
       - name: Student session authorization tests
         run: node --test tests/studentAccess.test.mjs
       - name: Firebase emulator security tests
