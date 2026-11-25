@@ -21,6 +21,7 @@ export type EditorialSnapshot={
 };
 export type EditorialArticle={
   id:string;authorUid:string;title:string;content:string;submitted:boolean;
+  teacherFeedback?:string;
 };
 
 export function validateLayout(items:PaperLayoutItem[],ids:Set<string>):PaperLayoutItem[]{
@@ -59,6 +60,7 @@ export async function loadEditorialSnapshot(ctx:TeacherFirestore,paperId:string)
       title:String(value.title||''),
       content:String(value.content||''),
       submitted:value.submitted===true,
+      teacherFeedback:typeof value.teacherFeedback==='string'?value.teacherFeedback:undefined,
     };
   });
   const value=paper.data();
