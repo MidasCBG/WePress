@@ -69,8 +69,10 @@ test('atomic creation writes exactly two papers and request replay writes zero',
     firebase:{sign_in_provider:'google.com'}
   }).firestore();
   const ctx={uid:'teacher-uid-a',projectId,db,user:{uid:'teacher-uid-a'}} as any;
+  const folderRef=doc(db,'teachers','teacher-uid-a','classrooms','2027-g6-c3');
+  await setDoc(folderRef,{id:'2027-g6-c3',year:2027,grade:6,classNum:3});
   const draft={
-    schoolId:'test-school', teacherName:'Teacher',
+    classFolderId:'2027-g6-c3', schoolId:'test-school', teacherName:'Teacher',
     teacherType:'HOMEROOM',grade:6,classNum:3,
   };
   const requestId=crypto.randomUUID();
@@ -83,6 +85,7 @@ test('atomic creation writes exactly two papers and request replay writes zero',
   assert.deepEqual(again.map(x=>x.id),created.map(x=>x.id));
   assert.equal((await getDocs(papersRef)).size,2);
   await assert.rejects(()=>createPersonalNewspapers(ctx,draft,9,requestId));
+  await assert.rejects(()=>createPersonalNewspapers(ctx,{...draft,classFolderId:'2028-g5-c1'},1,crypto.randomUUID()));
 
   const next=await createPersonalNewspapers(ctx,draft,9,crypto.randomUUID());
   assert.equal(next.length,9);
@@ -95,7 +98,7 @@ test('teacher can save article and layout while another teacher cannot read them
   }).firestore();
   const ctx={uid:'teacher-uid-a',projectId,db,user:{uid:'teacher-uid-a'}} as any;
   const [paper]=await createPersonalNewspapers(ctx,{
-    schoolId:'test-school',teacherName:'Teacher',
+    classFolderId:'2027-g6-c3',schoolId:'test-school',teacherName:'Teacher',
     teacherType:'HOMEROOM',grade:6,classNum:3
   },1,crypto.randomUUID());
   await savePersonalArticle(ctx,{
