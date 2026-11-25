@@ -3,6 +3,7 @@ import {collection,doc,getDoc,getDocs,onSnapshot,updateDoc} from 'firebase/fires
 import {ArrowDown,ArrowUp,CheckCircle2,Printer,RefreshCcw,RotateCcw} from 'lucide-react';
 import {connectTeacherFirestore,type PersonalNewspaper} from './lib/personalFirestore';
 import {getFirebaseConnection} from './lib/firebaseProvisioning';
+import {listStudentInvitations,revokeStudentInvitation,type TeacherInvitationRecord} from './lib/personalInvitations';
 import {
   loadEditorialSnapshot,saveEditorialLayout,publishEditorial,initialLayout,correctEditorialArticle,requestArticleRevision,
   type EditorialSnapshot,type PaperLayoutItem,
@@ -18,6 +19,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const [items,setItems]=useState<PaperLayoutItem[]>([]);
   const [busy,setBusy]=useState(false);
   const [sessions,setSessions]=useState<Array<{uid:string;active:boolean}>>([]);
+  const [invitations,setInvitations]=useState<TeacherInvitationRecord[]>([]);
   const [error,setError]=useState('');
   const [remoteUpdate,setRemoteUpdate]=useState(false);
   const [editingId,setEditingId]=useState<string|null>(null);
@@ -35,11 +37,13 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     setBusy(true);setError('');
     try{
       const ctx=await connect();
-      const [snapshot,access]=await Promise.all([
+      const [snapshot,access,invitationList]=await Promise.all([
         loadEditorialSnapshot(ctx,paper.id),
         getDocs(collection(ctx.db,'teachers',ctx.uid,'studentAccess')),
+        listStudentInvitations(ctx,paper.id),
       ]);
       setData(snapshot);setItems(snapshot.items);setRemoteUpdate(false);
+      setInvitations(invitationList);
       setEditingId(null);setFeedbackId(null);
       setSessions(access.docs.filter(d=>d.data().newspaperId===paper.id)
         .map(d=>({uid:d.id,active:d.data().active===true})));
@@ -144,6 +148,19 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       setFeedbackId(null);setFeedbackText('');
       showToast('학생 기사에 수정 요청을 전달했습니다.','success');
     }catch(e:any){setError(e.message||'수정 요청에 실패했습니다.');}
+    finally{setBusy(false);}
+  };
+  const revokeInvite=async(invitation:TeacherInvitationRecord)=>{
+    if(!window.confirm('이 학생 초대 링크를 무효화하시겠습니까? 이미 입장한 학생이면 접속 권한도 해제됩니다.'))return;
+    setBusy(true);setError('');
+    try{
+      const ctx=await connect();
+      await revokeStudentInvitation(ctx,paper.id,invitation.id);
+      setInvitations(await listStudentInvitations(ctx,paper.id));
+      if(invitation.studentUid)setSessions(previous=>previous.map(item=>
+        item.uid===invitation.studentUid?{...item,active:false}:item));
+      showToast('학생 초대 링크와 연결된 접속 권한을 해제했습니다.','success');
+    }catch(e:any){setError(e?.message||'초대 취소에 실패했습니다.');}
     finally{setBusy(false);}
   };
   const revoke=async(uid:string)=>{
@@ -291,6 +308,25 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
           <CheckCircle2 className="w-4 h-4"/> 교사 최종 발간
         </button>
         {changed&&<p className="text-xs text-amber-800">배치 변경 사항을 저장해야 발간할 수 있습니다.</p>}
+      </div>
+      <div className="rounded-lg bg-indigo-50 border border-indigo-100 p-3 space-y-2">
+        <h5 className="text-xs font-bold text-indigo-950">학생 초대 관리 · {invitations.length}개</h5>
+        {invitations.length===0&&<p className="text-xs text-slate-500">발급한 초대 링크가 없습니다.</p>}
+        {invitations.map(invitation=><div key={invitation.id}
+          className="flex flex-wrap items-center justify-between gap-2 bg-white rounded-lg border border-indigo-100 p-2 text-xs">
+          <div className="space-y-1">
+            <div className="font-semibold">{invitation.status==='revoked'?'취소됨':invitation.status==='claimed'?'학생 입장 완료':'발급됨'}</div>
+            <p className="text-slate-500">
+              {invitation.status==='open'?'링크 만료': '최초 링크 만료'}:
+              {' '}{invitation.expiresAt?.toDate?.().toLocaleString('ko-KR')||'확인 필요'}
+            </p>
+          </div>
+          {invitation.status!=='revoked'&&
+            <button type="button" disabled={busy} onClick={()=>void revokeInvite(invitation)}
+              className="rounded border border-rose-300 text-rose-900 px-2 py-1 disabled:opacity-40">
+              초대·접속 취소
+            </button>}
+        </div>)}
       </div>
       <div className="rounded-lg bg-slate-50 border p-3 space-y-2">
         <h5 className="text-xs font-bold">학생 접속 {sessions.length}개</h5>
