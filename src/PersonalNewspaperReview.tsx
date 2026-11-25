@@ -10,6 +10,7 @@ import {defaultDesign,compressMastheadLogo,type NewspaperDesign} from './lib/per
 import {type NewspaperSlot,createNewspaperSlots,migrateToSlots,slotArticles,assignArticle,vacateSlot,restoreReserved,resizeSlotEdge} from './lib/personalSlots';
 import {snapLayout,placeArticle,removeArticle,fontSizeForArticle,estimateOverflow} from './lib/personalMagneticLayout';
 import {buildSharedPreview} from './lib/personalSharedPreview';
+import {type EditorAssignment,type EditorCommittedDesign,normalizeSharedView,editingIsActive} from './lib/personalEditorWorkspace';
 import {setPersonalStudentEditor,readEditorProposal,applyEditorProposal,dismissEditorProposal,type EditorProposal} from './lib/personalEditorDelegation';
 import {listTeacherArticlePhotos} from './lib/personalPhotos';
 import {
@@ -36,6 +37,8 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const [busy,setBusy]=useState(false);
   const [sessions,setSessions]=useState<Array<{uid:string;active:boolean;role:string}>>([]);
   const [editorProposal,setEditorProposal]=useState<EditorProposal|null>(null);
+  const [studentEditor,setStudentEditor]=useState<EditorAssignment|null>(null);
+  const [studentDesign,setStudentDesign]=useState<EditorCommittedDesign|null>(null);
   const [invitations,setInvitations]=useState<TeacherInvitationRecord[]>([]);
   const [error,setError]=useState('');
   const [remoteUpdate,setRemoteUpdate]=useState(false);
@@ -111,6 +114,42 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     }).catch(()=>{});
     return ()=>{disposed=true;stop?.();};
   },[connect,paper.id]);
+
+  useEffect(()=>{
+    let stops:Array<()=>void>=[];
+    let stopped=false;
+    void connect().then(ctx=>{
+      if(stopped)return;
+      stops=[
+        onSnapshot(doc(ctx.db,'teachers',ctx.uid,'editorAssignments',paper.id),snapshot=>{
+          setStudentEditor(snapshot.exists()?snapshot.data() as EditorAssignment:null);
+        }),
+        onSnapshot(doc(ctx.db,'teachers',ctx.uid,'editorViews',paper.id),snapshot=>{
+          setStudentDesign(snapshot.exists()?snapshot.data() as EditorCommittedDesign:null);
+        }),
+      ];
+    }).catch(()=>{});
+    return ()=>{stopped=true;stops.forEach(stop=>stop());};
+  },[connect,paper.id]);
+  const applyStudentDesign=async()=>{
+    if(!data||!studentDesign||busy||changed||remoteUpdate)return;
+    if(!window.confirm('학생 편집장이 마지막으로 저장한 지면을 공식 신문에 적용하시겠습니까?'))return;
+    setBusy(true);setError('');
+    try{
+      const baseline=buildSharedPreview(data.articles,data.items,data.design,data.slots,data.version);
+      if(studentDesign.baseVersion!==data.version)
+        throw Error('신문 원고가 바뀌었습니다. 편집장에게 새 지면을 저장하도록 요청해 주세요.');
+      const merged=normalizeSharedView(baseline,studentDesign);
+      if(!merged.slots?.length)throw Error('저장된 지면 영역이 없습니다.');
+      const updatedSlots=merged.slots.map(s=>({...s,reservedArticleId:null}));
+      const updatedDesign={masthead:merged.masthead,fonts:merged.fonts};
+      const ctx=await connect();
+      await saveEditorialLayout(ctx,paper.id,slotArticles(updatedSlots),data.version,updatedDesign,updatedSlots);
+      await refresh();
+      showToast('학생 편집장의 저장본을 공식 신문에 적용했습니다.','success');
+    }catch(e:any){setError(e?.message||'편집장 저장본 적용에 실패했습니다.');}
+    finally{setBusy(false);}
+  };
 
   const toggleShare=async()=>{
     if(!data||!design||shareBusy||remoteUpdate)return;
@@ -544,31 +583,31 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
             </button>}
         </div>)}
       </div>
-      <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-3 space-y-2">
-        <h5 className="font-extrabold text-sm text-indigo-950">학생 편집장 제안 검토</h5>
-        <p className="text-xs text-indigo-900">편집장으로 지정된 학생은 기사 두 영역의 위치 교환을 제안할 수 있습니다. 교사의 승인 전에는 실제 지면에 반영되지 않습니다.</p>
-        {editorProposal?<div className="rounded-lg border bg-white p-3 space-y-2">
-          <p className="text-xs font-semibold">{editorProposal.fromSlot.replace('slot-','')}번 영역 ↔ {editorProposal.toSlot.replace('slot-','')}번 영역</p>
-          {editorProposal.note&&<p className="text-xs whitespace-pre-wrap">{editorProposal.note}</p>}
-          <div className="flex gap-2">
-            <button type="button" disabled={busy||changed||remoteUpdate||data?.status==='PUBLISHED'}
-              onClick={()=>void reviewEditorProposal(true)}
-              className="rounded-lg bg-indigo-900 text-white px-3 py-2 text-xs disabled:opacity-40">교환 승인</button>
-            <button type="button" disabled={busy} onClick={()=>void reviewEditorProposal(false)}
-              className="rounded-lg border px-3 py-2 text-xs disabled:opacity-40">제안 반려</button>
-          </div>
-        </div>:<p className="text-xs text-slate-500">검토할 제안이 없습니다. 새 제안이 오면 [새로고침]을 눌러 주세요.</p>}
+      <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 space-y-2">
+        <h5 className="font-extrabold text-sm text-indigo-950">모둠 자율 편집장</h5>
+        <p className="text-xs text-indigo-900">
+          기사를 제출한 학생 중 희망자가 편집장을 맡습니다. 모둠에서 정한 후 학생 화면에서 신청하고, 필요하면 다른 제출 학생에게 넘길 수 있습니다.
+        </p>
+        <p className="text-xs">
+          {studentEditor?'현재 편집장이 있습니다.':'아직 편집장이 없습니다.'}
+          {editingIsActive(studentEditor)&&' · 신문 편집 중'}
+        </p>
+        {studentDesign&&<div className="rounded-lg border bg-white p-3 space-y-2">
+          <p className="font-bold text-xs">편집장이 저장 및 공유한 지면 버전 {studentDesign.revision}</p>
+          <p className="text-xs text-slate-600">학생들은 저장된 결과를 즉시 확인합니다. 교사는 인쇄·발간에 사용할 공식 지면에 적용할 수 있습니다.</p>
+          <button type="button" disabled={busy||changed||remoteUpdate||data?.status==='PUBLISHED'}
+            onClick={()=>void applyStudentDesign()}
+            className="rounded-lg bg-indigo-900 px-3 py-2 text-white text-xs font-bold disabled:opacity-40">
+            편집장 저장본 공식 신문에 적용
+          </button>
+        </div>}
       </div>
       <div className="rounded-lg bg-slate-50 border p-3 space-y-2">
         <h5 className="text-xs font-bold">학생 접속 {sessions.length}개</h5>
         {sessions.map(student=><div key={student.uid} className="flex gap-2 items-center text-xs">
           <span className="font-mono">{student.uid.slice(0,10)}…</span>
           <span>{student.active?'허용 중':'해제됨'}</span>
-          <span className="text-indigo-900 font-semibold">{student.role==='EDITOR'?'편집장':'기자'}</span>
-          {student.active&&<button type="button" disabled={busy} onClick={()=>void changeEditor(student.uid,student.role!=='EDITOR')}
-            className="rounded border border-indigo-300 bg-white text-indigo-900 px-2 py-1 disabled:opacity-40">
-            {student.role==='EDITOR'?'편집장 해제':'편집장 지정'}
-          </button>}
+
           {student.active&&<button type="button" disabled={busy} onClick={()=>revoke(student.uid)}
             className="rounded border border-rose-300 bg-white text-rose-800 px-2 py-1 disabled:opacity-40">접속 해제</button>}
         </div>)}
