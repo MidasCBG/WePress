@@ -9,6 +9,7 @@ import {initialLayout,loadEditorialSnapshot,saveEditorialLayout,publishEditorial
 import {articleRevisionToken,saveMyPersonalArticle,getMyPersonalArticle} from '../src/lib/personalStudent';
 import {listStudentInvitations,revokeStudentInvitation} from '../src/lib/personalInvitations';
 import {createPersonalSurvey,listPersonalSurveys,getMySurveyAnswer,submitMySurveyAnswer,listTeacherSurveyResults,setSurveyActive,validateSurvey} from '../src/lib/personalSurveys';
+import {validatePreviewImageData,saveMyArticlePhoto,getMyArticlePhoto,deleteMyArticlePhoto,MAX_IMAGE_DATA_URL_CHARS,listTeacherArticlePhotos} from '../src/lib/personalPhotos';
 
 const projectId='demo-wepress-owner-security';
 let env:any;
@@ -483,4 +484,48 @@ test('survey validation rejects duplicate and out-of-range options, school publi
   },1,crypto.randomUUID());
   await updateDoc(doc(owner,'teachers','teacher-uid-a','newspapers',paper.id),{status:'PUBLISHED'});
   await assert.rejects(()=>createPersonalSurvey(ctx,paper.id,'After publishing',['Yes','No']),/이미 발간/);
+});
+
+test('photo previews are accessible only to author and teacher, bounded and frozen after publication',async()=>{
+  const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const student=env.authenticatedContext('photo-student',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const other=env.authenticatedContext('photo-other',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(ctx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',teacherName:'Teacher',
+    teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  const root=['teachers','teacher-uid-a'];
+  const expiresAt=Timestamp.fromMillis(Date.now()+3600000);
+  const accessExpiresAt=Timestamp.fromMillis(Date.now()+86400000);
+  await setDoc(doc(owner,...root,'invitations','photo-invite'),{
+    projectId,teacherUid:'teacher-uid-a',schoolId:'test-school',
+    classFolderId:'2027-g6-c3',newspaperId:paper.id,
+    status:'claimed',studentUid:'photo-student',expiresAt,accessExpiresAt
+  });
+  await setDoc(doc(owner,...root,'studentAccess','photo-student'),{
+    invitationId:'photo-invite',newspaperId:paper.id,active:true,expiresAt:accessExpiresAt
+  });
+  const personal={uid:'photo-student',paperId:paper.id,db:student,
+    link:{teacherUid:'teacher-uid-a'}} as any;
+  const preview='data:image/jpeg;base64,'+'a'.repeat(96);
+  validatePreviewImageData(preview);
+  assert.throws(()=>validatePreviewImageData('data:image/svg+xml;base64,PHN2Zz4='));
+  assert.throws(()=>validatePreviewImageData('data:image/jpeg;base64,'+'a'.repeat(MAX_IMAGE_DATA_URL_CHARS)));
+  await saveMyArticlePhoto(personal,preview);
+  assert.equal(await getMyArticlePhoto(personal),preview);
+  assert.equal((await listTeacherArticlePhotos(ctx,paper.id)).length,1);
+  await assertFails(getDoc(doc(other,...root,'newspapers',paper.id,'articleImages','photo-student')));
+  await assertFails(getDocs(collection(student,...root,'newspapers',paper.id,'articleImages')));
+  await assertFails(setDoc(doc(student,...root,'newspapers',paper.id,'articleImages','photo-other'),{
+    dataUrl:preview,updatedAt:serverTimestamp()
+  }));
+  await assertFails(setDoc(doc(student,...root,'newspapers',paper.id,'articleImages','photo-student'),{
+    dataUrl:'data:image/png;base64,aGVsbG8=',updatedAt:serverTimestamp()
+  }));
+  await updateDoc(doc(owner,...root,'newspapers',paper.id),{status:'PUBLISHED'});
+  await assertFails(setDoc(doc(student,...root,'newspapers',paper.id,'articleImages','photo-student'),{
+    dataUrl:preview,updatedAt:serverTimestamp()
+  }));
+  await assert.rejects(()=>deleteMyArticlePhoto(personal));
 });
