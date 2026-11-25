@@ -7,6 +7,7 @@ import {
 } from './lib/personalStudent';
 import {draftKey,loadStudentDraft,saveStudentDraft,clearStudentDraft,downloadStudentDraft,parseStudentBackup} from './lib/studentDraft';
 import InvitedStudentSurveys from './InvitedStudentSurveys';
+import {compressArticlePhoto,getMyArticlePhoto,saveMyArticlePhoto,deleteMyArticlePhoto} from './lib/personalPhotos';
 
 export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
   const [ctx,setCtx]=useState<StudentPersonalContext|null>(null);
@@ -25,6 +26,9 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
   const [dirty,setDirty]=useState(false);
   const [localRecovery,setLocalRecovery]=useState<any|null>(null);
   const [saveMessage,setSaveMessage]=useState('');
+  const [photo,setPhoto]=useState<string|null>(null);
+  const [photoBusy,setPhotoBusy]=useState(false);
+  const photoInput=useRef<HTMLInputElement|null>(null);
   const importRef=useRef<HTMLInputElement|null>(null);
   const localKey=ctx?draftKey(ctx.link.projectId,ctx.paperId,ctx.uid):'';
   useEffect(()=>{
@@ -32,9 +36,10 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
     (async()=>{
       try{
         const result=await claimPersonalInvitation(encoded);
-        const article=await getMyPersonalArticle(result);
+        const [article,photoUrl]=await Promise.all([getMyPersonalArticle(result),getMyArticlePhoto(result)]);
         if(disposed)return;
         setCtx(result);
+        setPhoto(photoUrl);
         setTitle(article?.title||'');
         setSubtitle(article?.subtitle||'');
         setContent(article?.content||'');
@@ -106,6 +111,27 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
       setDirty(true);setLocalRecovery(null);setSaveMessage('작업본을 불러왔습니다. 서버에 저장해 주세요.');
     }catch(e:any){setError(e?.message||'작업본을 불러오지 못했습니다.');}
     finally{if(importRef.current)importRef.current.value='';}
+  };
+  const uploadPhoto=async(file:File|null)=>{
+    if(!ctx||!file||photoBusy||published||revoked)return;
+    setPhotoBusy(true);setError('');
+    try{
+      const preview=await compressArticlePhoto(file);
+      await saveMyArticlePhoto(ctx,preview);
+      setPhoto(preview);
+      setSaveMessage('작은 사진 미리보기가 개인 저장 공간에 저장됐습니다.');
+    }catch(e:any){setError(e?.message||'사진 저장에 실패했습니다.');}
+    finally{setPhotoBusy(false);if(photoInput.current)photoInput.current.value='';}
+  };
+  const removePhoto=async()=>{
+    if(!ctx||photoBusy||published||revoked)return;
+    if(!window.confirm('이 기사에 첨부한 사진 미리보기를 삭제하시겠습니까?'))return;
+    setPhotoBusy(true);setError('');
+    try{
+      await deleteMyArticlePhoto(ctx);
+      setPhoto(null);setSaveMessage('사진을 삭제했습니다.');
+    }catch(e:any){setError(e?.message||'사진 삭제에 실패했습니다.');}
+    finally{setPhotoBusy(false);}
   };
   const save=async(final:boolean)=>{
     if(!ctx||busy||published||revoked)return;
@@ -198,6 +224,21 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
                 onChange={e=>void importDraft(e.target.files?.[0]||null)}/>
             </div>
           </div>
+          <section className="border-t border-slate-200 pt-4 space-y-2" aria-label="기사 사진">
+            <h2 className="text-sm font-extrabold">기사 사진 (작은 미리보기 1장)</h2>
+            <p className="text-xs text-slate-600">이미지는 자동으로 작은 JPEG 미리보기로 줄여 저장합니다. 원본 화질·용량 그대로 보관하는 기능은 아닙니다. 사진에 다른 학생의 얼굴이나 개인정보가 있다면 동의를 먼저 확인해 주세요.</p>
+            {photo&&<img src={photo} alt="내 기사에 첨부한 사진" className="max-w-full max-h-64 object-contain rounded-lg border border-slate-200"/>}
+            <div className="flex gap-2 flex-wrap">
+              <button type="button" disabled={photoBusy||published||revoked} onClick={()=>photoInput.current?.click()}
+                className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold disabled:opacity-40">
+                {photoBusy?'사진 처리 중…':photo?'사진 교체':'사진 추가'}
+              </button>
+              {photo&&<button type="button" disabled={photoBusy||published||revoked} onClick={()=>void removePhoto()}
+                className="rounded-lg border border-rose-200 px-3 py-2 text-xs text-rose-800 disabled:opacity-40">사진 삭제</button>}
+              <input ref={photoInput} type="file" accept="image/jpeg,image/png,image/webp"
+                className="hidden" onChange={e=>void uploadPhoto(e.target.files?.[0]||null)}/>
+            </div>
+          </section>
           <InvitedStudentSurveys ctx={ctx} disabled={busy||published||revoked}/>
           <p className="text-xs text-slate-500">이 기자 화면은 개인 Firestore에 글을 저장합니다. 초대 링크를 사용한 브라우저의 익명 인증 계정에 연결되며, 다른 브라우저에서는 이어쓰기를 보장하지 않습니다. 사진·지면 공동 편집은 아직 연결되지 않았습니다.</p>
         </>}
