@@ -4,7 +4,7 @@ import {ArrowDown,ArrowUp,CheckCircle2,RefreshCcw,RotateCcw} from 'lucide-react'
 import {connectTeacherFirestore,type PersonalNewspaper} from './lib/personalFirestore';
 import {getFirebaseConnection} from './lib/firebaseProvisioning';
 import {
-  loadEditorialSnapshot,saveEditorialLayout,publishEditorial,initialLayout,correctEditorialArticle,
+  loadEditorialSnapshot,saveEditorialLayout,publishEditorial,initialLayout,correctEditorialArticle,requestArticleRevision,
   type EditorialSnapshot,type PaperLayoutItem,
 } from './lib/personalEditorial';
 
@@ -22,6 +22,8 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const [editingId,setEditingId]=useState<string|null>(null);
   const [editTitle,setEditTitle]=useState('');
   const [editBody,setEditBody]=useState('');
+  const [feedbackId,setFeedbackId]=useState<string|null>(null);
+  const [feedbackText,setFeedbackText]=useState('');
   const connect=useCallback(async()=>{
     const connection=getFirebaseConnection(session.userId);
     if(!connection||connection.status!=='READY'||!session.googleCredential)
@@ -37,7 +39,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         getDocs(collection(ctx.db,'teachers',ctx.uid,'studentAccess')),
       ]);
       setData(snapshot);setItems(snapshot.items);
-      setEditingId(null);
+      setEditingId(null);setFeedbackId(null);
       setSessions(access.docs.filter(d=>d.data().newspaperId===paper.id)
         .map(d=>({uid:d.id,active:d.data().active===true})));
     }catch(e:any){setError(e.message||'자료를 불러오지 못했습니다.');}
@@ -103,6 +105,19 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     }catch(e:any){setError(e.message||'수정에 실패했습니다.');}
     finally{setBusy(false);}
   };
+  const requestRevision=async()=>{
+    if(!data||!feedbackId||busy)return;
+    setBusy(true);setError('');
+    try{
+      const ctx=await connect();
+      const version=await requestArticleRevision(ctx,paper.id,feedbackId,feedbackText,data.version);
+      setData({...data,version,status:'REVISION',articles:data.articles.map(article=>
+        article.id===feedbackId?{...article,submitted:false,teacherFeedback:feedbackText.trim()}:article)});
+      setFeedbackId(null);setFeedbackText('');
+      showToast('학생 기사에 수정 요청을 전달했습니다.','success');
+    }catch(e:any){setError(e.message||'수정 요청에 실패했습니다.');}
+    finally{setBusy(false);}
+  };
   const revoke=async(uid:string)=>{
     if(!window.confirm('이 학생의 신문사 접근을 종료하시겠습니까? 작성한 원고는 보존됩니다.'))return;
     setBusy(true);setError('');
@@ -155,12 +170,32 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
                 </div>}
             </div>
             <p className="text-[11px] text-slate-600 whitespace-pre-wrap break-words max-h-20 overflow-y-auto">{article.content}</p>
-            {data.status!=='PUBLISHED'&&<button type="button" disabled={busy||changed}
-              onClick={()=>{setEditingId(article.id);setEditTitle(article.title);setEditBody(article.content);}}
-              className="border rounded-lg px-2 py-1 text-[11px] font-bold disabled:opacity-40">
-              기사 내용 교정
-            </button>}
+            {article.teacherFeedback&&<p className="rounded bg-amber-50 p-2 text-[11px] text-amber-900 whitespace-pre-wrap">{article.teacherFeedback}</p>}
+            {data.status!=='PUBLISHED'&&<div className="flex flex-wrap gap-2">
+              <button type="button" disabled={busy||changed}
+                onClick={()=>{setEditingId(article.id);setFeedbackId(null);setEditTitle(article.title);setEditBody(article.content);}}
+                className="border rounded-lg px-2 py-1 text-[11px] font-bold disabled:opacity-40">
+                기사 내용 교정
+              </button>
+              <button type="button" disabled={busy||changed}
+                onClick={()=>{setFeedbackId(article.id);setEditingId(null);setFeedbackText(article.teacherFeedback||'');}}
+                className="border rounded-lg px-2 py-1 text-[11px] font-bold disabled:opacity-40">
+                학생에게 수정 요청
+              </button>
+            </div>}
+          
           </div>)}
+          {feedbackId&&<div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2">
+            <h6 className="text-xs font-extrabold text-amber-900">기사 수정 요청 · 학생 본인에게만 표시</h6>
+            <textarea value={feedbackText} maxLength={2000} onChange={e=>setFeedbackText(e.target.value)}
+              rows={4} className="w-full rounded-lg border p-2 text-xs" aria-label="학생에게 전할 수정 요청"/>
+            <div className="flex gap-2">
+              <button type="button" disabled={busy||!feedbackText.trim()} onClick={requestRevision}
+                className="rounded-lg bg-amber-800 text-white px-3 py-2 text-xs font-bold disabled:opacity-40">수정 요청 보내기</button>
+              <button type="button" disabled={busy} onClick={()=>setFeedbackId(null)}
+                className="rounded-lg border border-amber-200 px-3 py-2 text-xs">취소</button>
+            </div>
+          </div>}
           {editingId&&<div className="rounded-xl border border-indigo-300 bg-indigo-50 p-3 space-y-2">
             <h6 className="text-xs font-extrabold text-indigo-900">기사 교정</h6>
             <input value={editTitle} maxLength={200} onChange={e=>setEditTitle(e.target.value)}
