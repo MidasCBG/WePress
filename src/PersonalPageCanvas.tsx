@@ -1,96 +1,116 @@
-import React,{useRef,useState} from 'react';
+import React,{useRef} from 'react';
 import type {EditorialArticle,PaperLayoutItem} from './lib/personalEditorial';
-import {applyPageAdjustment,type PageOperation} from './lib/personalPageGeometry';
+import type {NewspaperDesign} from './lib/personalDesign';
+import {placeArticle,resizeBoundary,estimateOverflow,fontSizeForArticle,type Boundary} from './lib/personalMagneticLayout';
 
-type DragSession={
-  articleId:string;mode:PageOperation;pointerId:number;
-  startX:number;startY:number;initial:PaperLayoutItem[];
+type EdgeSession={
+  id:string;side:Boundary;pointerId:number;x:number;y:number;original:PaperLayoutItem[];
 };
 
-export default function PersonalPageCanvas({title,articles,items,photos,onChange,disabled}:{
-  title:string;articles:EditorialArticle[];items:PaperLayoutItem[];
-  photos:Record<string,string>;onChange:(items:PaperLayoutItem[])=>void;disabled:boolean;
+export default function PersonalPageCanvas({articles,items,photos,onChange,disabled,design,selected,onSelect}:{
+  articles:EditorialArticle[];items:PaperLayoutItem[];photos:Record<string,string>;
+  onChange:(items:PaperLayoutItem[])=>void;disabled:boolean;
+  design:NewspaperDesign;selected:string|null;onSelect:(id:string|null)=>void;
 }){
   const area=useRef<HTMLDivElement|null>(null);
-  const drag=useRef<DragSession|null>(null);
-  const [selected,setSelected]=useState<string|null>(null);
-  const item=items.find(x=>x.articleId===selected);
-  const operate=(id:string,dx:number,dy:number,mode:PageOperation)=>{
+  const edge=useRef<EdgeSession|null>(null);
+  const {masthead}=design;
+  const moveTo=(id:string,target?:string)=>{
     if(disabled)return;
-    const next=applyPageAdjustment(items,id,dx,dy,mode);
-    if(next!==items)onChange(next);
+    try{onChange(placeArticle(items,id,target));onSelect(id);}catch{/* Full page or stale item is kept unchanged. */}
   };
-  const begin=(event:React.PointerEvent<HTMLDivElement>,id:string,mode:PageOperation)=>{
-    if(disabled||!area.current)return;
+  const onPageDrop=(event:React.DragEvent)=>{
+    event.preventDefault();
+    const id=event.dataTransfer.getData('application/x-wepress-article');
+    if(id&&articles.some(a=>a.id===id&&a.submitted))moveTo(id);
+  };
+  const startEdge=(event:React.PointerEvent<HTMLDivElement>,id:string,side:Boundary)=>{
+    if(disabled)return;
     event.preventDefault();event.stopPropagation();
-    setSelected(id);
-    drag.current={
-      articleId:id,mode,pointerId:event.pointerId,
-      startX:event.clientX,startY:event.clientY,initial:items
-    };
+    edge.current={id,side,pointerId:event.pointerId,x:event.clientX,y:event.clientY,original:items};
     event.currentTarget.setPointerCapture(event.pointerId);
   };
-  const move=(event:React.PointerEvent<HTMLDivElement>)=>{
-    const current=drag.current;
-    if(!current||current.pointerId!==event.pointerId||!area.current||disabled)return;
+  const onEdgeMove=(event:React.PointerEvent<HTMLDivElement>)=>{
+    const current=edge.current;
+    if(!current||current.pointerId!==event.pointerId||!area.current)return;
     const bounds=area.current.getBoundingClientRect();
-    if(bounds.width<=0||bounds.height<=0)return;
-    const dx=100*(event.clientX-current.startX)/bounds.width;
-    const dy=100*(event.clientY-current.startY)/bounds.height;
-    onChange(applyPageAdjustment(current.initial,current.articleId,dx,dy,current.mode));
+    if(!bounds.width||!bounds.height)return;
+    const dx=(event.clientX-current.x)/bounds.width*100;
+    const dy=(event.clientY-current.y)/bounds.height*100;
+    onChange(resizeBoundary(current.original,current.id,current.side,
+      current.side==='left'||current.side==='right'?dx:dy));
   };
-  const stop=(event:React.PointerEvent<HTMLDivElement>)=>{
-    if(drag.current?.pointerId===event.pointerId)drag.current=null;
+  const edgeStop=(event:React.PointerEvent<HTMLDivElement>)=>{
+    if(edge.current?.pointerId===event.pointerId)edge.current=null;
   };
-  return <section className="space-y-2" aria-label="신문 지면 자유 배치">
-    <div className="flex items-center justify-between gap-2">
-      <h5 className="text-xs font-extrabold">지면 미리보기 · 드래그 배치</h5>
-      <span className="text-[11px] text-slate-500">{disabled?'읽기 전용':'기사 이동 또는 우측 하단 손잡이로 크기 변경'}</span>
-    </div>
-    <div className="relative w-full aspect-[1/1.414] border-2 border-slate-300 bg-[#f8f3e8] overflow-hidden">
-      <div className="absolute inset-x-0 top-0 text-center text-sm font-serif font-black py-3 border-b border-stone-500">{title}</div>
-      <div ref={area} className="absolute inset-x-3 top-14 bottom-3 touch-none">
-        {items.map(placement=>{
-          const article=articles.find(a=>a.id===placement.articleId);
-          const active=selected===placement.articleId;
-          return <div key={placement.articleId}
-            onPointerDown={event=>begin(event,placement.articleId,'move')}
-            onPointerMove={move} onPointerUp={stop} onPointerCancel={stop}
-            onClick={()=>setSelected(placement.articleId)}
-            style={{
-              left:placement.x+'%',top:placement.y+'%',
-              width:placement.width+'%',height:placement.height+'%',
-              touchAction:'none',
-            }}
-            className={'absolute overflow-hidden border bg-white/80 p-2 '+
-              (active?'border-indigo-600 ring-2 ring-indigo-200 ':'border-stone-400 ')+
-              (!disabled?'cursor-grab active:cursor-grabbing':'')}>
-            <div className="font-bold text-[11px] break-words">{article?.title||'원고 없음'}</div>
-            {article?.subtitle&&<div className="text-[9px] italic break-words">{article.subtitle}</div>}
-            {photos[placement.articleId]&&<img src={photos[placement.articleId]} alt="" draggable={false}
-              className="w-full max-h-[38%] object-contain mt-1"/>}
-            <p className="text-[9px] whitespace-pre-wrap break-words mt-1">{article?.content||''}</p>
-            {!disabled&&<div onPointerDown={event=>begin(event,placement.articleId,'resize')}
-              role="presentation" title="크기 조절" className="absolute bottom-0 right-0 w-5 h-5 bg-indigo-700 rounded-tl-md cursor-nwse-resize"
-              style={{touchAction:'none'}}>
-              <span className="absolute inset-0 text-center text-white text-xs">↘</span>
-            </div>}
-          </div>;
+  return <section className="space-y-2 min-w-0" aria-label="신문 기사 편집 지면">
+    <p className="text-xs text-slate-600">{disabled?'신문 지면 읽기':'기사 제목 막대를 잡아 다른 기사 위로 놓으면 순서를 바꾸고 빈틈없이 붙습니다. 경계선에 마우스를 대면 크기를 조절할 수 있습니다.'}</p>
+    <div className="w-full aspect-[1/1.414] border border-stone-400 shadow-md overflow-hidden relative"
+      style={{background:masthead.background}} onDragOver={e=>e.preventDefault()} onDrop={onPageDrop}>
+      <div className="absolute inset-x-0 top-0 px-[5%] pt-[4%] pb-[2%] border-b-2" style={{borderColor:masthead.accent,
+        height:'24%',color:masthead.accent,textAlign:masthead.align}}>
+        {masthead.kicker&&<p className="uppercase tracking-widest font-bold text-[10px]">{masthead.kicker}</p>}
+        <div className="font-black leading-tight break-words" style={{fontSize:'clamp(14px,'+(masthead.titleSize/5)+'vw, '+masthead.titleSize+'px)'}}>{masthead.paperTitle}</div>
+        {masthead.tagline&&<p className="text-xs mt-1">{masthead.tagline}</p>}
+        <div className="text-[10px] flex flex-wrap mt-2 gap-x-3" style={{justifyContent:masthead.align==='center'?'center':masthead.align==='right'?'flex-end':'flex-start'}}>
+          {masthead.date&&<span>발간일 {masthead.date}</span>}
+          {masthead.publishers&&<span>발간 {masthead.publishers}</span>}
+        </div>
+      </div>
+      <div ref={area} className="absolute left-[3%] right-[3%] top-[25%] bottom-[2%] touch-none"
+        onDragOver={e=>e.preventDefault()} onDrop={onPageDrop}>
+        {items.map(item=>{
+          const article=articles.find(a=>a.id===item.articleId);
+          const active=selected===item.articleId;
+          const font=fontSizeForArticle(design.fonts,item.articleId);
+          const tooLong=estimateOverflow(article?.content||'',item.height,item.width,font);
+          return <article key={item.articleId} data-article={item.articleId}
+            className={'absolute bg-white/90 border shadow-sm overflow-hidden transition-[left,top,width,height] duration-150 '+
+              (active?'border-indigo-500 ring-1 ring-indigo-300':'border-stone-400')}
+            style={{left:item.x+'%',top:item.y+'%',width:item.width+'%',height:item.height+'%'}}
+            onDragOver={e=>{e.preventDefault();e.stopPropagation();}}
+            onDrop={e=>{
+              e.preventDefault();e.stopPropagation();
+              const id=e.dataTransfer.getData('application/x-wepress-article');
+              if(id&&id!==item.articleId)moveTo(id,item.articleId);
+            }}>
+            <div role="button" tabIndex={0} draggable={!disabled}
+              onClick={()=>onSelect(item.articleId)}
+              onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();onSelect(item.articleId);}}}
+              onDragStart={e=>{
+                if(disabled){e.preventDefault();return;}
+                e.dataTransfer.setData('application/x-wepress-article',item.articleId);
+                e.dataTransfer.effectAllowed='move';
+              }}
+              className={'px-2 py-1.5 border-b border-stone-300 bg-stone-100/80 text-xs font-extrabold select-none '+
+                (!disabled?'cursor-grab active:cursor-grabbing':'cursor-default')}
+              title="기사 헤드를 잡아 다른 기사 위로 옮기기">
+              <span className="line-clamp-2">{article?.title||'원고 없음'}</span>
+            </div>
+            <div className="p-2 overflow-hidden" style={{fontSize:font+'px',lineHeight:1.35}}>
+              {article?.subtitle&&<p className="font-semibold italic mb-1">{article.subtitle}</p>}
+              {photos[item.articleId]&&<img src={photos[item.articleId]} alt="" draggable={false}
+                className="max-h-20 max-w-full object-contain my-1"/>}
+              <p className="whitespace-pre-wrap break-words">{article?.content||''}</p>
+            </div>
+            {tooLong&&<span title="글이 넘칠 수 있습니다. 왼쪽 글자 크기를 조절하거나 수정 요청하세요."
+              className="absolute bottom-1 left-1 right-1 bg-amber-100 text-amber-900 text-[10px] p-1 text-center pointer-events-none">
+              원고 길이 확인 필요
+            </span>}
+            {!disabled&&(['left','right','top','bottom'] as const).map(side=><div key={side}
+              role="separator" aria-label={side==='left'?'왼쪽 경계':side==='right'?'오른쪽 경계':side==='top'?'위쪽 경계':'아래쪽 경계'}
+              onPointerDown={e=>startEdge(e,item.articleId,side)}
+              onPointerMove={onEdgeMove} onPointerUp={edgeStop} onPointerCancel={edgeStop}
+              className={'absolute z-10 hover:bg-indigo-500/30 '+
+                ((side==='left'||side==='right')?'top-0 bottom-0 w-2 cursor-ew-resize ':'left-0 right-0 h-2 cursor-ns-resize ')+
+                (side==='left'?'left-0':side==='right'?'right-0':side==='top'?'top-0':'bottom-0')}
+              style={{touchAction:'none'}}/>)}
+          </article>;
         })}
+        {items.length===0&&<div className="absolute inset-0 flex items-center justify-center border-2 border-dashed border-stone-300 text-stone-500 text-sm text-center p-4">
+          오른쪽 제출 기사에서 제목을 잡아 이곳에 놓으세요
+        </div>}
       </div>
     </div>
-    {item&&!disabled&&<div className="rounded-lg border border-slate-200 bg-slate-50 p-2 space-y-2">
-      <p className="text-xs font-semibold">선택한 기사: {articles.find(a=>a.id===item.articleId)?.title||'기사'} · 이동·크기 조절</p>
-      <div className="flex flex-wrap gap-2">
-        {([[-2,0,'왼쪽'],[2,0,'오른쪽'],[0,-2,'위쪽'],[0,2,'아래쪽']] as const)
-          .map(([dx,dy,label])=><button key={label} type="button" onClick={()=>operate(item.articleId,dx,dy,'move')}
-            className="border rounded-md bg-white px-2 py-1 text-xs">{label}</button>)}
-        <button type="button" onClick={()=>operate(item.articleId,4,4,'resize')}
-          className="border rounded-md bg-white px-2 py-1 text-xs">크게</button>
-        <button type="button" onClick={()=>operate(item.articleId,-4,-4,'resize')}
-          className="border rounded-md bg-white px-2 py-1 text-xs">작게</button>
-      </div>
-    </div>}
-    <p className="text-[11px] text-slate-500">기사는 지면 밖으로 나가거나 다른 기사와 겹치도록 이동할 수 없습니다. 변경 후 반드시 [배치 저장]을 눌러야 반영됩니다.</p>
   </section>;
 }
