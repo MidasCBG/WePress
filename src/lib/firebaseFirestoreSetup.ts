@@ -63,7 +63,18 @@ async function wait(token:string,name:string){
   throw Error('Firestore 데이터베이스 생성 상태를 확인할 수 없습니다. 재시도 전 프로젝트를 확인하세요.');
 }
 async function service(token:string,projectId:string,serviceName:string){
-  await api(token,`https://serviceusage.googleapis.com/v1/projects/${projectId}/services/${serviceName}:enable`,'POST',{});
+  const operation=await api(token,`https://serviceusage.googleapis.com/v1/projects/${projectId}/services/${serviceName}:enable`,'POST',{});
+  if(operation.name){
+    for(let i=0;i<25;i++){
+      const status=await api(token,'https://serviceusage.googleapis.com/v1/'+operation.name.replace(/^\//,''));
+      if(status.done){
+        if(status.error)throw Error(status.error.message||serviceName+' 활성화 실패');
+        return;
+      }
+      await pause(1500);
+    }
+    throw Error(serviceName+' 활성화 결과를 확인하지 못했습니다. 재시도 전 프로젝트 상태를 확인해 주세요.');
+  }
 }
 async function database(token:string,projectId:string,region:string){
   const endpoint=`https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)`;
@@ -98,7 +109,7 @@ async function releaseRules(token:string,projectId:string,uid:string){
     const oldContent=ruleset.source?.files?.find((f:any)=>f.name==='firestore.rules')?.content||'';
     // An existing set may be the secure default; never replace unknown custom rules.
     if(!oldContent.includes('WEPRESS_OWNER_UID:'+uid) &&
-       !oldContent.includes('allow read, write: if false;')){
+       !oldContent.includes('This repository default is intentionally fail-closed.')){
       throw Error('기존 보안 규칙이 다른 형식입니다. 안전을 위해 자동 덮어쓰기를 중단했습니다.');
     }
     if(oldContent.includes('WEPRESS_OWNER_UID:')&&!oldContent.includes('WEPRESS_OWNER_UID:'+uid)){
