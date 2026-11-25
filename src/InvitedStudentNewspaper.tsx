@@ -9,6 +9,7 @@ import {draftKey,loadStudentDraft,saveStudentDraft,clearStudentDraft,downloadStu
 import InvitedStudentSurveys from './InvitedStudentSurveys';
 import InvitedStudentSharedPreview from './InvitedStudentSharedPreview';
 import InvitedStudentEditor from './InvitedStudentEditor';
+import {electSelfAsEditor,transferEditor,editingIsActive,normalizeSharedView,type EditorAssignment,type EditorCommittedDesign} from './lib/personalEditorWorkspace';
 import type {SharedPreview} from './lib/personalSharedPreview';
 import {compressArticlePhoto,getMyArticlePhoto,saveMyArticlePhoto,deleteMyArticlePhoto} from './lib/personalPhotos';
 
@@ -32,7 +33,13 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
   const [photo,setPhoto]=useState<string|null>(null);
   const [photoBusy,setPhotoBusy]=useState(false);
   const [sharedPreview,setSharedPreview]=useState<SharedPreview|null>(null);
-  const [editorRole,setEditorRole]=useState(false);
+  const [assignment,setAssignment]=useState<EditorAssignment|null>(null);
+  const [committedView,setCommittedView]=useState<EditorCommittedDesign|null>(null);
+  const [transferTarget,setTransferTarget]=useState('');
+  const [editorBusy,setEditorBusy]=useState(false);
+  const [editorNotice,setEditorNotice]=useState('');
+  const [editorError,setEditorError]=useState('');
+  const [currentTime,setCurrentTime]=useState(Date.now());
   const photoInput=useRef<HTMLInputElement|null>(null);
   const importRef=useRef<HTMLInputElement|null>(null);
   const localKey=ctx?draftKey(ctx.link.projectId,ctx.paperId,ctx.uid):'';
@@ -66,13 +73,14 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
     const paperRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'publicPapers',ctx.paperId);
     const accessRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'studentAccess',ctx.uid);
     const articleRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'newspapers',ctx.paperId,'articles',ctx.uid);
+    const assignmentRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'editorAssignments',ctx.paperId);
+    const viewRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'editorViews',ctx.paperId);
     const unsubscribePaper=onSnapshot(paperRef,snapshot=>{
       if(!snapshot.exists()){setRevoked(true);return;}
       setPublished(snapshot.data().status==='PUBLISHED');
       setSharedPreview(snapshot.data().sharePreview===true ? (snapshot.data().editorPreview||null) as SharedPreview : null);
     },()=>setRevoked(true));
     const unsubscribeAccess=onSnapshot(accessRef,snapshot=>{
-      setEditorRole(snapshot.exists()&&snapshot.data().active===true&&snapshot.data().role==='EDITOR');
       if(!snapshot.exists() || snapshot.data()?.active!==true ||
         snapshot.data().expiresAt?.toMillis?.()<=Date.now())setRevoked(true);
     },()=>setRevoked(true));
@@ -82,13 +90,46 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
         setSubmitted(snapshot.data().submitted===true);
       }
     });
-    return ()=>{unsubscribePaper();unsubscribeAccess();unsubscribeArticle();};
+    const unsubscribeAssignment=onSnapshot(assignmentRef,snapshot=>{
+      setAssignment(snapshot.exists()?snapshot.data() as EditorAssignment:null);
+    },()=>setAssignment(null));
+    const unsubscribeView=onSnapshot(viewRef,snapshot=>{
+      setCommittedView(snapshot.exists()?snapshot.data() as EditorCommittedDesign:null);
+    },()=>setCommittedView(null));
+    return ()=>{unsubscribePaper();unsubscribeAccess();unsubscribeArticle();unsubscribeAssignment();unsubscribeView();};
   },[ctx]);
   useEffect(()=>{
     if(!hydrated||!ctx||!dirty)return;
     const draft={schoolId:ctx.link.projectId,newspaperId:ctx.paperId,title,subtitle,content};
     if(!saveStudentDraft(localKey,draft))setSaveMessage('기기에 임시 보관할 수 없습니다. 작업본 파일을 내려받아 주세요.');
   },[title,subtitle,content,dirty,hydrated,ctx,localKey]);
+  useEffect(()=>{
+    const timer=window.setInterval(()=>setCurrentTime(Date.now()),30_000);
+    return ()=>window.clearInterval(timer);
+  },[]);
+  const isEditor=assignment?.editorUid===ctx?.uid;
+  const sharingView=sharedPreview?normalizeSharedView(sharedPreview,committedView):null;
+  const editing=editingIsActive(assignment,currentTime);
+  const nominate=async()=>{
+    if(!ctx||!submitted||editorBusy)return;
+    setEditorBusy(true);setEditorError('');setEditorNotice('');
+    try{
+      await electSelfAsEditor(ctx);
+      setEditorNotice('신문 편집장으로 등록되었습니다. [편집 시작]을 눌러 디자인을 시작할 수 있습니다.');
+    }catch(e:any){setEditorError(e?.message||'편집장을 신청하지 못했습니다.');}
+    finally{setEditorBusy(false);}
+  };
+  const handover=async()=>{
+    if(!ctx||!isEditor||editorBusy)return;
+    if(!window.confirm('기사를 제출한 다른 학생에게 편집장 권한을 넘기시겠습니까?'))return;
+    setEditorBusy(true);setEditorError('');setEditorNotice('');
+    try{
+      await transferEditor(ctx,transferTarget.trim());
+      setTransferTarget('');
+      setEditorNotice('편집장 권한을 전달했습니다.');
+    }catch(e:any){setEditorError(e?.message||'편집장 권한을 넘기지 못했습니다.');}
+    finally{setEditorBusy(false);}
+  };
   const markDirty=()=>{setDirty(true);setSaveMessage('저장하지 않은 변경 내용이 있습니다.');};
   const restoreLatest=async()=>{
     if(!ctx)return;
@@ -246,10 +287,45 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
                 className="hidden" onChange={e=>void uploadPhoto(e.target.files?.[0]||null)}/>
             </div>
           </section>
-          {!revoked&&<InvitedStudentSharedPreview preview={sharedPreview}/>}
-          {ctx&&editorRole&&!revoked&&<InvitedStudentEditor ctx={ctx} preview={sharedPreview} disabled={busy||published||revoked}/>}
+          {!revoked&&<section className="mt-5 rounded-xl border border-indigo-200 bg-white p-4 space-y-3">
+            <h2 className="font-extrabold text-indigo-950">우리 신문사 편집장</h2>
+            {assignment?<p className="text-xs text-slate-600">{isEditor?'현재 내가 편집장입니다.':'현재 다른 친구가 편집장을 맡고 있습니다.'}</p>:
+              <p className="text-xs text-slate-600">기사를 제출한 학생 중 희망자가 편집장을 맡을 수 있습니다. 모둠 친구들과 상의한 뒤 신청해 주세요.</p>}
+            {!assignment&&submitted&&!published&&
+              <button type="button" disabled={editorBusy||busy} onClick={()=>void nominate()}
+                className="rounded-lg bg-indigo-900 px-3 py-2 text-white text-xs font-bold disabled:opacity-40">
+                내가 편집장 맡기
+              </button>}
+            {!assignment&&!submitted&&<p className="text-xs text-amber-800">기사를 먼저 제출한 뒤 편집장을 맡을 수 있습니다.</p>}
+            {isEditor&&!published&&<div className="space-y-2 rounded-lg border p-3">
+              <p className="text-xs font-semibold">다른 학생에게 편집장 권한 넘기기</p>
+              <p className="text-[11px] text-slate-500">권한을 받을 친구에게 본인의 학생 입장 번호를 확인하고 아래에 입력해 주세요. 기사를 제출한 친구에게만 이양됩니다.</p>
+              <input value={transferTarget} onChange={e=>setTransferTarget(e.target.value)}
+                className="w-full border rounded-lg p-2 text-xs" placeholder="받을 학생의 입장 번호"/>
+              <button type="button" disabled={editorBusy||!transferTarget.trim()} onClick={()=>void handover()}
+                className="rounded-lg border border-indigo-300 px-3 py-2 text-xs disabled:opacity-40">
+                편집장 권한 넘기기
+              </button>
+            </div>}
+            {submitted&&<div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[11px] text-slate-600">내 학생 입장 번호: <code className="break-all">{ctx?.uid}</code></span>
+              <button type="button" className="text-xs border rounded px-2 py-1"
+                onClick={()=>ctx&&navigator.clipboard?.writeText(ctx.uid)}>
+                입장 번호 복사
+              </button>
+            </div>}
+            {editing&&<p role="status" className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900 font-bold">
+              편집장이 신문을 편집 중입니다. 마지막으로 저장된 신문을 보여드립니다.
+            </p>}
+            {editorNotice&&<p role="status" className="text-xs text-emerald-900">{editorNotice}</p>}
+            {editorError&&<p role="alert" className="text-xs text-red-800">{editorError}</p>}
+          </section>}
+          {!revoked&&<InvitedStudentSharedPreview preview={sharingView}/>}
+          {ctx&&isEditor&&submitted&&!revoked&&
+            <InvitedStudentEditor ctx={ctx} preview={sharedPreview} committed={committedView}
+              disabled={busy||published||revoked}/>}
           <InvitedStudentSurveys ctx={ctx} disabled={busy||published||revoked}/>
-          <p className="text-xs text-slate-500">이 기자 화면은 개인 Firestore에 글을 저장합니다. 초대 링크를 사용한 브라우저의 익명 인증 계정에 연결되며, 다른 브라우저에서는 이어쓰기를 보장하지 않습니다. 사진·지면 공동 편집은 아직 연결되지 않았습니다.</p>
+          <p className="text-xs text-slate-500">이 기자 화면은 개인 Firestore에 글을 저장합니다. 초대 링크를 사용한 브라우저의 익명 인증 계정에 연결되며, 다른 브라우저에서는 이어쓰기를 보장하지 않습니다. 신문 편집장은 작업을 로컬에서 진행하고 [저장 및 공유]를 눌렀을 때만 완성된 배치를 다른 학생들과 공유합니다.</p>
         </>}
       </div>
     </div>
