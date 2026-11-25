@@ -69,7 +69,7 @@ export default function PersonalNewspapersPanel({
       const id=await createStudentInvitation(ctx,paper.id,24);
       const link=makeInvitationLink(connection,ctx.uid,id);
       try{await navigator.clipboard.writeText(link);
-        showToast('일회용 학생 초대 링크를 복사했습니다. 24시간 동안 사용할 수 있습니다.','success');
+        showToast('개인 초대 링크를 복사했습니다. 학생에게 신문사 코드 '+paper.code+'도 별도로 안내해 주세요. 초대 링크는 24시간 유효합니다.','success');
       }catch{
         window.prompt('학생에게 전달할 일회용 초대 링크를 복사해 주세요.',link);
       }
@@ -114,7 +114,7 @@ export default function PersonalNewspapersPanel({
       </div>
       <p className="text-xs text-slate-600 leading-relaxed">
         선택한 학년도·학급의 신문사를 만들고 학생에게 일회용 링크를 전달할 수 있습니다.
-        학생 원고 제출·교사 피드백·발간은 이 저장 공간에서 연결되며, 기존 고급 지면 편집 기능은 통합 중입니다.
+        학생 원고 제출·교사 피드백·발간은 이 저장 공간에서 연결됩니다. 학생에게는 개인 초대 링크와 해당 신문사의 4자리 코드를 함께 안내해 주세요. 기존 고급 지면 편집 기능은 통합 중입니다.
       </p>
       <div className="flex flex-wrap gap-2 items-center">
         <button type="button" disabled={busy} onClick={refresh}
@@ -150,6 +150,9 @@ export default function PersonalNewspapersPanel({
           {papers.filter(p=>p.classFolderId===selectedFolder).map(p=><div key={p.id}
             className="flex flex-wrap items-center gap-2 px-3 py-1.5 text-xs rounded-lg bg-indigo-50 border border-indigo-100 text-indigo-900">
             <span>{p.title}</span>
+            <span className="rounded-md border border-indigo-300 bg-white px-2 py-1 font-mono font-extrabold tracking-[0.14em]" title="신문사 입장 코드 (학생에게 별도 안내)">
+              {p.code}
+            </span>
             <button type="button" onClick={()=>setReviewPaper(p)}
               className="rounded-lg bg-white border border-indigo-200 px-2 py-1 text-xs font-bold">
               원고 검토·발간
