@@ -246,14 +246,14 @@ test('teacher article correction is version-locked and frozen after final public
   await setDoc(article,{authorUid:'student-correct',title:'Before',
     content:'Initial text',submitted:true,updatedAt:serverTimestamp()});
   const start=await loadEditorialSnapshot(ctx,paper.id);
-  const updated=await correctEditorialArticle(ctx,paper.id,'student-correct','After','Corrected text',start.version,start.articles[0].updatedAtMillis);
+  const updated=await correctEditorialArticle(ctx,paper.id,'student-correct','After','Corrected text',start.version,start.articles[0].updatedAtToken);
   assert.equal(updated,start.version+1);
   assert.equal((await getDoc(article)).data()?.content,'Corrected text');
-  await assert.rejects(()=>correctEditorialArticle(ctx,paper.id,'student-correct','Stale','No',start.version,start.articles[0].updatedAtMillis),/다른 화면/);
+  await assert.rejects(()=>correctEditorialArticle(ctx,paper.id,'student-correct','Stale','No',start.version,start.articles[0].updatedAtToken),/다른 화면/);
   const layout=initialLayout((await loadEditorialSnapshot(ctx,paper.id)).articles);
   const layoutVersion=await saveEditorialLayout(ctx,paper.id,layout,updated);
   await publishEditorial(ctx,paper.id,layoutVersion);
-  await assert.rejects(()=>correctEditorialArticle(ctx,paper.id,'student-correct','Too late','No',layoutVersion+1,(await loadEditorialSnapshot(ctx,paper.id)).articles[0].updatedAtMillis),/최종 발간/);
+  await assert.rejects(()=>correctEditorialArticle(ctx,paper.id,'student-correct','Too late','No',layoutVersion+1,(await loadEditorialSnapshot(ctx,paper.id)).articles[0].updatedAtToken),/최종 발간/);
 });
 
 test('teacher feedback appears only on invited author article, revision blocks publication until resubmitted',async()=>{
@@ -286,10 +286,10 @@ test('teacher feedback appears only on invited author article, revision blocks p
   // The student may edit while the teacher's old snapshot is open.
   await assertSucceeds(updateDoc(article,{content:'Student changed this',updatedAt:serverTimestamp()}));
   await assert.rejects(()=>requestArticleRevision(ctx,paper.id,'feedback-student',
-    'Old feedback',initial.version,initial.articles[0].updatedAtMillis),/그사이 원고/);
+    'Old feedback',initial.version,initial.articles[0].updatedAtToken),/그사이 원고/);
   const fresh=await loadEditorialSnapshot(ctx,paper.id);
   const v=await requestArticleRevision(ctx,paper.id,'feedback-student',
-    '본문을 보완해 주세요.',fresh.version,fresh.articles[0].updatedAtMillis);
+    '본문을 보완해 주세요.',fresh.version,fresh.articles[0].updatedAtToken);
   const feedback=await assertSucceeds(getDoc(article));
   assert.equal(feedback.data()?.teacherFeedback,'본문을 보완해 주세요.');
   assert.equal(feedback.data()?.submitted,false);
