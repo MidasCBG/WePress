@@ -1323,3 +1323,48 @@ test('classroom group paper code grants only one paper in selected class',async(
   await updateDoc(doc(owner,...root,'studentAccess','classroom-group-student'),{active:false});
   await assertFails(getDoc(doc(student,...root,'publicPapers',paper.id)));
 });
+
+test('classroom 1-to-1 assignment immediately opens only that students own paper',async()=>{
+  const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const student=env.authenticatedContext('personal-class-student',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const outsider=env.authenticatedContext('another-personal-student',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const root=['teachers','teacher-uid-a'] as const;
+  const folder='2030-g6-c8';
+  await setDoc(doc(owner,...root,'classrooms',folder),{
+    id:folder,schoolId:'TEST-PRIVATE-SCHOOL',year:2030,grade:6,classNum:8,
+    label:'2030학년도 6학년 8반'
+  });
+  const record=doc(student,...root,'classLobbies',folder,'students','personal-class-student');
+  await assertSucceeds(setDoc(record,{
+    name:'개인학생',schoolId:'TEST-PRIVATE-SCHOOL',year:2030,grade:6,classNum:8,
+    status:'WAITING',assignedNewspaperId:null,createdAt:serverTimestamp()
+  }));
+  const teacherList=await assertSucceeds(getDocs(collection(owner,...root,'classLobbies',folder,'students')));
+  assert.equal(teacherList.docs.some(d=>d.id==='personal-class-student'),true);
+  const ctx={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(ctx,{
+    schoolId:'TEST-PRIVATE-SCHOOL',schoolName:'개인신문학교',
+    classFolderId:folder,teacherName:'교사',teacherType:'HOMEROOM',
+    grade:6,classNum:8
+  },1,crypto.randomUUID());
+  const until=Timestamp.fromMillis(Date.now()+86400000);
+  const personalAccess=doc(owner,...root,'studentAccess','personal-class-student');
+  await setDoc(personalAccess,{
+    newspaperId:paper.id,classFolderId:folder,active:true,expiresAt:until,mode:'PERSONAL'
+  });
+  await updateDoc(doc(owner,...root,'classLobbies',folder,'students','personal-class-student'),{
+    status:'APPROVED',assignedNewspaperId:paper.id
+  });
+  const visible=await assertSucceeds(getDoc(doc(student,...root,'classLobbies',folder,'students','personal-class-student')));
+  assert.equal(visible.data()?.assignedNewspaperId,paper.id);
+  await assertSucceeds(getDoc(doc(student,...root,'publicPapers',paper.id)));
+  await assertFails(getDoc(doc(outsider,...root,'publicPapers',paper.id)));
+  const studentCtx={uid:'personal-class-student',paperId:paper.id,db:student,
+    link:{teacherUid:'teacher-uid-a'}} as any;
+  await saveMyPersonalArticle(studentCtx,{
+    title:'나만의 신문',subtitle:'',content:'첫 기사 내용',submitted:false
+  },null);
+  assert.equal((await getMyPersonalArticle(studentCtx))?.title,'나만의 신문');
+  await updateDoc(personalAccess,{active:false});
+  await assertFails(getDoc(doc(student,...root,'publicPapers',paper.id)));
+});
