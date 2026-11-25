@@ -10,21 +10,21 @@ export type SharedArticle={
 export type SharedPreview={
   masthead:NewspaperDesign['masthead'];fonts:Record<string,number>;
   items:PaperLayoutItem[];articles:SharedArticle[];
+  baseVersion?:number;
   slots?:Array<Pick<NewspaperSlot,'slotId'|'articleId'|'x'|'y'|'width'|'height'>>;
 };
 
 /** No student identifiers, access tokens, email, internal codes, notes or private photos. */
 export function buildSharedPreview(articles:EditorialArticle[],items:PaperLayoutItem[],
-  design:NewspaperDesign,slots?:NewspaperSlot[]):SharedPreview{
-  const visible=articles.filter(a=>a.submitted&&items.some(item=>item.articleId===a.id))
-    .slice(0,12);
+  design:NewspaperDesign,slots?:NewspaperSlot[],baseVersion=1):SharedPreview{
+  const visible=articles.filter(a=>a.submitted).slice(0,12);
   const allowed=new Set(visible.map(a=>a.id));
   const placements=validateLayout(items.filter(i=>allowed.has(i.articleId)),allowed);
   const safeDesign=validateDesign({
     ...design,fonts:Object.fromEntries(Object.entries(design.fonts).filter(([id])=>allowed.has(id)))
   },allowed);
   return {
-    masthead:safeDesign.masthead,fonts:safeDesign.fonts,items:placements,
+    masthead:safeDesign.masthead,fonts:safeDesign.fonts,items:placements,baseVersion,
     ...(slots?.length?{slots:slots.map(({slotId,articleId,x,y,width,height})=>({
       slotId,articleId:articleId&&allowed.has(articleId)?articleId:null,x,y,width,height}))}:{}),
     articles:visible.map(a=>({
