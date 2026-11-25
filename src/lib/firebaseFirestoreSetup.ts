@@ -214,15 +214,24 @@ async function ensureAnonymousAuthProvider(token:string,projectId:string){
     signIn:{anonymous:{enabled:true}}
   });
 }
+/**
+ * Only a canonical deny-all ruleset can be replaced automatically.
+ * A ruleset containing any custom match, method, or permission is rejected.
+ */
+export function isDefaultDenyRules(source:string):boolean{
+  const compact=source.replace(/\\/\\*[\\s\\S]*?\\*\\/|\\/\\/[^\\n]*/g,'')
+    .replace(/\\s+/g,'');
+  return /^(rules_version='2';)?servicecloud\\.firestore\\{match\\/databases\\/\\{database\\}\\/documents\\{match\\/\\{document=\\*\\*\\}\\{allowread,write:iffalse;\\}\\}\\}$/.test(compact);
+}
 async function releaseRules(token:string,projectId:string,uid:string){
   const releaseName=`projects/${projectId}/releases/cloud.firestore`;
   const current=await api(token,'https://firebaserules.googleapis.com/v1/'+releaseName);
   if(!current.notFound){
     const ruleset=await api(token,'https://firebaserules.googleapis.com/v1/'+current.rulesetName);
     const oldContent=ruleset.source?.files?.find((f:any)=>f.name==='firestore.rules')?.content||'';
-    // An existing set may be the secure default; never replace unknown custom rules.
+    // Only replace this teacher's own rules or a genuine Firestore deny-all default.
     if(!oldContent.includes('WEPRESS_OWNER_UID:'+uid) &&
-       !oldContent.includes('This repository default is intentionally fail-closed.')){
+       !isDefaultDenyRules(oldContent)){
       throw Error('기존 보안 규칙이 다른 형식입니다. 안전을 위해 자동 덮어쓰기를 중단했습니다.');
     }
     if(oldContent.includes('WEPRESS_OWNER_UID:')&&!oldContent.includes('WEPRESS_OWNER_UID:'+uid)){
