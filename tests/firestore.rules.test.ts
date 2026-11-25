@@ -5,6 +5,7 @@ import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebas
 import { collection, doc, getDoc, getDocs, setDoc, updateDoc, Timestamp, serverTimestamp } from 'firebase/firestore';
 import { ownerPinnedRules } from '../src/lib/firebaseFirestoreSetup';
 import { assertNewspaperCount, createPersonalNewspapers, savePersonalArticle, listPersonalArticles, savePersonalLayout, validateClassFolder } from '../src/lib/personalFirestore';
+import {initialLayout,loadEditorialSnapshot,saveEditorialLayout,publishEditorial,validateLayout} from '../src/lib/personalEditorial';
 
 const projectId='demo-wepress-owner-security';
 let env:any;
@@ -175,4 +176,50 @@ test('one-use anonymous invitation only grants own article in one newspaper',asy
   await assertFails(updateDoc(article,{title:'Unauthorized after publication',updatedAt:serverTimestamp()}));
   await updateDoc(doc(ownerDb,...teacherRoot,'studentAccess','student-invited'),{active:false});
   await assertFails(getDoc(doc(student,...teacherRoot,'newspapers',paperId)));
+});
+
+test('editorial layout is version checked, publishes atomically and locks after publication',async()=>{
+  const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(ctx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',
+    teacherName:'Teacher',teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  const articleRef=doc(owner,'teachers','teacher-uid-a','newspapers',paper.id,'articles','author-uid');
+  await setDoc(articleRef,{
+    authorUid:'author-uid',title:'Test article',content:'Article text',
+    submitted:true,updatedAt:serverTimestamp()
+  });
+  const before=await loadEditorialSnapshot(ctx,paper.id);
+  const layout=initialLayout(before.articles);
+  assert.equal(layout.length,1);
+  assert.equal(layout[0].width,50);
+  const nextVersion=await saveEditorialLayout(ctx,paper.id,layout,before.version);
+  assert.equal(nextVersion,before.version+1);
+  await assert.rejects(()=>saveEditorialLayout(ctx,paper.id,layout,before.version),/다른 화면/);
+  await assert.rejects(()=>publishEditorial(ctx,paper.id,before.version),/갱신/);
+  await publishEditorial(ctx,paper.id,nextVersion);
+  const after=await loadEditorialSnapshot(ctx,paper.id);
+  assert.equal(after.status,'PUBLISHED');
+  assert.equal(after.version,nextVersion+1);
+  await assert.rejects(()=>publishEditorial(ctx,paper.id,after.version),/이미 발간/);
+  await assert.rejects(()=>saveEditorialLayout(ctx,paper.id,layout,after.version),/이미 발간/);
+  assert.throws(()=>validateLayout([{articleId:'not-present',x:0,y:0,width:50,height:50}],new Set(['author-uid'])));
+  assert.throws(()=>validateLayout([{articleId:'author-uid',x:60,y:0,width:50,height:50}],new Set(['author-uid'])));
+});
+
+test('unsubmitted articles cannot be placed on the published page',async()=>{
+  const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(ctx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',
+    teacherName:'Teacher',teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  await setDoc(doc(owner,'teachers','teacher-uid-a','newspapers',paper.id,'articles','draft-only'),{
+    authorUid:'draft-only',title:'Not submitted',content:'Draft',submitted:false
+  });
+  const snapshot=await loadEditorialSnapshot(ctx,paper.id);
+  await assert.rejects(()=>saveEditorialLayout(ctx,paper.id,
+    [{articleId:'draft-only',x:0,y:0,width:50,height:50}],snapshot.version),/잘못된 기사/);
+  await assert.rejects(()=>publishEditorial(ctx,paper.id,snapshot.version),/기사 한 개 이상/);
 });
