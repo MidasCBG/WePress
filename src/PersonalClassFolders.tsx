@@ -23,7 +23,7 @@ export default function PersonalClassFolders({
   connection, session, showToast, onFolderAdded,
 }:{
   connection:FirebaseConnection;
-  session:{googleCredential?:string;googleEmail?:string};
+  session:{googleCredential?:string;googleEmail?:string;schoolId?:string};
   showToast:(message:string,kind:string)=>void;
   onFolderAdded?:()=>void;
 }) {
@@ -48,7 +48,7 @@ export default function PersonalClassFolders({
     setBusy(true);
     try {
       const ctx=await connect();
-      const entry=await addClassFolder(ctx,year,grade,classNum);
+      const entry=await addClassFolder(ctx,year,grade,classNum,session.schoolId);
       setFolders(await listClassFolders(ctx));
       setLoaded(true);
       onFolderAdded?.();
