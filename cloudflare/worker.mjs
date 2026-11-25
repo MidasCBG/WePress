@@ -191,7 +191,9 @@ async function studentState(env,person){
     const record=paperRecord(paper);
     // Never disclose draft articles or notes to students outside this newspaper.
     if(person.newspaper_id!==paper.id){
-      delete record.layoutItems;delete record.memos; delete record.members;
+      delete record.layoutItems;delete record.memos;delete record.members;
+      // Never reveal another newspaper company's entry code to students.
+      if(person.assigned_newspaper_id!==paper.id) delete record.code;
     }else record.members=await members(env,paper.id);
     papers.push(record);
   }
