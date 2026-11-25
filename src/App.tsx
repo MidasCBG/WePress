@@ -8,6 +8,7 @@ import {
   HelpCircle, Layers, CheckSquare
 } from 'lucide-react';
 import {createBackup, validateBackup, mergeBackup, downloadEditable, downloadNewspaperImage, requestDriveToken, saveDriveBackup, listDriveBackups, loadDriveBackup} from './lib/wepressStorage';
+import {LIVE_API_ENABLED, requestWePress} from './lib/wepressApi';
 
 // ============================================================================
 // 1. 초기 모의 데이터 및 디자인 상수 (요구사항 명세서 기반)
@@ -235,13 +236,53 @@ function generateUniqueSchoolCodes(existingNewspapers, schoolId, count) {
 
 export default function App() {
   // 전역 상태 (DB 역할)
-  const [db, setDb] = useState(INITIAL_DB);
+  const [db, setDb] = useState(LIVE_API_ENABLED ? {
+    newspapers:[],articles:[],surveys:[],classLobbyStudents:[]
+  } : INITIAL_DB);
 
   // 현재 사용자 세션 상태
   const [session, setSession] = useState(null);
   // session 구조:
   // 교사: { role: 'TEACHER', userId, name, schoolId, teacherType: 'HOMEROOM'|'SUBJECT', grade, classNum, grades: [], subject, loggedInGoogle: true }
   // 학생: { role: 'STUDENT', userId, name, schoolId, grade, classNum, newspaperId: null | string }
+
+  // 서버 연결 시 교사·학생이 같은 D1 데이터를 사용합니다. 실제 백엔드 배포 전에는 활성화하지 않습니다.
+  useEffect(() => {
+    if (!LIVE_API_ENABLED || !session) return;
+    let ended=false;
+    const controller=new AbortController();
+    const refresh=async () => {
+      try {
+        const isTeacher=session.role==='TEACHER';
+        const result=await requestWePress(isTeacher?'teacher/state':'student/state',{
+          token:isTeacher?session.googleCredential:session.studentToken,
+          signal:controller.signal
+        });
+        if(ended)return;
+        setDb(prev=>{
+          const others=prev.newspapers.filter(n=>n.schoolId!==session.schoolId);
+          const latest=result.newspapers||[];
+          return {...prev,newspapers:[...others,...latest],
+            classLobbyStudents:isTeacher?[
+              ...prev.classLobbyStudents.filter(st=>st.schoolId!==session.schoolId),
+              ...(result.students||[])
+            ]:prev.classLobbyStudents};
+        });
+        if(!isTeacher && result.student?.assignedNewspaperId){
+          // StudentClassLobby reads assignment from the shared school record.
+          setDb(prev=>({...prev,classLobbyStudents:[
+            ...prev.classLobbyStudents.filter(st=>st.id!==result.student.id),
+            {...result.student,online:true}
+          ]}));
+        }
+      }catch(error){
+        if(!ended && error?.name!=='AbortError')console.warn('WePress shared data refresh:',error.message);
+      }
+    };
+    refresh();
+    const interval=window.setInterval(refresh,5000);
+    return ()=>{ended=true;controller.abort();window.clearInterval(interval)};
+  },[session?.role,session?.googleCredential,session?.studentToken,session?.schoolId,session?.newspaperId]);
 
   // 화면 전환 상태
   const [activeTab, setActiveTab] = useState('WRITE'); // 학생용: 'WRITE' | 'EDIT'
@@ -598,7 +639,7 @@ function GoogleAccountSignIn({ onAuthenticated, onError }) {
                 !payload.sub || !payload.email || payload.email_verified !== true) {
               throw Error('Google 인증 응답을 확인하지 못했습니다.');
             }
-            onAuthenticated({ sub: payload.sub, email: payload.email, name: payload.name || payload.email });
+            onAuthenticated({ sub: payload.sub, email: payload.email, name: payload.name || payload.email, credential: response.credential });
           } catch (error) {
             onError(error?.message || 'Google 로그인 처리에 실패했습니다.');
           }
@@ -715,7 +756,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
   };
 
   // 교사 시작하기: Google 로그인 확인 + 신문 부수만큼 4자리 고유 코드 일괄 발급
-  const handleTeacherStart = (e) => {
+  const handleTeacherStart = async (e) => {
     e.preventDefault();
     if (!selectedSchool) {
       showToast('먼저 학교를 검색하여 선택해주세요.', 'error');
@@ -746,6 +787,25 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
 
     try {
       const count = Math.max(1, Math.min(20, Number(newspaperCount) || 1));
+      if (LIVE_API_ENABLED) {
+        const result=await requestWePress('teacher/newspapers',{method:'POST',body:{
+          googleCredential:googleUser.credential,
+          schoolId:selectedSchool.id,
+          teacherName:userName.trim(),
+          teacherType,grade:grade?Number(grade):null,classNum:classNum?Number(classNum):null,
+          grades:selectedGrades,subjects:selectedSubjects,count
+        }});
+        setDb(prev=>({...prev,newspapers:[...prev.newspapers,...result.newspapers]}));
+        onCompleteSession({
+          role:'TEACHER',userId:googleUser.sub,name:userName.trim(),
+          schoolId:selectedSchool.id,schoolName:selectedSchool.name,teacherType,
+          grade:grade?Number(grade):null,classNum:classNum?Number(classNum):null,
+          grades:selectedGrades,subjects:selectedSubjects,
+          loggedInGoogle:true,googleEmail:googleUser.email,googleCredential:googleUser.credential
+        });
+        showToast(result.newspapers.length+'개 신문사의 입장 코드를 공유 서버에 발급했습니다.','success');
+        return;
+      }
       const newCodes = generateUniqueSchoolCodes(db.newspapers, selectedSchool.id, count);
       const teacherId = 'TCH-' + Date.now();
 
@@ -810,7 +870,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
   };
 
   // 학생 시작하기: 학급에 먼저 접속 (Google 로그인 불필요)
-  const handleStudentJoinClass = (e) => {
+  const handleStudentJoinClass = async (e) => {
     e.preventDefault();
     if (!selectedSchool) {
       showToast('먼저 학교를 검색하여 선택해주세요.', 'error');
@@ -822,6 +882,27 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
     }
     if (!userName.trim()) {
       showToast('학생 이름을 입력해주세요.', 'error');
+      return;
+    }
+
+    if (LIVE_API_ENABLED) {
+      try {
+        const result=await requestWePress('student/join',{method:'POST',body:{
+          schoolId:selectedSchool.id,name:userName.trim(),
+          grade:Number(studentGrade),classNum:Number(studentClass)
+        }});
+        setDb(prev=>({...prev,classLobbyStudents:[
+          ...prev.classLobbyStudents.filter(st=>st.id!==result.student.id),
+          {...result.student,online:true}
+        ]}));
+        onCompleteSession({
+          role:'STUDENT',userId:result.student.id,name:result.student.name,
+          schoolId:selectedSchool.id,schoolName:selectedSchool.name,
+          grade:Number(studentGrade),classNum:Number(studentClass),
+          newspaperId:null,studentToken:result.studentToken
+        });
+        showToast('공유 학급에 접속했습니다. 신문사 코드를 입력하거나 배정 결과를 확인하세요.','success');
+      } catch(error) {showToast('학급 접속 실패: '+error.message,'error');}
       return;
     }
 
@@ -1300,7 +1381,19 @@ function TeacherWorkspace({ session, db, setDb, showToast }) {
   });
 
   // 추가 신문 코드 발급
-  const handleAddMoreNewspapers = () => {
+  const handleAddMoreNewspapers = async () => {
+    if(LIVE_API_ENABLED){
+      try{
+        const data=await requestWePress('teacher/newspapers',{method:'POST',body:{
+          googleCredential:session.googleCredential,schoolId:session.schoolId,
+          teacherName:session.name,teacherType:session.teacherType,grade:session.grade,
+          classNum:session.classNum,grades:session.grades,count:Number(addCount)
+        }});
+        setDb(prev=>({...prev,newspapers:[...prev.newspapers,...data.newspapers]}));
+        showToast(data.newspapers.length+'개 신문사를 추가 발급했습니다.','success');
+      }catch(error){showToast('신문사 추가 실패: '+error.message,'error')}
+      return;
+    }
     try {
       const count = Math.max(1, Math.min(10, Number(addCount) || 1));
       const codes = generateUniqueSchoolCodes(db.newspapers, session.schoolId, count);
@@ -1347,7 +1440,7 @@ function TeacherWorkspace({ session, db, setDb, showToast }) {
   };
 
   // 교사의 학생 직접 배정 (요구사항 2장: 교사의 학생 배정)
-  const handleDirectAssign = () => {
+  const handleDirectAssign = async () => {
     if (!assignStudentId || !assignTargetNpId) {
       showToast('배정할 학생과 대상 신문을 모두 선택해주세요.', 'error');
       return;
@@ -1367,6 +1460,12 @@ function TeacherWorkspace({ session, db, setDb, showToast }) {
       return;
     }
 
+    if (LIVE_API_ENABLED) {
+      try {
+        await requestWePress('teacher/assign',{method:'POST',token:session.googleCredential,
+          body:{studentId:targetStudent.id,newspaperId:targetNp.id}});
+      }catch(error){showToast('학생 배정 실패: '+error.message,'error');return;}
+    }
     setDb((prev) => ({
       ...prev,
       classLobbyStudents: prev.classLobbyStudents.map((s) =>
@@ -1387,6 +1486,7 @@ function TeacherWorkspace({ session, db, setDb, showToast }) {
     return (
       <TeacherNewspaperReviewView
         newspaper={activeNewspaper}
+        session={session}
         db={db}
         setDb={setDb}
         onBack={() => setSelectedNewspaperId(null)}
@@ -1609,7 +1709,7 @@ function TeacherWorkspace({ session, db, setDb, showToast }) {
 // 6. 교사의 개별 신문 검토, 포스트잇 영역 메모 작성, 수정 요청 및 저장 화면
 // ============================================================================
 
-function TeacherNewspaperReviewView({ newspaper, db, setDb, onBack, showToast }) {
+function TeacherNewspaperReviewView({ newspaper, session, db, setDb, onBack, showToast }) {
   const [memoDraft, setMemoDraft] = useState('');
   const [pinPos, setPinPos] = useState({ x: 320, y: 240 });
   const canvasRef = useRef(null);
@@ -1676,9 +1776,14 @@ function TeacherNewspaperReviewView({ newspaper, db, setDb, onBack, showToast })
       ...n,layoutItems:n.layoutItems.map((l)=>l.articleId===articleId?{...l,[field]:Math.max(0,Number(value)||0)}:l)
     }:n)}));
   };
-  const publishFinal = () => {
+  const publishFinal = async () => {
     if (newspaper.status !== 'REVIEW') { showToast('학생의 발간 요청이 도착한 후에 최종 발간할 수 있습니다.','error'); return; }
     if(!window.confirm('이 지면을 교사가 최종 발간하시겠습니까?')) return;
+    if(LIVE_API_ENABLED){
+      try{await requestWePress('teacher/final-publish',{method:'POST',token:session.googleCredential,
+        body:{newspaperId:newspaper.id}});}
+      catch(error){showToast('최종 발간 실패: '+error.message,'error');return;}
+    }
     setDb((prev)=>({...prev,newspapers:prev.newspapers.map((n)=>n.id === newspaper.id?{
       ...n,status:'PUBLISHED',publishedAt:new Date().toISOString()
     }:n)}));
@@ -1996,7 +2101,19 @@ function StudentClassLobby({ session, setSession, db, setDb, showToast }) {
     return false;
   });
 
-  const enterNewspaper = (targetNp) => {
+  const enterNewspaper = async (targetNp) => {
+    if (LIVE_API_ENABLED) {
+      try {
+        const result=await requestWePress('student/enter',{method:'POST',token:session.studentToken,
+          body:{code:targetNp.code}});
+        setDb(prev=>({...prev,newspapers:[
+          ...prev.newspapers.filter(p=>p.id!==result.newspaper.id),result.newspaper
+        ]}));
+        setSession(prev=>({...prev,newspaperId:result.newspaper.id}));
+        showToast('['+result.newspaper.title+'] 신문사에 입장했습니다.','success');
+      }catch(error){showToast('입장 실패: '+error.message,'error');}
+      return;
+    }
     setDb((prev) => {
       const alreadyMember = targetNp.members.some((m) => m.id === session.userId);
       const updatedMembers = alreadyMember
@@ -2040,6 +2157,10 @@ function StudentClassLobby({ session, setSession, db, setDb, showToast }) {
     const trimmed = codeInput.trim();
     if (!/^\d{4}$/.test(trimmed)) {
       showToast('숫자 4자리 입장 코드를 정확히 입력해주세요.', 'error');
+      return;
+    }
+    if(LIVE_API_ENABLED) {
+      enterNewspaper({code:trimmed});
       return;
     }
     const found = db.newspapers.find(
@@ -2160,7 +2281,7 @@ function StudentNewspaperWorkspace({
   }
 
   const isEditor = newspaper.editorId === session.userId;
-  const isLockedForStudents = newspaper.status === 'REVIEW';
+  const isLockedForStudents = newspaper.status === 'REVIEW' || newspaper.status === 'PUBLISHED';
   const myMemberRecord = newspaper.members.find((m) => m.id === session.userId);
   const isMyConfirmed = myMemberRecord?.confirmedVersion === newspaper.version;
 
@@ -2170,7 +2291,11 @@ function StudentNewspaperWorkspace({
     newspaper.members.every((m) => m.confirmedVersion === newspaper.version);
 
   // 본인 지면 확정 처리
-  const handleConfirmVersion = () => {
+  const handleConfirmVersion = async () => {
+    if(LIVE_API_ENABLED){
+      try {await requestWePress('student/confirm',{method:'POST',token:session.studentToken});}
+      catch(error){showToast('지면 확정 실패: '+error.message,'error');return;}
+    }
     if (isLockedForStudents) return;
     setDb((prev) => ({
       ...prev,
@@ -2189,7 +2314,11 @@ function StudentNewspaperWorkspace({
   };
 
   // 편집장의 발간 요청 (요구사항 6장 2항)
-  const handleRequestPublish = () => {
+  const handleRequestPublish = async () => {
+    if(LIVE_API_ENABLED){
+      try {await requestWePress('student/request-publication',{method:'POST',token:session.studentToken});}
+      catch(error){showToast('발간 요청 실패: '+error.message,'error');return;}
+    }
     if (!isEditor) {
       showToast('발간 요청은 현재 편집장만 실행할 수 있습니다.', 'error');
       return;
