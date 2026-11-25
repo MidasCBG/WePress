@@ -14,3 +14,24 @@ body{margin:0;min-width:320px}
   .text-3xl{font-size:clamp(25px,2.3vw + 3px,42px)}
 }
 @media(max-width:640px){input,textarea,select{font-size:max(16px,1rem)}}
+
+/* Korean typographic integrity across all WePress modules:
+   prefer breaks at spaces and prohibit lone particles/characters. */
+body {
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  line-break: strict;
+}
+h1, h2, h3, h4, h5, h6, p, li, label, button, a, th, td, summary {
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+h1, h2, h3 {
+  text-wrap: pretty;
+}
+button, label {
+  line-height: 1.35;
+}
+@media (max-width: 480px) {
+  h1, h2, h3 { text-wrap: balance; }
+}
