@@ -100,6 +100,18 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     return ()=>{stopped=true;unsubscribe.forEach(stop=>stop());};
   },[connect,paper.id]);
 
+  useEffect(()=>{
+    let stop:undefined|(()=>void);
+    let disposed=false;
+    void connect().then(ctx=>{
+      if(disposed)return;
+      stop=onSnapshot(doc(ctx.db,'teachers',ctx.uid,'editorProposals',paper.id),snapshot=>{
+        setEditorProposal(snapshot.exists()?snapshot.data() as EditorProposal:null);
+      });
+    }).catch(()=>{});
+    return ()=>{disposed=true;stop?.();};
+  },[connect,paper.id]);
+
   const toggleShare=async()=>{
     if(!data||!design||shareBusy||remoteUpdate)return;
     setShareBusy(true);setError('');
