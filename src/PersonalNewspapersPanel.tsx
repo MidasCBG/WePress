@@ -6,6 +6,7 @@ import {
 } from './lib/personalFirestore';
 import { getFirebaseConnection } from './lib/firebaseProvisioning';
 import {createStudentInvitation,makeInvitationLink} from './lib/personalInvitations';
+import PersonalNewspaperReview from './PersonalNewspaperReview';
 
 /**
  * Transitional teacher-only personal data view.
@@ -31,6 +32,7 @@ export default function PersonalNewspapersPanel({
   const [count,setCount]=useState('2');
   const [busy,setBusy]=useState(false);
   const [inviteBusy,setInviteBusy]=useState<string|null>(null);
+  const [reviewPaper,setReviewPaper]=useState<PersonalNewspaper|null>(null);
   const pendingRef=useRef<string|null>(null);
   const connect=useCallback(async()=>{
     const connection=getFirebaseConnection(session.userId);
@@ -134,6 +136,9 @@ export default function PersonalNewspapersPanel({
           <Plus className="w-4 h-4"/> 개인 보관함에 추가
         </button>
       </div>
+      {reviewPaper && <PersonalNewspaperReview
+        session={session} paper={reviewPaper} showToast={showToast}
+        onClose={()=>setReviewPaper(null)}/>}
       {ready&&<div aria-live="polite" className="space-y-2">
         <p className="flex gap-2 items-center text-xs font-bold text-emerald-900">
           <ShieldCheck className="w-4 h-4"/> 선택한 학급 보관함 {papers.filter(p=>p.classFolderId===selectedFolder).length}개 · 이 학교 전체 {papers.length}개
@@ -142,6 +147,10 @@ export default function PersonalNewspapersPanel({
           {papers.filter(p=>p.classFolderId===selectedFolder).map(p=><div key={p.id}
             className="flex flex-wrap items-center gap-2 px-3 py-1.5 text-xs rounded-lg bg-indigo-50 border border-indigo-100 text-indigo-900">
             <span>{p.title}</span>
+            <button type="button" onClick={()=>setReviewPaper(p)}
+              className="rounded-lg bg-white border border-indigo-200 px-2 py-1 text-xs font-bold">
+              원고 검토·발간
+            </button>
             <button type="button" disabled={!!inviteBusy} onClick={()=>invite(p)}
               className="rounded-lg bg-white border border-indigo-200 px-2 py-1 text-xs font-bold disabled:opacity-40">
               {inviteBusy===p.id?'발급 중…':'학생 일회용 초대 링크'}
