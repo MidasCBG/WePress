@@ -241,7 +241,7 @@ function generateUniqueSchoolCodes(existingNewspapers, schoolId, count) {
 // 3. 메인 애플리케이션 컴포넌트
 // ============================================================================
 
-export default function App() {
+export default function App({teacherEntry=false}:{teacherEntry?:boolean}={}) {
   // 전역 상태 (DB 역할)
   const [db, setDb] = useState(LIVE_API_ENABLED ? {
     newspapers:[],articles:[],surveys:[],classLobbyStudents:[]
@@ -557,6 +557,7 @@ export default function App() {
           />
         ) : !session ? (
           <OnboardingLanding
+            teacherEntry={teacherEntry}
             db={db}
             setDb={setDb}
             onCompleteSession={(newSession) => {
@@ -784,7 +785,7 @@ function GoogleAccountSignIn({ onAuthenticated, onError }) {
   return <div ref={buttonRef} aria-label="Google 계정으로 로그인" className="min-h-[40px] flex items-center" />;
 }
 
-function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
+function OnboardingLanding({ db, setDb, onCompleteSession, showToast, teacherEntry=false }) {
   const [schoolQuery, setSchoolQuery] = useState('');
   const [remoteSchools, setRemoteSchools] = useState([]);
   const [schoolSearchState, setSchoolSearchState] = useState('idle');
@@ -828,7 +829,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
   const [submittedQuery, setSubmittedQuery] = useState('');
   const [selectedSchool, setSelectedSchool] = useState(null);
   const [schoolDropdownOpen, setSchoolDropdownOpen] = useState(false);
-  const [role, setRole] = useState('STUDENT'); // 기본 선택: 'STUDENT' | 'TEACHER'
+  const [role, setRole] = useState(teacherEntry?'TEACHER':'STUDENT'); // 학급 입장에서는 교사 화면을 우선 표시
   const [userName, setUserName] = useState('');
 
   // 교사 전용 설정 상태 (학년·학급·교과 기본 미선택)
