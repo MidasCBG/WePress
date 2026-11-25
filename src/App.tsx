@@ -335,43 +335,35 @@ export default function App() {
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col font-sans selection:bg-amber-200">
       {/* 최상단 공통 네비게이션 및 데모 역할 전환 바 */}
       <header className="bg-white border-b border-slate-200 sticky top-0 z-40 shadow-sm">
-        <div className="max-w-[1440px] mx-auto px-4 h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+        <div className="max-w-[1600px] mx-auto px-3 sm:px-4 min-h-16 py-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 min-w-0">
             <button
               onClick={() => setSession(null)}
-              className="flex items-center gap-2.5 text-left group"
+              className="flex shrink-0 items-center gap-2.5 text-left group"
               title="첫 화면으로 이동"
             >
               <div className="w-10 h-10 rounded-xl bg-stone-900 text-amber-300 flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform">
                 <Newspaper className="w-5 h-5" />
               </div>
               <div>
-                {/* 기리공작소 마크 & 버전 배지 */}
-                <div className="flex items-center gap-1.5 mb-0.5">
-                  <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-1.5 py-0.2 rounded bg-stone-800 text-amber-300 tracking-tight">
-                    <img src="https://midascbg.github.io/pe-class/giri.png" alt="" className="w-3.5 h-3.5 object-contain rounded-full" />
-                    기리공작소
-                  </span>
-                  <span className="text-[10px] font-mono font-bold px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 border border-slate-200">
-                    v1.0.1
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5">
+                {/* 사이트 명칭은 독립된 한 줄로 유지 */}
+                <div className="flex items-center gap-1.5 whitespace-nowrap">
                   <span className="font-extrabold text-base sm:text-lg tracking-tight text-stone-900 leading-none">
                     WePress
                   </span>
-                  <span className="text-[11px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 leading-none">
+                  <span className="text-[11px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 leading-none whitespace-nowrap">
                     위프레스
                   </span>
                 </div>
+                <span className="block text-[10px] font-semibold text-stone-500 mt-1 whitespace-nowrap">함께 만드는 학교 신문</span>
               </div>
             </button>
 
-            {/* 서비스 모듈 선택 탭 (요구사항 1. 서비스 범위) */}
-            <nav className="hidden md:flex items-center gap-1 ml-3 bg-slate-100 p-1 rounded-lg">
+            {/* 서비스 모듈 선택 탭: 글자 단위 분리 금지, 폭이 부족하면 탭 전체를 다음 줄로 이동 */}
+            <nav className="hidden md:flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-lg">
               <button
                 onClick={() => setSelectedModule('NEWSPAPER')}
-                className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all ${
+                className={`shrink-0 whitespace-nowrap break-keep px-2.5 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all ${
                   selectedModule === 'NEWSPAPER'
                     ? 'bg-white text-stone-900 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -385,7 +377,7 @@ export default function App() {
                   setSelectedModule('ANTHOLOGY');
                   showToast('문집 제작 모듈은 향후 업데이트 예정입니다.', 'info');
                 }}
-                className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all ${
+                className={`shrink-0 whitespace-nowrap break-keep px-2.5 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all ${
                   selectedModule === 'ANTHOLOGY'
                     ? 'bg-white text-stone-900 shadow-xs'
                     : 'text-slate-500 hover:text-slate-800'
@@ -400,7 +392,7 @@ export default function App() {
                   setSelectedModule('BOARD');
                   showToast('패들렛형 협업 게시판 모듈은 향후 업데이트 예정입니다.', 'info');
                 }}
-                className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all ${
+                className={`shrink-0 whitespace-nowrap break-keep px-2.5 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all ${
                   selectedModule === 'BOARD'
                     ? 'bg-white text-stone-900 shadow-xs'
                     : 'text-slate-500 hover:text-slate-800'
@@ -413,31 +405,43 @@ export default function App() {
             </nav>
           </div>
 
-          {/* 시연/검증용 빠른 역할 전환기 + 현재 접속 정보 + 우측 상단 도움말 버튼 */}
-          <div className="flex items-center gap-2">
-            <div className="hidden xl:flex items-center gap-1 bg-amber-50/80 border border-amber-200/80 px-2.5 py-1 rounded-lg text-xs">
-              <span className="text-amber-800 font-semibold mr-1">시연 전환:</span>
+          {/* 브랜드 얼굴 마크 및 버전, 시연 전환, 사용법 도움말 */}
+          <div className="flex flex-wrap items-center gap-2"> 
+            <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.0.2">
+              <img
+                src="https://midascbg.github.io/pe-class/giri.png"
+                onError={(event) => { event.currentTarget.src = 'https://raw.githubusercontent.com/MidasCBG/pe-class/main/giri.png'; }}
+                alt="기리공작소 얼굴 마크"
+                className="block w-7 h-7 shrink-0 object-contain rounded-full"
+              />
+              <div className="flex flex-col gap-0.5 leading-none whitespace-nowrap">
+                <span className="text-[11px] font-black text-stone-800">기리공작소</span>
+                <span className="text-[10px] font-mono font-bold text-slate-500">v1.0.2</span>
+              </div>
+            </div>
+            <div className="hidden xl:flex flex-wrap items-center gap-1 bg-amber-50/80 border border-amber-200/80 px-2 py-1 rounded-lg text-xs break-keep">
+              <span className="text-amber-800 font-semibold mr-1 whitespace-nowrap shrink-0">시연 전환:</span>
               <button
                 onClick={() => switchDemoRole('TEACHER')}
-                className="px-2 py-0.5 rounded bg-white hover:bg-amber-100 text-stone-800 border border-amber-200 font-medium"
+                className="shrink-0 whitespace-nowrap break-keep px-2 py-1 rounded bg-white hover:bg-amber-100 text-stone-800 border border-amber-200 font-medium"
               >
                 교사
               </button>
               <button
                 onClick={() => switchDemoRole('EDITOR')}
-                className="px-2 py-0.5 rounded bg-white hover:bg-amber-100 text-stone-800 border border-amber-200 font-medium"
+                className="shrink-0 whitespace-nowrap break-keep px-2 py-1 rounded bg-white hover:bg-amber-100 text-stone-800 border border-amber-200 font-medium"
               >
                 편집장(김가람)
               </button>
               <button
                 onClick={() => switchDemoRole('MEMBER')}
-                className="px-2 py-0.5 rounded bg-white hover:bg-amber-100 text-stone-800 border border-amber-200 font-medium"
+                className="shrink-0 whitespace-nowrap break-keep px-2 py-1 rounded bg-white hover:bg-amber-100 text-stone-800 border border-amber-200 font-medium"
               >
                 모둠원(박도윤)
               </button>
               <button
                 onClick={() => switchDemoRole('UNASSIGNED')}
-                className="px-2 py-0.5 rounded bg-white hover:bg-amber-100 text-stone-800 border border-amber-200 font-medium"
+                className="shrink-0 whitespace-nowrap break-keep px-2 py-1 rounded bg-white hover:bg-amber-100 text-stone-800 border border-amber-200 font-medium"
               >
                 미배정(정하준)
               </button>
@@ -473,7 +477,7 @@ export default function App() {
             {/* 우측 상단 사용법 도움말 아이콘 버튼 */}
             <button
               onClick={() => setShowHelpModal(true)}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-xs shadow-xs border border-amber-500/40 transition-all"
+              className="shrink-0 whitespace-nowrap break-keep flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-xs shadow-xs border border-amber-500/40 transition-all"
               title="WePress 구조 및 사용법 도움말 보기"
             >
               <HelpCircle className="w-4 h-4" />
@@ -3722,7 +3726,7 @@ function UserGuideModal({ onClose, showToast }) {
 <html lang="ko">
 <head>
 <meta charset="UTF-8" />
-<title>WePress (위프레스) 사용법 안내서 v1.0.1 - 기리공작소</title>
+<title>WePress (위프레스) 사용법 안내서 v1.0.2 - 기리공작소</title>
 <style>
   body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; line-height: 1.7; color: #1e293b; max-width: 860px; margin: 40px auto; padding: 0 24px; background: #f8fafc; }
   .header { background: #1c1917; color: #fff; padding: 28px 32px; border-radius: 16px; margin-bottom: 28px; }
@@ -3741,7 +3745,7 @@ function UserGuideModal({ onClose, showToast }) {
 </head>
 <body>
   <div class="header">
-    <span class="badge">기리공작소 · WePress v1.0.1</span>
+    <span class="badge">기리공작소 · WePress v1.0.2</span>
     <h1>WePress (위프레스) 학교 신문 제작 플랫폼 사용 설명서</h1>
     <p style="margin:0; color:#d6d3d1; font-size:14px;">교사와 학생이 함께 취재·설문·지면 편집·검토 및 발간까지 진행하는 협업 웹앱 가이드</p>
   </div>
@@ -3786,7 +3790,7 @@ function UserGuideModal({ onClose, showToast }) {
     </ul>
   </div>
 
-  <div class="footer">기리공작소 · WePress (위프레스) v1.0.1 사용자 가이드</div>
+  <div class="footer">기리공작소 · WePress (위프레스) v1.0.2 사용자 가이드</div>
 </body>
 </html>`;
 
@@ -3794,7 +3798,7 @@ function UserGuideModal({ onClose, showToast }) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'WePress_위프레스_사용설명서_v1.0.1.html';
+    link.download = 'WePress_위프레스_사용설명서_v1.0.2.html';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -3817,7 +3821,7 @@ function UserGuideModal({ onClose, showToast }) {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-extrabold px-2 py-0.5 rounded bg-stone-800 text-amber-300 border border-stone-700">
-                  기리공작소 · v1.0.1
+                  기리공작소 · v1.0.2
                 </span>
                 <span className="text-xs text-stone-400">처음 오신 분들을 위한 안내서</span>
               </div>
