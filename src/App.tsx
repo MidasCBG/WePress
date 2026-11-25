@@ -1617,11 +1617,10 @@ function TeacherFirebaseSetup({ session, showToast }) {
       const ctx=await connectTeacherFirestore(connection,session.googleCredential,session.googleEmail);
       const papers=await listPersonalNewspapers(ctx);
       await verifyPersonalFirestoreWrites(ctx);
-      if(connection.status!=='READY'){
-        const verified={...connection,status:'READY'};
-        saveFirebaseConnection(verified);setConnection(verified);
-      }
-      setFirestoreMessage('인증·쓰기·읽기·임시 데이터 정리 확인 완료 · 저장된 신문사 '+papers.length+'개');
+      setFirestoreMessage((connection.status==='READY'
+        ? '인증·쓰기·읽기·임시 데이터 정리 확인 완료'
+        : '읽기·쓰기 동작은 확인했지만 본인 전용 보안 규칙 배포 여부는 아직 검증되지 않았습니다')+
+        ' · 저장된 신문사 '+papers.length+'개');
       setFirestoreCheck('ready');
       showToast('개인 Firestore 인증 및 읽기 권한을 확인했습니다.','success');
     } catch (e) {
