@@ -40,6 +40,13 @@ CREATE TABLE IF NOT EXISTS students (
 );
 CREATE INDEX IF NOT EXISTS idx_students_class ON students(school_id,grade,class_num);
 
+-- Long-lived student resume code. A code hash is stored, never its plaintext.
+CREATE TABLE IF NOT EXISTS student_recovery (
+  student_id TEXT PRIMARY KEY REFERENCES students(id),
+  recovery_hash TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS newspaper_members (
   newspaper_id TEXT NOT NULL REFERENCES newspapers(id),
   student_id TEXT NOT NULL REFERENCES students(id),
