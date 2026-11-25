@@ -110,9 +110,20 @@ export async function connectExistingTeacherFirebase(args:{
   progress('기존 Firebase 프로젝트 확인');
   await googleApi(token,'https://firebase.googleapis.com/v1beta1/projects/'+projectId);
   const apps=await googleApi(token,'https://firebase.googleapis.com/v1beta1/projects/'+projectId+'/webApps');
-  const app=apps.apps?.find((item:any)=>item.displayName==='WePress 개인 신문사 웹앱') || apps.apps?.[0];
-  if(!app?.name)throw Error('프로젝트에 Firebase 웹앱이 없습니다. 기존 프로젝트에서 웹앱을 먼저 등록하거나 새로 프로젝트를 만들어주세요.');
-  const config=await googleApi(token,'https://firebase.googleapis.com/v1beta1/'+app.name+'/config');
+  const app=apps.apps?.find((item:any)=>item.displayName==='WePress 개인 신문사 웹앱');
+  let appName=app?.name;
+  if(!appName){
+    progress('WePress 웹앱 자동 등록');
+    const registered=await googleApi(token,
+      'https://firebase.googleapis.com/v1beta1/projects/'+projectId+'/webApps','POST',{
+        displayName:'WePress 개인 신문사 웹앱'
+      });
+    const created=registered.name ?
+      await waitOperation(token,registered.name,'https://firebase.googleapis.com/v1beta1',20) : registered;
+    appName=created.name || created.webApp?.name;
+  }
+  if(!appName)throw Error('Firebase 앱 연결 정보를 확인하지 못했습니다. 해당 프로젝트에서 웹앱 생성 상태를 확인하세요.');
+  const config=await googleApi(token,'https://firebase.googleapis.com/v1beta1/'+appName+'/config');
   if(config.projectId!==projectId || !config.appId || !config.apiKey)
     throw Error('Firebase 웹앱의 연결 정보가 올바르지 않습니다.');
   const connection:FirebaseConnection={
