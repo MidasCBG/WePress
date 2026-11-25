@@ -165,16 +165,18 @@ test('one-use anonymous invitation only grants own article in one newspaper',asy
   const empty=await assertSucceeds(getDoc(article));
   assert.equal(empty.exists(),false);
   await assertSucceeds(setDoc(article,{
-    authorUid:'student-invited',title:'Hello class',content:'My own article',
+    authorUid:'student-invited',title:'Hello class',subtitle:'Our shared news',content:'My own article',
     submitted:false,updatedAt:serverTimestamp()
   }));
   const saved=await assertSucceeds(getDoc(article));
   assert.equal(saved.data()?.content,'My own article');
+  assert.equal(saved.data()?.subtitle,'Our shared news');
   await assertFails(setDoc(doc(student,...teacherRoot,'newspapers',paperId,'articles','other-student'),{
     authorUid:'other-student',title:'Spoofed',content:'Disallowed',submitted:true,
     updatedAt:serverTimestamp()
   }));
   await assertFails(updateDoc(article,{authorUid:'other-student'}));
+  await assertFails(updateDoc(article,{subtitle:'X'.repeat(251),updatedAt:serverTimestamp()}));
   await assertFails(setDoc(doc(other,...teacherRoot,'studentAccess','student-other'),{
     invitationId:'single-use-invite-1',newspaperId:paperId,
     active:true,expiresAt:accessExpiresAt
