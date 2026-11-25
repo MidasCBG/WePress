@@ -461,7 +461,7 @@ export default function App() {
               <HelpCircle className="w-4 h-4" />
               <span className="hidden sm:inline">사용법 도움말</span>
             </button>
-              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.1.1">
+              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.1.2">
                 <img
                   src="https://midascbg.github.io/pe-class/giri.png"
                   onError={(event) => { event.currentTarget.src = 'https://raw.githubusercontent.com/MidasCBG/pe-class/main/giri.png'; }}
@@ -470,7 +470,7 @@ export default function App() {
                 />
                 <div className="flex flex-col gap-0.5 leading-none whitespace-nowrap">
                   <span className="text-[11px] font-black text-stone-800">기리공작소</span>
-                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.1.1</span>
+                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.1.2</span>
                 </div>
               </div>
           </div>
@@ -641,6 +641,42 @@ export default function App() {
 // 주의: 서버 측 신원/접근 권한 확인에는 반드시 ID 토큰 검증이 별도로 필요합니다.
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
 
+const GOOGLE_LOGIN_SESSION_KEY = 'wepress-google-login-v1';
+
+function isCurrentGoogleLogin(user) {
+  if (!GOOGLE_CLIENT_ID || !user?.credential || !user?.sub || !user?.email) return false;
+  try {
+    const payload = JSON.parse(atob(user.credential.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return payload.aud === GOOGLE_CLIENT_ID &&
+      ['accounts.google.com', 'https://accounts.google.com'].includes(payload.iss) &&
+      payload.sub === user.sub && payload.email === user.email &&
+      payload.email_verified === true &&
+      Number(payload.exp) * 1000 > Date.now() + 10_000;
+  } catch { return false; }
+}
+
+function readGoogleLoginSession() {
+  try {
+    const saved = sessionStorage.getItem(GOOGLE_LOGIN_SESSION_KEY);
+    const user = saved ? JSON.parse(saved) : null;
+    if (isCurrentGoogleLogin(user)) return user;
+    sessionStorage.removeItem(GOOGLE_LOGIN_SESSION_KEY);
+  } catch { /* Storage may be disabled in private mode. */ }
+  return null;
+}
+
+function rememberGoogleLoginSession(user) {
+  try {
+    if (isCurrentGoogleLogin(user)) sessionStorage.setItem(GOOGLE_LOGIN_SESSION_KEY, JSON.stringify(user));
+    else sessionStorage.removeItem(GOOGLE_LOGIN_SESSION_KEY);
+  } catch { /* Authentication still works without storage. */ }
+}
+
+function clearGoogleLoginSession() {
+  try { sessionStorage.removeItem(GOOGLE_LOGIN_SESSION_KEY); } catch { /* Storage may be disabled. */ }
+}
+
+
 function GoogleAccountSignIn({ onAuthenticated, onError }) {
   const buttonRef = useRef(null);
   // Keep the Google Identity Services instance stable even when parent form/toast changes.
@@ -746,18 +782,22 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
   const [classNum, setClassNum] = useState('');
   const [selectedGrades, setSelectedGrades] = useState([]);
   const [selectedSubjects, setSelectedSubjects] = useState([]);
-  const [googleUser, setGoogleUser] = useState(null);
-  const googleAuthed = Boolean(
-    googleUser?.credential &&
-    googleUser?.sub &&
-    googleUser?.email &&
-    (() => {
-      try {
-        const data = JSON.parse(atob(googleUser.credential.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));
-        return data.aud === GOOGLE_CLIENT_ID && data.exp * 1000 > Date.now();
-      } catch { return false; }
-    })()
-  );
+  const [googleUser, setGoogleUser] = useState(readGoogleLoginSession);
+  const [authClock, setAuthClock] = useState(Date.now());
+  const googleAuthed = Boolean(authClock && isCurrentGoogleLogin(googleUser));
+
+  // Keep sign-in across reloads of this tab, but never beyond Google's token expiration.
+  useEffect(() => {
+    const checkExpiry = () => {
+      setAuthClock(Date.now());
+      if (googleUser && !isCurrentGoogleLogin(googleUser)) {
+        setGoogleUser(null);
+        clearGoogleLoginSession();
+      }
+    };
+    const interval = window.setInterval(checkExpiry, 30_000);
+    return () => window.clearInterval(interval);
+  }, [googleUser]);
   const [newspaperCount, setNewspaperCount] = useState(2);
 
   // 학생 전용 설정 상태 (학년·학급 기본 미선택)
@@ -1305,43 +1345,52 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
                 </div>
               </div>
 
-              <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-                {googleAuthed ? (
-                  <div className="flex flex-wrap gap-2 items-center rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-                    <div className="min-w-0">
-                      <div className="font-bold text-emerald-950">Google 계정 선택 완료</div>
-                      <div className="text-emerald-800 break-all">{googleUser.email}</div>
+              <div className="pt-3 space-y-4 border-t border-slate-100">
+                <div className="flex flex-col items-start gap-2 min-w-0">
+                  <div className="text-xs font-extrabold text-slate-700">Google 교사 계정 인증</div>
+                  {googleAuthed ? (
+                    <div className="w-full flex flex-wrap items-center gap-3 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-3 text-xs">
+                      <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />
+                      <div className="min-w-0 flex-1">
+                        <div className="font-extrabold text-emerald-950">Google 계정 인증 완료</div>
+                        <div className="mt-1 text-emerald-800 break-all">{googleUser.email}</div>
+                      </div>
+                      <button
+                        type="button"
+                        className="shrink-0 px-3 py-1.5 rounded-lg border border-emerald-300 bg-white text-emerald-800 font-bold hover:bg-emerald-100"
+                        onClick={() => {
+                          window.google?.accounts?.id?.disableAutoSelect();
+                          clearGoogleLoginSession();
+                          setGoogleUser(null);
+                        }}
+                      >계정 변경</button>
                     </div>
-                    <button
-                      type="button"
-                      className="text-emerald-800 font-bold underline ml-auto"
-                      onClick={() => {
-                        window.google?.accounts?.id?.disableAutoSelect();
-                        setGoogleUser(null);
-                      }}
-                    >계정 변경</button>
-                  </div>
-                ) : (
-                  <GoogleAccountSignIn
-                    onAuthenticated={(user) => { setGoogleUser(user); showToast('Google 계정 선택을 완료했습니다: ' + user.email, 'success'); }}
-                    onError={(message) => showToast(message, 'error')}
-                  />
-                )}
-                {!googleAuthed && (
-                  <p role="status" className="text-xs text-slate-600 break-keep max-w-[220px]">
-                    Google 버튼에 계정 이름이 보이는 것은 로그인 완료가 아닙니다. 버튼을 눌러 인증을 완료하면 신문사 생성이 활성화됩니다.
+                  ) : (
+                    <div className="max-w-full">
+                      <GoogleAccountSignIn
+                        onAuthenticated={(user) => {
+                          rememberGoogleLoginSession(user);
+                          setGoogleUser(user);
+                          showToast('Google 계정 인증을 완료했습니다: ' + user.email, 'success');
+                        }}
+                        onError={(message) => showToast(message, 'error')}
+                      />
+                    </div>
+                  )}
+                  <p className="text-xs text-slate-500 leading-relaxed break-keep max-w-full">
+                    {googleAuthed
+                      ? '이 탭에서는 새로고침해도 인증 상태가 유지됩니다. 보안을 위해 Google 인증 유효시간이 지나면 다시 로그인해야 합니다.'
+                      : 'Google 버튼에 계정 이름이 미리 보여도 인증이 완료된 것은 아닙니다. 버튼을 눌러 인증하면 신문사 생성이 활성화됩니다.'}
                   </p>
-                )}
-
+                </div>
                 <button
                   type="submit"
                   disabled={!googleAuthed}
-                  title={!googleAuthed ? 'Google 계정 로그인 완료 후 신문사를 생성할 수 있습니다.' : '신문사 생성 및 코드 발급'}
-                  className="px-6 py-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-amber-300 font-bold text-sm shadow-sm flex items-center justify-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed"
+                  title={!googleAuthed ? 'Google 계정 인증 완료 후 신문사를 생성할 수 있습니다.' : '신문사 생성 및 코드 발급'}
+                  className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-amber-300 font-extrabold text-sm shadow-sm flex items-center justify-center gap-2 whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
                 >
-                  신문 생성 및 코드 발급
-                  <ChevronRight className="w-4 h-4" />
+                  신문사 생성 및 코드 발급
+                  <ChevronRight className="w-4 h-4 shrink-0" />
                 </button>
               </div>
             </form>
@@ -4081,7 +4130,7 @@ function UserGuideModal({ onClose, showToast }) {
 <html lang="ko">
 <head>
 <meta charset="UTF-8" />
-<title>WePress (위프레스) 사용법 안내서 v1.1.1 - 기리공작소</title>
+<title>WePress (위프레스) 사용법 안내서 v1.1.2 - 기리공작소</title>
 <style>
   body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; line-height: 1.7; color: #1e293b; max-width: 860px; margin: 40px auto; padding: 0 24px; background: #f8fafc; }
   .header { background: #1c1917; color: #fff; padding: 28px 32px; border-radius: 16px; margin-bottom: 28px; }
@@ -4100,7 +4149,7 @@ function UserGuideModal({ onClose, showToast }) {
 </head>
 <body>
   <div class="header">
-    <span class="badge">기리공작소 · WePress v1.1.1</span>
+    <span class="badge">기리공작소 · WePress v1.1.2</span>
     <h1>WePress (위프레스) 학교 신문 제작 플랫폼 사용 설명서</h1>
     <p style="margin:0; color:#d6d3d1; font-size:14px;">교사·학생 화면과 신문 제작 흐름을 확인하는 시연 버전 안내서</p>
   </div>
@@ -4146,7 +4195,7 @@ function UserGuideModal({ onClose, showToast }) {
   </div>
 
   <div class="card" style="background:#fffbeb;border-color:#fcd34d;"><strong>현재 기능 상태:</strong> 나이스 학교 검색과 Google 계정 선택은 실제 외부 서비스로 연결됩니다. 교사 검토 화면에서는 PNG/PDF 지면 및 편집 가능한 JSON을 내보내거나 JSON을 다시 열 수 있습니다. Google Drive에는 편집본을 저장·불러올 수 있으나 Drive API 활성화와 접근 권한 승인이 필요합니다. 여러 기기 간 신문사 공유 및 최종 발간 알림은 Cloudflare D1 서버를 구성하고 연결한 뒤에만 작동합니다.</div>
-  <div class="footer">기리공작소 · WePress (위프레스) v1.1.1 사용자 가이드</div>
+  <div class="footer">기리공작소 · WePress (위프레스) v1.1.2 사용자 가이드</div>
 </body>
 </html>`;
 
@@ -4154,7 +4203,7 @@ function UserGuideModal({ onClose, showToast }) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'WePress_위프레스_사용설명서_v1.1.1.html';
+    link.download = 'WePress_위프레스_사용설명서_v1.1.2.html';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -4177,7 +4226,7 @@ function UserGuideModal({ onClose, showToast }) {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-extrabold px-2 py-0.5 rounded bg-stone-800 text-amber-300 border border-stone-700">
-                  기리공작소 · v1.1.1
+                  기리공작소 · v1.1.2
                 </span>
                 <span className="text-xs text-stone-400">처음 오신 분들을 위한 안내서</span>
               </div>
