@@ -7,7 +7,7 @@ import {
   getAuth, GoogleAuthProvider, signInWithCredential, type User
 } from 'firebase/auth';
 import {
-  getFirestore, collection, doc, getDocs, runTransaction, serverTimestamp,
+  getFirestore, collection, doc, getDocs, runTransaction, serverTimestamp, setDoc,
   type Firestore, type Transaction,
 } from 'firebase/firestore';
 import type { FirebaseConnection } from './firebaseProvisioning';
@@ -170,4 +170,37 @@ export async function createPersonalNewspapers(
   return result.map(item => ({
     ...draft, ...item, teacherId:ctx.uid, status:'WRITING' as const
   }));
+}
+
+/** School-year/class "folders" are Firestore documents, not physical directories.
+ * Keep a single Firebase project; use a stable doc key for duplicate prevention.
+ */
+export type ClassFolder = {
+  id: string;
+  year: number;
+  grade: number;
+  classNum: number;
+  label: string;
+};
+export function validateClassFolder(year:unknown, grade:unknown, classNum:unknown): ClassFolder {
+  const y=Number(year), g=Number(grade), c=Number(classNum);
+  if(!Number.isInteger(y)||y<2020||y>2100)throw Error('학년도는 2020~2100 사이의 숫자여야 합니다.');
+  if(!Number.isInteger(g)||g<1||g>6)throw Error('학년은 1~6 사이의 숫자여야 합니다.');
+  if(!Number.isInteger(c)||c<1||c>99)throw Error('반은 1~99 사이의 숫자여야 합니다.');
+  return {id:`${y}-g${g}-c${c}`,year:y,grade:g,classNum:c,label:`${y}학년도 · ${g}학년 ${c}반`};
+}
+export async function listClassFolders(ctx:TeacherFirestore):Promise<ClassFolder[]> {
+  const ref=collection(ctx.db,'teachers',ctx.uid,'classrooms');
+  const snap=await getDocs(ref);
+  return snap.docs.map(d=>({...d.data(),id:d.id} as ClassFolder))
+    .sort((a,b)=>b.year-a.year||a.grade-b.grade||a.classNum-b.classNum);
+}
+export async function addClassFolder(
+  ctx:TeacherFirestore, year:unknown, grade:unknown, classNum:unknown
+):Promise<ClassFolder> {
+  const folder=validateClassFolder(year,grade,classNum);
+  await setDoc(doc(ctx.db,'teachers',ctx.uid,'classrooms',folder.id),{
+    ...folder,updatedAt:serverTimestamp()
+  },{merge:true});
+  return folder;
 }
