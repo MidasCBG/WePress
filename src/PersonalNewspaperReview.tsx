@@ -105,7 +105,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       const enabled=!sharing;
       await updateDoc(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paper.id),{
         sharePreview:enabled,
-        editorPreview:enabled?buildSharedPreview(data.articles,items,design):null,
+        editorPreview:enabled?buildSharedPreview(data.articles,items,design,slots):null,
         previewUpdatedAt:serverTimestamp()
       });
       setSharing(enabled);
@@ -122,13 +122,13 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         const active=await getDoc(ref);
         if(!active.exists()||active.data().sharePreview!==true)return;
         await updateDoc(ref,{
-          editorPreview:buildSharedPreview(data.articles,items,design),
+          editorPreview:buildSharedPreview(data.articles,items,design,slots),
           previewUpdatedAt:serverTimestamp()
         });
       }catch{/* Connection and permission errors are presented by the main save. */}
     },1600);
     return ()=>window.clearTimeout(timeout);
-  },[sharing,data,items,design,remoteUpdate,connect,paper.id]);
+  },[sharing,data,items,slots,design,remoteUpdate,connect,paper.id]);
 
   const toggle=(id:string)=>{
     try{
