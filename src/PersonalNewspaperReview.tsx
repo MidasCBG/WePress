@@ -1,5 +1,5 @@
 import React,{useCallback,useEffect,useState} from 'react';
-import {collection,doc,getDoc,getDocs,onSnapshot,updateDoc} from 'firebase/firestore';
+import {collection,doc,getDoc,getDocs,onSnapshot,updateDoc,serverTimestamp} from 'firebase/firestore';
 import {ArrowDown,ArrowUp,CheckCircle2,Printer,RefreshCcw,RotateCcw} from 'lucide-react';
 import {connectTeacherFirestore,type PersonalNewspaper} from './lib/personalFirestore';
 import {getFirebaseConnection} from './lib/firebaseProvisioning';
@@ -8,6 +8,7 @@ import PersonalSurveysPanel from './PersonalSurveysPanel';
 import PersonalPageCanvas from './PersonalPageCanvas';
 import {defaultDesign,type NewspaperDesign} from './lib/personalDesign';
 import {snapLayout,placeArticle,removeArticle,fontSizeForArticle,estimateOverflow} from './lib/personalMagneticLayout';
+import {buildSharedPreview} from './lib/personalSharedPreview';
 import {listTeacherArticlePhotos} from './lib/personalPhotos';
 import {
   loadEditorialSnapshot,saveEditorialLayout,publishEditorial,initialLayout,correctEditorialArticle,requestArticleRevision,
@@ -25,6 +26,8 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const [items,setItems]=useState<PaperLayoutItem[]>([]);
   const [design,setDesign]=useState<NewspaperDesign|null>(null);
   const [selectedArticle,setSelectedArticle]=useState<string|null>(null);
+  const [sharing,setSharing]=useState(false);
+  const [shareBusy,setShareBusy]=useState(false);
   const [busy,setBusy]=useState(false);
   const [sessions,setSessions]=useState<Array<{uid:string;active:boolean}>>([]);
   const [invitations,setInvitations]=useState<TeacherInvitationRecord[]>([]);
@@ -45,14 +48,16 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     setBusy(true);setError('');
     try{
       const ctx=await connect();
-      const [snapshot,access,invitationList,photoList]=await Promise.all([
+      const [snapshot,access,invitationList,photoList,publicDoc]=await Promise.all([
         loadEditorialSnapshot(ctx,paper.id),
         getDocs(collection(ctx.db,'teachers',ctx.uid,'studentAccess')),
         listStudentInvitations(ctx,paper.id),
         listTeacherArticlePhotos(ctx,paper.id),
+        getDoc(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paper.id)),
       ]);
       setData(snapshot);setItems(snapshot.items);setDesign(snapshot.design);setRemoteUpdate(false);
       setInvitations(invitationList);
+      setSharing(publicDoc.data()?.sharePreview===true);
       setPhotos(Object.fromEntries(photoList.map(photo=>[photo.articleId,photo.dataUrl])));
       setEditingId(null);setFeedbackId(null);
       setSessions(access.docs.filter(d=>d.data().newspaperId===paper.id)
@@ -86,6 +91,39 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     })();
     return ()=>{stopped=true;unsubscribe.forEach(stop=>stop());};
   },[connect,paper.id]);
+
+  const toggleShare=async()=>{
+    if(!data||!design||shareBusy||remoteUpdate)return;
+    setShareBusy(true);setError('');
+    try{
+      const ctx=await connect();
+      const enabled=!sharing;
+      await updateDoc(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paper.id),{
+        sharePreview:enabled,
+        editorPreview:enabled?buildSharedPreview(data.articles,items,design):null,
+        previewUpdatedAt:serverTimestamp()
+      });
+      setSharing(enabled);
+      showToast(enabled?'학생들에게 신문 지면 미리보기를 공유합니다.':'지면 미리보기 공유를 종료했습니다.','success');
+    }catch(e:any){setError(e.message||'공유 설정에 실패했습니다.');}
+    finally{setShareBusy(false);}
+  };
+  useEffect(()=>{
+    if(!sharing||!data||!design||remoteUpdate||data.status==='PUBLISHED')return;
+    const timeout=window.setTimeout(async()=>{
+      try{
+        const ctx=await connect();
+        const ref=doc(ctx.db,'teachers',ctx.uid,'publicPapers',paper.id);
+        const active=await getDoc(ref);
+        if(!active.exists()||active.data().sharePreview!==true)return;
+        await updateDoc(ref,{
+          editorPreview:buildSharedPreview(data.articles,items,design),
+          previewUpdatedAt:serverTimestamp()
+        });
+      }catch{/* Connection and permission errors are presented by the main save. */}
+    },1600);
+    return ()=>window.clearTimeout(timeout);
+  },[sharing,data,items,design,remoteUpdate,connect,paper.id]);
 
   const updateOrder=(id:string,direction:-1|1)=>{
     setItems(previous=>{
@@ -208,6 +246,12 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         <button type="button" disabled={busy} onClick={()=>void refresh()} className="rounded-lg border px-3 py-2 text-xs font-bold flex items-center gap-1">
           <RefreshCcw className="w-4 h-4"/> 새로고침
         </button>
+        <button type="button" disabled={!data||busy||shareBusy||remoteUpdate}
+          onClick={()=>void toggleShare()}
+          className={'rounded-lg border px-3 py-2 text-xs font-bold '+
+            (sharing?'border-emerald-300 bg-emerald-50 text-emerald-900':'border-indigo-200')}>
+          {sharing?'친구들과 공유 중 · 종료':'친구들과 지면 공유'}
+        </button>
         <button type="button" disabled={!data||busy||changed||remoteUpdate} onClick={()=>window.print()}
           className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold flex items-center gap-1 disabled:opacity-40">
           <Printer className="w-4 h-4"/> 원고 모음 인쇄·PDF
@@ -216,6 +260,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       </div>
     </div>
     {error&&<p role="alert" className="p-3 text-xs rounded-lg bg-red-50 text-red-800">{error} 필요하면 새로고침 후 다시 확인해 주세요.</p>}
+    {sharing&&<p className="rounded-lg bg-emerald-50 text-emerald-900 p-3 text-xs">초대받은 학생에게 현재 지면의 제목·배치·기사 본문 미리보기가 실시간으로 공유됩니다. 개인정보와 교사용 메모는 공유하지 않습니다. 변경 사항은 약 1~2초 뒤 반영되며, 최종 저장은 [배치 저장]을 눌러야 완료됩니다.</p>}
     {remoteUpdate&&<div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 border border-amber-200 p-3">
       <p className="text-xs font-semibold text-amber-900">신문사 또는 학생 원고가 다른 화면에서 변경되었습니다. 작업을 저장하기 전 최신 자료를 확인하세요.</p>
       <button type="button" disabled={busy} onClick={()=>{
