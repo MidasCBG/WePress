@@ -72,17 +72,12 @@ export async function transferEditor(ctx:StudentPersonalContext,targetUid:string
   if(!identifier(targetUid)||targetUid===ctx.uid)throw Error('권한을 넘길 다른 학생을 선택해 주세요.');
   const owner=ctx.link.teacherUid;
   const ref=doc(ctx.db,...assignmentPath(owner,ctx.paperId));
-  const targetAccess=doc(ctx.db,'teachers',owner,'studentAccess',targetUid);
-  const targetArticle=doc(ctx.db,'teachers',owner,'newspapers',ctx.paperId,'articles',targetUid);
+  // Never read another student's private access or article from the client.
+  // Firebase Security Rules validate the recipient's eligibility.
   await runTransaction(ctx.db,async tx=>{
-    const [assignment,access,article]=await Promise.all([
-      tx.get(ref),tx.get(targetAccess),tx.get(targetArticle),
-    ]);
+    const assignment=await tx.get(ref);
     if(!assignment.exists()||assignment.data().editorUid!==ctx.uid)
       throw Error('현재 편집장만 권한을 넘길 수 있습니다.');
-    if(!access.exists()||access.data().newspaperId!==ctx.paperId||
-      access.data().active!==true||!article.exists()||article.data().submitted!==true)
-      throw Error('해당 신문사에 기사 제출을 완료한 학생에게만 편집장 권한을 넘길 수 있습니다.');
     tx.update(ref,{editorUid:targetUid,editingUntil:EDITOR_IDLE_TIMESTAMP,updatedAt:serverTimestamp()});
   });
 }
@@ -114,7 +109,7 @@ export async function commitEditorDesign(
   const prepared=cleanCommittedDesign(base,slots,design);
   const ref=doc(ctx.db,...designPath(ctx.link.teacherUid,ctx.paperId));
   const assignmentRef=doc(ctx.db,...assignmentPath(ctx.link.teacherUid,ctx.paperId));
-  const paperRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'newspapers',ctx.paperId);
+  const paperRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'publicPapers',ctx.paperId);
   const next=expectedRevision+1;
   await runTransaction(ctx.db,async tx=>{
     const [current,assignment,paper]=await Promise.all([
@@ -123,7 +118,7 @@ export async function commitEditorDesign(
     if(!assignment.exists()||assignment.data().editorUid!==ctx.uid)
       throw Error('현재 편집장 권한이 없습니다.');
     if(!paper.exists()||paper.data().status==='PUBLISHED'||
-       Number(paper.data().version||1)!==baseVersion)
+       paper.data().editorPreview?.baseVersion!==baseVersion)
       throw Error('교사가 신문을 갱신했습니다. 최신 신문을 불러와 다시 편집해 주세요.');
     const revision=current.exists()?Number(current.data().revision||0):0;
     if(revision!==expectedRevision)
