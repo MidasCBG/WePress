@@ -8,6 +8,7 @@ import { assertNewspaperCount, createPersonalNewspapers, savePersonalArticle, li
 import {initialLayout,loadEditorialSnapshot,saveEditorialLayout,publishEditorial,validateLayout,correctEditorialArticle,requestArticleRevision} from '../src/lib/personalEditorial';
 import {articleRevisionToken,saveMyPersonalArticle,getMyPersonalArticle} from '../src/lib/personalStudent';
 import {listStudentInvitations,revokeStudentInvitation} from '../src/lib/personalInvitations';
+import {createPersonalSurvey,listPersonalSurveys,getMySurveyAnswer,submitMySurveyAnswer,listTeacherSurveyResults,setSurveyActive,validateSurvey} from '../src/lib/personalSurveys';
 
 const projectId='demo-wepress-owner-security';
 let env:any;
@@ -408,4 +409,68 @@ test('teacher cancellation of claimed invitation also disables student access',a
   assert.equal((await getDoc(inviteRef)).data()?.status,'revoked');
   assert.equal((await getDoc(accessRef)).data()?.active,false);
   await assertFails(getDoc(studentPaper));
+});
+
+test('personal surveys only expose question and own answer, not classmates responses',async()=>{
+  const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const student=env.authenticatedContext('survey-student',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const outsider=env.authenticatedContext('survey-stranger',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const root=['teachers','teacher-uid-a'];
+  const ctx={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(ctx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',
+    teacherName:'Teacher',teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  const expiresAt=Timestamp.fromMillis(Date.now()+3600000);
+  const accessExpiresAt=Timestamp.fromMillis(Date.now()+86400000);
+  const invitationId='survey-invite-1';
+  await setDoc(doc(owner,...root,'invitations',invitationId),{
+    projectId,teacherUid:'teacher-uid-a',schoolId:'test-school',
+    classFolderId:'2027-g6-c3',newspaperId:paper.id,
+    status:'claimed',studentUid:'survey-student',expiresAt,accessExpiresAt
+  });
+  await setDoc(doc(owner,...root,'studentAccess','survey-student'),{
+    invitationId,newspaperId:paper.id,active:true,expiresAt:accessExpiresAt
+  });
+  const surveyId=await createPersonalSurvey(ctx,paper.id,
+    '가장 좋아하는 활동은 무엇인가요?',['독서','운동','음악']);
+  const studentCtx={uid:'survey-student',paperId:paper.id,db:student,
+    link:{teacherUid:'teacher-uid-a'}} as any;
+  const strangerCtx={uid:'survey-stranger',paperId:paper.id,db:outsider,
+    link:{teacherUid:'teacher-uid-a'}} as any;
+  assert.equal((await listPersonalSurveys(studentCtx)).length,1);
+  assert.equal(await getMySurveyAnswer(studentCtx,surveyId),null);
+  await assert.rejects(()=>listPersonalSurveys(strangerCtx));
+  assert.equal((await listTeacherSurveyResults(ctx,paper.id))[0].total,0);
+  await submitMySurveyAnswer(studentCtx,surveyId,1);
+  assert.equal(await getMySurveyAnswer(studentCtx,surveyId),1);
+  await assert.rejects(()=>submitMySurveyAnswer(studentCtx,surveyId,0),/이미 참여/);
+  const results=await listTeacherSurveyResults(ctx,paper.id);
+  assert.equal(results[0].total,1);
+  assert.deepEqual(results[0].counts,[0,1,0]);
+  await assertFails(getDoc(doc(outsider,...root,'newspapers',paper.id,'surveys',surveyId,'responses','survey-student')));
+  await assertFails(getDocs(collection(student,...root,'newspapers',paper.id,'surveys',surveyId,'responses')));
+  await assertFails(setDoc(doc(student,...root,'newspapers',paper.id,'surveys',surveyId,'responses','another-person'),{
+    choice:0,answeredAt:serverTimestamp()
+  }));
+  await setSurveyActive(ctx,paper.id,surveyId,false);
+  await assert.rejects(()=>submitMySurveyAnswer(
+    {...studentCtx,uid:'another-student'},surveyId,2));
+});
+
+test('survey validation rejects duplicate and out-of-range options, school publication blocks answers',async()=>{
+  assert.deepEqual(validateSurvey('  Question?  ',[' A ',' B ']),{
+    question:'Question?',options:['A','B']
+  });
+  assert.throws(()=>validateSurvey('Q',['Same','Same']));
+  assert.throws(()=>validateSurvey('Q',['Only one']));
+  assert.throws(()=>validateSurvey('Q',['A','B','C','D','E','F','G']));
+  const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(ctx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',
+    teacherName:'Teacher',teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  await updateDoc(doc(owner,'teachers','teacher-uid-a','newspapers',paper.id),{status:'PUBLISHED'});
+  await assert.rejects(()=>createPersonalSurvey(ctx,paper.id,'After publishing',['Yes','No']),/이미 발간/);
 });
