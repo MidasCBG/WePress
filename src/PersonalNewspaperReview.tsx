@@ -4,6 +4,7 @@ import {ArrowDown,ArrowUp,CheckCircle2,Printer,RefreshCcw,RotateCcw} from 'lucid
 import {connectTeacherFirestore,type PersonalNewspaper} from './lib/personalFirestore';
 import {getFirebaseConnection} from './lib/firebaseProvisioning';
 import {listStudentInvitations,revokeStudentInvitation,type TeacherInvitationRecord} from './lib/personalInvitations';
+import PersonalSurveysPanel from './PersonalSurveysPanel';
 import {
   loadEditorialSnapshot,saveEditorialLayout,publishEditorial,initialLayout,correctEditorialArticle,requestArticleRevision,
   type EditorialSnapshot,type PaperLayoutItem,
@@ -309,6 +310,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         </button>
         {changed&&<p className="text-xs text-amber-800">배치 변경 사항을 저장해야 발간할 수 있습니다.</p>}
       </div>
+      <PersonalSurveysPanel session={session} paperId={paper.id} showToast={showToast}/>
       <div className="rounded-lg bg-indigo-50 border border-indigo-100 p-3 space-y-2">
         <h5 className="text-xs font-bold text-indigo-950">학생 초대 관리 · {invitations.length}개</h5>
         {invitations.length===0&&<p className="text-xs text-slate-500">발급한 초대 링크가 없습니다.</p>}
