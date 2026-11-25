@@ -125,3 +125,35 @@ export function initialLayout(articles:EditorialArticle[]):PaperLayoutItem[]{
     width:50,height:100/rows,
   }));
 }
+
+/**
+ * Teacher correction of a student's submitted story.
+ * The caller must supply the version it reviewed. Editing a story invalidates
+ * any old page layout preview and advances the newspaper version.
+ */
+export async function correctEditorialArticle(
+  ctx:TeacherFirestore,paperId:string,articleId:string,
+  title:string,content:string,expectedVersion:number,
+):Promise<number>{
+  if(!/^[a-zA-Z0-9_-]{1,128}$/.test(articleId))
+    throw Error('기사 식별자가 올바르지 않습니다.');
+  if(typeof title!=='string'||title.trim().length<1||title.length>200)
+    throw Error('기사 제목은 1~200자로 작성해 주세요.');
+  if(typeof content!=='string'||content.length>100000)
+    throw Error('기사 본문은 100,000자 이하여야 합니다.');
+  const ref=newspaperRef(ctx,paperId);
+  const articleRef=doc(ctx.db,'teachers',ctx.uid,'newspapers',paperId,'articles',articleId);
+  return runTransaction(ctx.db,async tx=>{
+    const [paper,article]=await Promise.all([tx.get(ref),tx.get(articleRef)]);
+    if(!paper.exists()||!article.exists())throw Error('신문사 또는 기사 자료를 찾을 수 없습니다.');
+    const record=paper.data(),version=Number(record.version||1);
+    if(version!==expectedVersion)throw Error('다른 화면에서 자료가 변경되었습니다. 새로고침 후 다시 수정해 주세요.');
+    if(record.status==='PUBLISHED')throw Error('최종 발간된 기사 내용은 변경할 수 없습니다.');
+    tx.update(articleRef,{
+      title:title.trim(),content,teacherEditedAt:serverTimestamp(),
+      updatedAt:serverTimestamp(),
+    });
+    tx.update(ref,{version:version+1,updatedAt:serverTimestamp()});
+    return version+1;
+  });
+}
