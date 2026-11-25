@@ -1722,6 +1722,8 @@ function TeacherFirebaseSetup({ session, showToast }) {
 function TeacherWorkspace({ session, db, setDb, showToast }) {
   const [selectedNewspaperId, setSelectedNewspaperId] = useState(null);
   const [addCount, setAddCount] = useState(1);
+  const [addingNewspapers,setAddingNewspapers] = useState(false);
+  const addingNewspapersRef = useRef(false);
 
   // 교사 직접 배정용 상태
   const [assignStudentId, setAssignStudentId] = useState('');
@@ -1770,20 +1772,27 @@ function TeacherWorkspace({ session, db, setDb, showToast }) {
 
   // 추가 신문 코드 발급
   const handleAddMoreNewspapers = async () => {
-    if(LIVE_API_ENABLED){
-      try{
+    if(addingNewspapersRef.current)return;
+    const requestedCount=Number(addCount);
+    if(!Number.isInteger(requestedCount) || requestedCount<1 || requestedCount>10){
+      showToast('추가할 신문사 수는 1~10개 정수로 입력해 주세요.','error');return;
+    }
+    if(!window.confirm('기존 '+myNewspapers.length+'개에 '+requestedCount+'개를 추가하여 총 '+(myNewspapers.length+requestedCount)+'개로 만드시겠습니까?'))return;
+    addingNewspapersRef.current=true;setAddingNewspapers(true);
+    try{
+      if(LIVE_API_ENABLED){
         const data=await requestWePress('teacher/newspapers',{method:'POST',body:{
           googleCredential:session.googleCredential,schoolId:session.schoolId,
           teacherName:session.name,teacherType:session.teacherType,grade:session.grade,
           classNum:session.classNum,grades:session.grades,count:Number(addCount)
         }});
         setDb(prev=>({...prev,newspapers:[...prev.newspapers,...data.newspapers]}));
-        showToast(data.newspapers.length+'개 신문사를 추가 발급했습니다.','success');
-      }catch(error){showToast('신문사 추가 실패: '+error.message,'error')}
-      return;
-    }
-    try {
-      const count = Math.max(1, Math.min(10, Number(addCount) || 1));
+        const fresh=data.newspapers||[];
+        if(fresh.length!==requestedCount)throw Error('발급 결과 수가 요청과 다릅니다. 목록을 확인해 주세요.');
+        showToast(fresh.length+'개 신문사를 추가 발급했습니다.','success');
+        return;
+      }
+      const count=requestedCount;
       const codes = generateUniqueSchoolCodes(db.newspapers, session.schoolId, count);
       const startIndex = myNewspapers.length;
       const targetScope =
@@ -1823,7 +1832,10 @@ function TeacherWorkspace({ session, db, setDb, showToast }) {
       }));
       showToast(`추가 신문 ${count}부(코드: ${codes.join(', ')})가 생성되었습니다.`, 'success');
     } catch (err) {
-      showToast(err.message, 'error');
+      showToast('신문사 추가 실패: '+err.message, 'error');
+    } finally {
+      addingNewspapersRef.current=false;
+      setAddingNewspapers(false);
     }
   };
 
@@ -1916,10 +1928,11 @@ function TeacherWorkspace({ session, db, setDb, showToast }) {
           />
           <button
             onClick={handleAddMoreNewspapers}
-            className="px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-amber-300 text-xs font-bold flex items-center gap-1.5"
+            disabled={addingNewspapers}
+            className="px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:opacity-50 text-amber-300 text-xs font-bold flex items-center gap-1.5"
           >
             <Plus className="w-4 h-4" />
-            신문 추가 발급
+            {addingNewspapers?'발급 중…':'신문 추가 발급'}
           </button>
         </div>
       </div>
