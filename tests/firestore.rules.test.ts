@@ -131,7 +131,11 @@ test('one-use anonymous invitation only grants own article in one newspaper',asy
   const teacherRoot=['teachers','teacher-uid-a'];
   const paperId='paper-invite-1';
   const paper=doc(ownerDb,...teacherRoot,'newspapers',paperId);
-  await setDoc(paper,{schoolId:'test-school',classFolderId:'2027-g6-c3',status:'WRITING'});
+  await setDoc(paper,{schoolId:'test-school',classFolderId:'2027-g6-c3',status:'WRITING',
+    code:'9876',memos:[{note:'teacher-only'}]});
+  await setDoc(doc(ownerDb,...teacherRoot,'publicPapers',paperId),{
+    title:'Public newspaper',status:'WRITING'
+  });
   const expiresAt=Timestamp.fromMillis(Date.now()+3600000);
   const accessExpiresAt=Timestamp.fromMillis(Date.now()+90*24*3600000);
   const invite=doc(ownerDb,...teacherRoot,'invitations','single-use-invite-1');
@@ -151,8 +155,12 @@ test('one-use anonymous invitation only grants own article in one newspaper',asy
     invitationId:'single-use-invite-1',newspaperId:paperId,
     active:true,expiresAt:accessExpiresAt
   }));
-  await assertSucceeds(getDoc(doc(student,...teacherRoot,'newspapers',paperId)));
-  await assertFails(getDoc(doc(student,...teacherRoot,'newspapers','another-paper')));
+  await assertFails(getDoc(doc(student,...teacherRoot,'newspapers',paperId)));
+  const visible=await assertSucceeds(getDoc(doc(student,...teacherRoot,'publicPapers',paperId)));
+  assert.equal(visible.data()?.title,'Public newspaper');
+  assert.equal(visible.data()?.code,undefined);
+  assert.equal(visible.data()?.memos,undefined);
+  await assertFails(getDoc(doc(student,...teacherRoot,'publicPapers','another-paper')));
   const article=doc(student,...teacherRoot,'newspapers',paperId,'articles','student-invited');
   const empty=await assertSucceeds(getDoc(article));
   assert.equal(empty.exists(),false);
@@ -173,9 +181,10 @@ test('one-use anonymous invitation only grants own article in one newspaper',asy
   }));
   await assertFails(getDoc(doc(other,...teacherRoot,'newspapers',paperId)));
   await updateDoc(paper,{status:'PUBLISHED'});
+  await updateDoc(doc(ownerDb,...teacherRoot,'publicPapers',paperId),{status:'PUBLISHED'});
   await assertFails(updateDoc(article,{title:'Unauthorized after publication',updatedAt:serverTimestamp()}));
   await updateDoc(doc(ownerDb,...teacherRoot,'studentAccess','student-invited'),{active:false});
-  await assertFails(getDoc(doc(student,...teacherRoot,'newspapers',paperId)));
+  await assertFails(getDoc(doc(student,...teacherRoot,'publicPapers',paperId)));
 });
 
 test('editorial layout is version checked, publishes atomically and locks after publication',async()=>{
