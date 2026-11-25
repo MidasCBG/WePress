@@ -6,6 +6,7 @@ import { collection, doc, getDoc, getDocs, setDoc, updateDoc, Timestamp, serverT
 import { ownerPinnedRules, isDefaultDenyRules } from '../src/lib/firebaseFirestoreSetup';
 import { assertNewspaperCount, createPersonalNewspapers, savePersonalArticle, listPersonalArticles, savePersonalLayout, validateClassFolder } from '../src/lib/personalFirestore';
 import {initialLayout,loadEditorialSnapshot,saveEditorialLayout,publishEditorial,validateLayout,correctEditorialArticle,requestArticleRevision} from '../src/lib/personalEditorial';
+import {adjustPageItem,applyPageAdjustment,hitTestOverlap} from '../src/lib/personalPageGeometry';
 import {articleRevisionToken,saveMyPersonalArticle,getMyPersonalArticle} from '../src/lib/personalStudent';
 import {listStudentInvitations,revokeStudentInvitation} from '../src/lib/personalInvitations';
 import {createPersonalSurvey,listPersonalSurveys,getMySurveyAnswer,submitMySurveyAnswer,listTeacherSurveyResults,setSurveyActive,validateSurvey} from '../src/lib/personalSurveys';
@@ -528,4 +529,21 @@ test('photo previews are accessible only to author and teacher, bounded and froz
     dataUrl:preview,updatedAt:serverTimestamp()
   }));
   await assert.rejects(()=>deleteMyArticlePhoto(personal));
+});
+
+test('personal canvas keeps draggable and resizable articles within page bounds',()=>{
+  const a={articleId:'a',x:0,y:0,width:50,height:50};
+  const b={articleId:'b',x:50,y:0,width:50,height:50};
+  assert.deepEqual(adjustPageItem(a,500,-50,'move'),{...a,x:50,y:0});
+  assert.deepEqual(adjustPageItem(a,500,500,'resize'),{...a,width:100,height:100});
+  assert.deepEqual(adjustPageItem(b,-90,-90,'resize'),{...b,width:10,height:10});
+  assert.equal(hitTestOverlap(a,b),false);
+  assert.equal(hitTestOverlap(a,{...b,x:49}),true);
+  const valid=applyPageAdjustment([a,b],'a',0,50,'move');
+  assert.equal(valid[0].y,50);
+  assert.equal(valid[1].x,50);
+  const invalid=applyPageAdjustment([a,b],'a',25,0,'move');
+  assert.equal(invalid[0].x,0);
+  assert.throws(()=>validateLayout([a,{...b,x:49}],new Set(['a','b'])),/서로 겹칩니다/);
+  assert.throws(()=>adjustPageItem(a,Number.NaN,0,'move'));
 });
