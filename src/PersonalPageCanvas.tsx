@@ -1,5 +1,5 @@
 import React,{useRef} from 'react';
-import type {EditorialArticle,PaperLayoutItem} from './lib/personalEditorial';
+import type {EditorialArticle} from './lib/personalEditorial';
 import type {NewspaperDesign} from './lib/personalDesign';
 import {estimateOverflow,fontSizeForArticle} from './lib/personalMagneticLayout';
 import {type NewspaperSlot,assignArticle,resizeSlotEdge,type SlotEdge} from './lib/personalSlots';
@@ -68,7 +68,7 @@ export default function PersonalPageCanvas({articles,slots,photos,onChange,disab
           const item=slot;
           const article=articles.find(a=>a.id===item.articleId);
           const active=selected===item.articleId;
-          const font=fontSizeForArticle(design.fonts,item.articleId);
+          const font=fontSizeForArticle(design.fonts,item.articleId||'');
           const tooLong=estimateOverflow(article?.content||'',item.height,item.width,font);
           return <article key={slot.slotId} data-slot={slot.slotId}
             className={'absolute bg-white/90 border shadow-sm overflow-hidden transition-[left,top,width,height] duration-150 '+
@@ -85,7 +85,7 @@ export default function PersonalPageCanvas({articles,slots,photos,onChange,disab
               onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();onSelect(item.articleId);}}}
               onDragStart={e=>{
                 if(disabled){e.preventDefault();return;}
-                e.dataTransfer.setData('application/x-wepress-article',item.articleId);
+                e.dataTransfer.setData('application/x-wepress-article',item.articleId||'');
                 e.dataTransfer.effectAllowed='move';
               }}
               className={'px-2 py-1.5 border-b border-stone-300 bg-stone-100/80 text-xs font-extrabold select-none '+
@@ -97,7 +97,7 @@ export default function PersonalPageCanvas({articles,slots,photos,onChange,disab
             </div>}
             {item.articleId&&<div className="p-2 overflow-hidden" style={{fontSize:font+'px',lineHeight:1.35}}>
               {article?.subtitle&&<p className="font-semibold italic mb-1">{article.subtitle}</p>}
-              {photos[item.articleId]&&<img src={photos[item.articleId]} alt="" draggable={false}
+              {photos[item.articleId||'']&&<img src={photos[item.articleId||'']} alt="" draggable={false}
                 className="max-h-20 max-w-full object-contain my-1"/>}
               <p className="whitespace-pre-wrap break-words">{article?.content||''}</p>
             </div>}
