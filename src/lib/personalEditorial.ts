@@ -4,7 +4,7 @@
  * tab cannot overwrite another teacher tab's layout or publish twice.
  */
 import {
-  collection, doc, getDoc, getDocs, runTransaction, serverTimestamp,
+  collection, doc, getDocFromServer, getDocsFromServer, runTransaction, serverTimestamp,
   type Firestore,
 } from 'firebase/firestore';
 import type { TeacherFirestore } from './personalFirestore';
@@ -57,9 +57,9 @@ function newspaperRef(ctx:TeacherFirestore,paperId:string){
 }
 
 export async function loadEditorialSnapshot(ctx:TeacherFirestore,paperId:string):Promise<EditorialSnapshot>{
-  const paper=await getDoc(newspaperRef(ctx,paperId));
+  const paper=await getDocFromServer(newspaperRef(ctx,paperId));
   if(!paper.exists())throw Error('신문사를 찾을 수 없습니다.');
-  const records=await getDocs(collection(ctx.db,'teachers',ctx.uid,'newspapers',paperId,'articles'));
+  const records=await getDocsFromServer(collection(ctx.db,'teachers',ctx.uid,'newspapers',paperId,'articles'));
   const articles=records.docs.map(a=>{
     const value=a.data();
     return {
