@@ -7,7 +7,7 @@ import {
   getAuth, GoogleAuthProvider, signInWithCredential, type User
 } from 'firebase/auth';
 import {
-  getFirestore, collection, doc, getDoc, getDocs, deleteDoc, runTransaction, serverTimestamp, setDoc,
+  getFirestore, collection, doc, getDoc, getDocs, deleteDoc, updateDoc, runTransaction, serverTimestamp, setDoc,
   type Firestore, type Transaction,
 } from 'firebase/firestore';
 import type { FirebaseConnection } from './firebaseProvisioning';
@@ -224,4 +224,66 @@ export async function verifyPersonalFirestoreWrites(ctx:TeacherFirestore):Promis
   }finally{
     if(created)await deleteDoc(ref);
   }
+}
+
+/** Teacher-owned article text. Large images are deliberately excluded:
+ * Firestore Standard edition limits a document to 1 MiB.
+ */
+export type PersonalArticle = {
+  id:string;
+  newspaperId:string;
+  authorId:string;
+  authorName:string;
+  title:string;
+  subtitle?:string;
+  content:string;
+  submitted:boolean;
+  chartAttachment?:unknown;
+};
+function ensureId(value:string,name:string){
+  if(typeof value!=='string'||!/^[-A-Za-z0-9_]{1,128}$/.test(value))
+    throw Error(name+' 식별자가 올바르지 않습니다.');
+  return value;
+}
+async function paperRef(ctx:TeacherFirestore,paperId:string){
+  const ref=doc(newspaperCollection(ctx),ensureId(paperId,'신문사'));
+  if(!(await getDoc(ref)).exists())throw Error('선택한 신문사를 찾지 못했습니다.');
+  return ref;
+}
+export async function listPersonalArticles(
+  ctx:TeacherFirestore,paperId:string
+):Promise<PersonalArticle[]>{
+  await paperRef(ctx,paperId);
+  const snapshot=await getDocs(collection(ctx.db,'teachers',ctx.uid,
+    'newspapers',paperId,'articles'));
+  return snapshot.docs.map(d=>({...d.data(),id:d.id} as PersonalArticle));
+}
+export async function savePersonalArticle(
+  ctx:TeacherFirestore,article:PersonalArticle
+):Promise<void>{
+  ensureId(article.id,'기사');
+  ensureId(article.authorId,'작성자');
+  if(!article.authorName?.trim()||!article.title?.trim())
+    throw Error('기사 작성자와 제목이 필요합니다.');
+  if(typeof article.content!=='string'||article.content.length>100000)
+    throw Error('기사 본문은 최대 100,000자까지 저장할 수 있습니다.');
+  if('imageData' in article)throw Error('사진은 데이터베이스와 별도 파일 저장소에 보관해야 합니다.');
+  if(article.chartAttachment && JSON.stringify(article.chartAttachment).length>20000)
+    throw Error('설문 그래프 데이터가 너무 큽니다.');
+  await paperRef(ctx,article.newspaperId);
+  await setDoc(doc(ctx.db,'teachers',ctx.uid,'newspapers',article.newspaperId,
+    'articles',article.id),{...article,updatedAt:serverTimestamp()},{merge:true});
+}
+export async function savePersonalLayout(
+  ctx:TeacherFirestore,
+  paperId:string,
+  layoutItems:unknown[],
+  memos:unknown[],
+  status:'WRITING'|'EDITING'|'REVIEW'|'REVISION'|'PUBLISHED'
+):Promise<void>{
+  if(!Array.isArray(layoutItems)||layoutItems.length>150 ||
+      !Array.isArray(memos)||memos.length>200)
+    throw Error('신문 지면 또는 메모 개수가 너무 많습니다.');
+  const ref=await paperRef(ctx,paperId);
+  await updateDoc(ref,{layoutItems,memos,status,updatedAt:serverTimestamp()});
 }
