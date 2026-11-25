@@ -110,6 +110,11 @@ export async function publishEditorial(
     if(data.status==='PUBLISHED')throw Error('이미 발간된 신문입니다.');
     if(!Array.isArray(data.layoutItems)||data.layoutItems.length===0)
       throw Error('최종 발간 전 기사 한 개 이상을 지면에 배치해야 합니다.');
+    const ids=data.layoutItems.map((item:PaperLayoutItem)=>item.articleId);
+    const refs=ids.map((id:string)=>doc(ctx.db,'teachers',ctx.uid,'newspapers',paperId,'articles',id));
+    const snapshot=await Promise.all(refs.map(articleRef=>tx.get(articleRef)));
+    if(snapshot.some(article=>!article.exists() || article.data().submitted!==true))
+      throw Error('지면에 배치된 원고 중 아직 제출하지 않은 기사가 있습니다.');
     tx.update(ref,{status:'PUBLISHED',version:version+1,
       publishedAt:serverTimestamp(),updatedAt:serverTimestamp()});
   });
@@ -154,6 +159,36 @@ export async function correctEditorialArticle(
       updatedAt:serverTimestamp(),
     });
     tx.update(ref,{version:version+1,updatedAt:serverTimestamp()});
+    return version+1;
+  });
+}
+
+/** Teacher requests a revision on one student article without exposing other
+ * students' texts. The student can read feedback only from their own document.
+ */
+export async function requestArticleRevision(
+  ctx:TeacherFirestore,paperId:string,articleId:string,
+  feedback:string,expectedVersion:number,
+):Promise<number>{
+  if(!/^[a-zA-Z0-9_-]{1,128}$/.test(articleId))
+    throw Error('기사 식별자가 올바르지 않습니다.');
+  const note=feedback.trim();
+  if(note.length<1||note.length>2000)throw Error('수정 요청은 1~2,000자여야 합니다.');
+  const paperRef=newspaperRef(ctx,paperId);
+  const articleRef=doc(ctx.db,'teachers',ctx.uid,'newspapers',paperId,'articles',articleId);
+  return runTransaction(ctx.db,async tx=>{
+    const [paper,article]=await Promise.all([tx.get(paperRef),tx.get(articleRef)]);
+    if(!paper.exists()||!article.exists())throw Error('신문사 또는 기사를 찾지 못했습니다.');
+    const version=Number(paper.data().version||1);
+    if(version!==expectedVersion)throw Error('신문 자료가 변경되었습니다. 새로고침 후 수정 요청을 보내 주세요.');
+    if(paper.data().status==='PUBLISHED')throw Error('발간된 기사는 수정 요청을 보낼 수 없습니다.');
+    tx.update(articleRef,{
+      teacherFeedback:note,submitted:false,
+      feedbackAt:serverTimestamp(),updatedAt:serverTimestamp(),
+    });
+    tx.update(paperRef,{
+      status:'REVISION',version:version+1,updatedAt:serverTimestamp(),
+    });
     return version+1;
   });
 }
