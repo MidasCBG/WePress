@@ -1442,6 +1442,9 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
   const [open,setOpen] = useState(false);
   const [mode,setMode] = useState('create');
   const [projectId,setProjectId] = useState(()=>'wepress-'+crypto.randomUUID().slice(0,12));
+  const [projectIdMode,setProjectIdMode] = useState('auto');
+  const [customProjectSuffix,setCustomProjectSuffix] = useState('');
+  const validCustomSuffix = /^[a-z0-9][a-z0-9-]{1,21}[a-z0-9]$/.test(customProjectSuffix);
   const [busy,setBusy] = useState(false);
   const [progress,setProgress] = useState('');
   const [connection,setConnection] = useState(()=>getFirebaseConnection(session.userId));
@@ -1497,7 +1500,12 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
     }
   };
   const createOrConnect = async () => {
-    const name = projectId.trim();
+    const name = (mode==='create' && projectIdMode==='custom'
+      ? 'wepress-'+customProjectSuffix : projectId).trim();
+    if(mode==='create' && projectIdMode==='custom' && !validCustomSuffix){
+      showToast('직접 입력하는 ID 뒷부분은 3~23자의 영문 소문자·숫자·하이픈이어야 하며 처음과 끝은 영문 또는 숫자여야 합니다.','error');
+      return;
+    }
     if(!name){showToast('프로젝트 ID가 필요합니다.','error');return;}
     if(connection){showToast('이미 연결된 내 저장 공간을 사용합니다.','info');return;}
     if(!window.confirm(
@@ -1590,25 +1598,78 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
               Google Cloud 프로젝트 관리 권한을 별도로 승인합니다. Google 계정 정책 또는 OAuth 검증 상태에 따라 자동 생성이 제한될 수 있습니다.
               새 프로젝트 생성은 Google 프로젝트 할당량을 사용합니다.
             </p>
-            <label htmlFor="wepress-firebase-project-id" className="block text-xs font-bold text-slate-700">
-              {mode==='create'?'자동 생성된 프로젝트 ID':'기존 프로젝트 ID'} <StorageTip topic="project"/>
-            </label>
-            <div className="flex flex-col sm:flex-row gap-2">
-              <input id="wepress-firebase-project-id" type="text" maxLength={30}
-                value={connection?.projectId || projectId} readOnly={Boolean(connection)||mode==='create'} onChange={e=>setProjectId(e.target.value)}
-                autoComplete="off" spellCheck={false} placeholder="예: wepress-class-12345"
-                className="min-w-0 flex-1 rounded-lg border border-slate-300 p-2.5 text-sm font-mono" />
-              {!connection && mode==='create' && (
-                <button type="button" disabled={busy} onClick={()=>setProjectId('wepress-'+crypto.randomUUID().slice(0,8))}
-                  className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-900">
-                  ID 다시 만들기
-                </button>
-              )}
-              {!connection && <button type="button" disabled={busy||driveBusy||!projectId.trim()} onClick={createOrConnect}
+            {!connection && mode==='create' && (
+              <fieldset className="space-y-2">
+                <legend className="text-xs font-bold text-slate-700">프로젝트 ID 생성 방식</legend>
+                <div className="flex flex-wrap gap-3 text-xs">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input type="radio" name="wepress-project-id-mode" value="auto"
+                      checked={projectIdMode==='auto'} disabled={busy}
+                      onChange={()=>setProjectIdMode('auto')}/>
+                    자동 생성 (권장)
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input type="radio" name="wepress-project-id-mode" value="custom"
+                      checked={projectIdMode==='custom'} disabled={busy}
+                      onChange={()=>setProjectIdMode('custom')}/>
+                    직접 입력
+                  </label>
+                </div>
+              </fieldset>
+            )}
+            {mode==='create' && projectIdMode==='custom' && !connection ? (
+              <div className="space-y-2">
+                <label htmlFor="wepress-project-suffix" className="block text-xs font-bold text-slate-700">
+                  프로젝트 ID 뒷부분 <StorageTip topic="project"/>
+                </label>
+                <div className="flex rounded-lg border border-slate-300 overflow-hidden focus-within:ring-2 focus-within:ring-indigo-600">
+                  <span className="shrink-0 bg-slate-100 px-3 py-2.5 text-sm font-mono font-bold text-indigo-900 border-r border-slate-300">wepress-</span>
+                  <input id="wepress-project-suffix" type="text" maxLength={23}
+                    value={customProjectSuffix} disabled={busy}
+                    onChange={e=>setCustomProjectSuffix(e.target.value.toLowerCase())}
+                    autoComplete="off" spellCheck={false} placeholder="예: myclass-2026"
+                    className="min-w-0 flex-1 p-2.5 text-sm font-mono outline-none"/>
+                </div>
+                <p className="text-xs text-slate-600">
+                  전체 ID: <span className="font-mono font-semibold break-all">wepress-{customProjectSuffix||'…'}</span>
+                  {' '}· 뒷부분 3~23자, 영문 소문자·숫자·하이픈만 허용 (첫 글자와 마지막 글자는 영문·숫자)
+                </p>
+                {customProjectSuffix&&!validCustomSuffix&&
+                  <p role="alert" className="text-xs text-rose-700">형식이 올바르지 않습니다. 뒷부분에 영문 소문자·숫자·하이픈을 사용해 주세요.</p>}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <label htmlFor="wepress-firebase-project-id" className="block text-xs font-bold text-slate-700">
+                  {mode==='create'?'자동 생성된 프로젝트 ID':'기존 프로젝트 ID'} <StorageTip topic="project"/>
+                </label>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input id="wepress-firebase-project-id" type="text" maxLength={30}
+                    value={connection?.projectId || projectId}
+                    readOnly={Boolean(connection)||mode==='create'}
+                    onChange={e=>setProjectId(e.target.value)}
+                    autoComplete="off" spellCheck={false} placeholder="예: wepress-class-12345"
+                    className="min-w-0 flex-1 rounded-lg border border-slate-300 p-2.5 text-sm font-mono"/>
+                  {!connection && mode==='create' && (
+                    <button type="button" disabled={busy} onClick={()=>setProjectId('wepress-'+crypto.randomUUID().slice(0,8))}
+                      className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-900">
+                      ID 다시 만들기
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+            {!connection &&
+              <button type="button" disabled={busy||driveBusy||(mode==='create'&&projectIdMode==='custom'?!validCustomSuffix:!projectId.trim())}
+                onClick={createOrConnect}
                 className="rounded-lg bg-indigo-800 hover:bg-indigo-900 text-white px-4 py-2.5 text-xs font-extrabold disabled:opacity-50">
                 {busy?'Google 확인 중…':mode==='create'?'내 저장 공간 만들기':'기존 저장 공간 연결'}
               </button>}
-            </div>
+            {!connection && mode==='create' && (
+              <p className="text-xs text-slate-500">
+                프로젝트 ID는 전 세계에서 중복 없이 사용해야 하며, 만든 뒤에는 변경할 수 없습니다.
+                사용 중인 ID일 경우 생성 요청 시 Google 오류를 안내합니다.
+              </p>
+            )}
             {!connection && mode==='create' && <a href="https://console.firebase.google.com/" target="_blank" rel="noreferrer"
               className="inline-block text-xs text-indigo-700 underline">
               자동 생성이 제한되는 계정의 경우 Firebase 공식 콘솔 확인

@@ -74,7 +74,13 @@ async function googleApi(token: string, url: string, method='GET', body?: unknow
     ...(body ? {body:JSON.stringify(body)} : {})
   });
   const data = await res.json().catch(()=>({}));
-  if (!res.ok) throw Error(data.error?.message || data.message || 'Google API 오류 ('+res.status+')');
+  if (!res.ok) {
+    const message=String(data.error?.message || data.message || '');
+    if(res.status===409 || data.error?.status==='ALREADY_EXISTS' ||
+       /already exists|already in use|already used/i.test(message))
+      throw Error('이미 존재하거나 사용 중인 프로젝트 ID입니다. 다른 이름을 입력하거나 본인 프로젝트라면 [기존 프로젝트 연결]을 이용해 주세요.');
+    throw Error(message || 'Google API 오류 ('+res.status+')');
+  }
   return data;
 }
 const pause = (milliseconds:number) => new Promise<void>(resolve=>setTimeout(resolve,milliseconds));
