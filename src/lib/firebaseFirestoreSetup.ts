@@ -1,0 +1,150 @@
+/**
+ * Explicit teacher-authorized management of a single personal Firebase project.
+ * No Cloud OAuth token is persisted. Never overwrite unrecognized security rules.
+ */
+import type { FirebaseConnection } from './firebaseProvisioning';
+import { connectTeacherFirestore } from './personalFirestore';
+
+export function ownerPinnedRules(uid: string): string {
+  if (!/^[A-Za-z0-9:_-]{1,128}$/.test(uid)) throw Error('잘못된 Firebase 사용자 식별자입니다.');
+  return `rules_version = '2';
+// WEPRESS_OWNER_UID:${uid}
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isTeacherOwner() {
+      return request.auth != null
+        && request.auth.uid == '${uid}'
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+    match /teachers/${uid} {
+      allow read, write: if isTeacherOwner();
+      match /{document=**} { allow read, write: if isTeacherOwner(); }
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}`;
+}
+
+const scopes='openid email profile https://www.googleapis.com/auth/cloud-platform';
+async function authorize(clientId:string, ownerSub:string):Promise<string> {
+  if(!clientId || !ownerSub)throw Error('교사 로그인 정보가 없습니다.');
+  const google=window.google?.accounts?.oauth2;
+  if(!google?.initTokenClient)throw Error('Google 권한 승인 모듈이 준비되지 않았습니다.');
+  const token=await new Promise<string>((resolve,reject)=>{
+    google.initTokenClient({
+      client_id:clientId, scope:scopes, prompt:'consent',
+      callback:(v:{access_token?:string;error?:string})=>
+        v.access_token&&!v.error?resolve(v.access_token):reject(Error('Google 프로젝트 관리 권한이 승인되지 않았습니다.')),
+      error_callback:()=>reject(Error('Google 권한 승인 창이 종료되었습니다.'))
+    }).requestAccessToken({prompt:'consent'});
+  });
+  const info=await api(token,'https://www.googleapis.com/oauth2/v3/userinfo');
+  if(info.sub!==ownerSub)throw Error('프로젝트 설정 권한을 승인한 Google 계정이 교사 로그인 계정과 다릅니다.');
+  return token;
+}
+async function api(token:string,url:string,method='GET',body?:unknown):Promise<any>{
+  const response=await fetch(url,{
+    method,
+    headers:{Authorization:'Bearer '+token,...(body===undefined?{}:{'Content-Type':'application/json'})},
+    ...(body===undefined?{}:{body:JSON.stringify(body)}),
+  });
+  if(response.status===404)return {notFound:true};
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(data.error?.message||data.message||'설정 요청 실패 (HTTP '+response.status+')');
+  return data;
+}
+const pause=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms));
+async function wait(token:string,name:string){
+  for(let i=0;i<30;i++){
+    const op=await api(token,'https://firestore.googleapis.com/v1/'+name.replace(/^\//,''));
+    if(op.done){if(op.error)throw Error(op.error.message||'데이터베이스 준비 실패');return;}
+    await pause(2000);
+  }
+  throw Error('Firestore 데이터베이스 생성 상태를 확인할 수 없습니다. 재시도 전 프로젝트를 확인하세요.');
+}
+async function service(token:string,projectId:string,serviceName:string){
+  await api(token,`https://serviceusage.googleapis.com/v1/projects/${projectId}/services/${serviceName}:enable`,'POST',{});
+}
+async function database(token:string,projectId:string,region:string){
+  const endpoint=`https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)`;
+  const current=await api(token,endpoint);
+  if(!current.notFound) {
+    if(current.type!=='FIRESTORE_NATIVE')throw Error('기존 데이터베이스의 모드가 Firestore Native가 아닙니다.');
+    return;
+  }
+  const operation=await api(token,`https://firestore.googleapis.com/v1/projects/${projectId}/databases?databaseId=(default)`,'POST',{
+    type:'FIRESTORE_NATIVE',locationId:region
+  });
+  if(operation.name)await wait(token,operation.name);
+}
+async function ensureGoogleAuthProvider(token:string,projectId:string){
+  const name=`projects/${projectId}/defaultSupportedIdpConfigs/google.com`;
+  const url='https://identitytoolkit.googleapis.com/admin/v2/'+name;
+  const current=await api(token,url);
+  if(current.notFound){
+    // Provider creation can depend on Google account organization policy.
+    await api(token,`https://identitytoolkit.googleapis.com/admin/v2/projects/${projectId}/defaultSupportedIdpConfigs?idpId=google.com`,'POST',{
+      name,enabled:true
+    });
+  }else if(!current.enabled){
+    await api(token,url+'?updateMask=enabled','PATCH',{...current,enabled:true});
+  }
+}
+async function releaseRules(token:string,projectId:string,uid:string){
+  const releaseName=`projects/${projectId}/releases/cloud.firestore`;
+  const current=await api(token,'https://firebaserules.googleapis.com/v1/'+releaseName);
+  if(!current.notFound){
+    const ruleset=await api(token,'https://firebaserules.googleapis.com/v1/'+current.rulesetName);
+    const oldContent=ruleset.source?.files?.find((f:any)=>f.name==='firestore.rules')?.content||'';
+    // An existing set may be the secure default; never replace unknown custom rules.
+    if(!oldContent.includes('WEPRESS_OWNER_UID:'+uid) &&
+       !oldContent.includes('allow read, write: if false;')){
+      throw Error('기존 보안 규칙이 다른 형식입니다. 안전을 위해 자동 덮어쓰기를 중단했습니다.');
+    }
+    if(oldContent.includes('WEPRESS_OWNER_UID:')&&!oldContent.includes('WEPRESS_OWNER_UID:'+uid)){
+      throw Error('이 프로젝트는 이미 다른 교사 소유로 설정되었습니다.');
+    }
+  }
+  const compiled=await api(token,`https://firebaserules.googleapis.com/v1/projects/${projectId}/rulesets`,'POST',{
+    source:{files:[{name:'firestore.rules',content:ownerPinnedRules(uid)}]}
+  });
+  if(!compiled.name)throw Error('보안 규칙 생성 결과가 올바르지 않습니다.');
+  if(current.notFound){
+    await api(token,`https://firebaserules.googleapis.com/v1/projects/${projectId}/releases`,'POST',{
+      name:releaseName,rulesetName:compiled.name
+    });
+  }else{
+    await api(token,'https://firebaserules.googleapis.com/v1/'+releaseName+'?updateMask=rulesetName','PATCH',{
+      name:releaseName,rulesetName:compiled.name
+    });
+  }
+}
+export async function preparePersonalFirestore(args:{
+  connection:FirebaseConnection;clientId:string;ownerSub:string;
+  googleIdToken:string;email:string;region?:'asia-northeast3'|'asia-northeast1';
+  onProgress?:(message:string)=>void;
+}):Promise<{projectId:string;uid:string}>{
+  const {connection,ownerSub}=args;
+  if(connection.ownerSub!==ownerSub)throw Error('다른 Google 계정의 저장 공간은 설정할 수 없습니다.');
+  const region=args.region||'asia-northeast3';
+  const progress=(s:string)=>args.onProgress?.(s);
+  progress('Google 프로젝트 관리 권한 요청');
+  const token=await authorize(args.clientId,ownerSub);
+  try{
+    progress('Firestore 및 인증 서비스 준비');
+    await service(token,connection.projectId,'firestore.googleapis.com');
+    await service(token,connection.projectId,'identitytoolkit.googleapis.com');
+    await service(token,connection.projectId,'firebaserules.googleapis.com');
+    progress('개인 데이터베이스 준비');
+    await database(token,connection.projectId,region);
+    progress('교사 Google 로그인 활성화');
+    await ensureGoogleAuthProvider(token,connection.projectId);
+    const ctx=await connectTeacherFirestore(connection,args.googleIdToken,args.email);
+    progress('교사 본인에게만 접근을 허용하는 보안 규칙 적용');
+    await releaseRules(token,connection.projectId,ctx.uid);
+    progress('개인 저장 공간 초기화 완료');
+    return {projectId:connection.projectId,uid:ctx.uid};
+  }finally{
+    // OAuth access token remains in memory only for this explicit operation.
+  }
+}
