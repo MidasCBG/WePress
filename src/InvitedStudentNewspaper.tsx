@@ -15,7 +15,7 @@ import {electSelfAsEditor,transferEditor,editingIsActive,normalizeSharedView,typ
 import type {SharedPreview} from './lib/personalSharedPreview';
 import {compressArticlePhoto,getMyArticlePhoto,saveMyArticlePhoto,deleteMyArticlePhoto} from './lib/personalPhotos';
 
-export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
+export default function InvitedStudentNewspaper({encoded,classroomSession}:{encoded?:string;classroomSession?:StudentPersonalContext}){
   const [ctx,setCtx]=useState<StudentPersonalContext|null>(null);
   const [title,setTitle]=useState('');
   const [subtitle,setSubtitle]=useState('');
@@ -65,11 +65,12 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
     let disposed=false;
     (async()=>{
       try{
-        const result=await claimPersonalInvitation(encoded);
+        if(!classroomSession&&!encoded)throw Error('학생의 학급 또는 초대 연결이 없습니다.');
+        const result=classroomSession||await claimPersonalInvitation(encoded!);
         const [article,photoUrl]=await Promise.all([getMyPersonalArticle(result),getMyArticlePhoto(result)]);
         if(disposed)return;
         setCtx(result);
-        setCodeVerified(false);setEnteredCode('');
+        setCodeVerified(Boolean(classroomSession));setEnteredCode('');
         setEnteredGrade('');setEnteredClass('');setSchoolConfirmed(false);
         setAccessReady(false);setAccessExpiresAt(null);setRevoked(false);
         setPhoto(photoUrl);
@@ -92,7 +93,7 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
       finally{if(!disposed)setLoading(false);}
     })();
     return ()=>{disposed=true;};
-  },[encoded]);
+  },[encoded,classroomSession?.paperId]);
   useEffect(()=>{
     if(!ctx)return;
     const paperRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'publicPapers',ctx.paperId);
