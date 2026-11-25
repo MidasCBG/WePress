@@ -189,7 +189,7 @@ export async function correctEditorialArticle(
  */
 export async function requestArticleRevision(
   ctx:TeacherFirestore,paperId:string,articleId:string,
-  feedback:string,expectedVersion:number,expectedArticleUpdatedAt:number|null,
+  feedback:string,expectedVersion:number,expectedArticleUpdatedAt:string|null,
 ):Promise<number>{
   if(!/^[a-zA-Z0-9_-]{1,128}$/.test(articleId))
     throw Error('기사 식별자가 올바르지 않습니다.');
@@ -203,7 +203,7 @@ export async function requestArticleRevision(
     const version=Number(paper.data().version||1);
     if(version!==expectedVersion)throw Error('신문 자료가 변경되었습니다. 새로고침 후 수정 요청을 보내 주세요.');
     if(paper.data().status==='PUBLISHED')throw Error('발간된 기사는 수정 요청을 보낼 수 없습니다.');
-    if((article.data().updatedAt?.toMillis?.()??null)!==expectedArticleUpdatedAt)
+    if(articleTimestampToken(article.data().updatedAt)!==expectedArticleUpdatedAt)
       throw Error('학생이 그사이 원고를 변경했습니다. 최신 내용을 다시 확인한 뒤 요청해 주세요.');
     tx.update(articleRef,{
       teacherFeedback:note,submitted:false,
