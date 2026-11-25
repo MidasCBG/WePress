@@ -180,7 +180,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       await correctEditorialArticle(ctx,paper.id,editingId,editTitle,editBody,data.version,
         data.articles.find(article=>article.id===editingId)?.updatedAtToken??null);
       const refreshed=await loadEditorialSnapshot(ctx,paper.id);
-      setData(refreshed);setItems(refreshed.items);setDesign(refreshed.design);setDesign(refreshed.design);
+      setData(refreshed);setItems(refreshed.items);setDesign(refreshed.design);
       setEditingId(null);
       showToast('교사가 수정한 기사 내용이 개인 저장 공간에 반영되었습니다.','success');
     }catch(e:any){setError(e.message||'수정에 실패했습니다.');}
@@ -194,7 +194,11 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       await requestArticleRevision(ctx,paper.id,feedbackId,feedbackText,data.version,
         data.articles.find(article=>article.id===feedbackId)?.updatedAtToken??null);
       const refreshed=await loadEditorialSnapshot(ctx,paper.id);
-      setData(refreshed);setItems(refreshed.items);
+      setData(refreshed);
+      setItems(snapLayout(refreshed.items.filter(item=>item.articleId!==feedbackId)
+        .map(item=>item.articleId),refreshed.items));
+      setDesign(refreshed.design);
+      setSelectedArticle(null);
       setFeedbackId(null);setFeedbackText('');
       showToast('학생 기사에 수정 요청을 전달했습니다.','success');
     }catch(e:any){setError(e.message||'수정 요청에 실패했습니다.');}
