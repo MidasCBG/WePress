@@ -8,17 +8,23 @@ type EdgeSession={
   id:string;side:SlotEdge;pointerId:number;x:number;y:number;original:NewspaperSlot[];
 };
 
-export default function PersonalPageCanvas({articles,slots,photos,onChange,disabled,design,selected,onSelect}:{
+export default function PersonalPageCanvas({articles,slots,photos,onChange,onCommit,disabled,design,selected,onSelect}:{
   articles:EditorialArticle[];slots:NewspaperSlot[];photos:Record<string,string>;
-  onChange:(slots:NewspaperSlot[])=>void;disabled:boolean;
+  onChange:(slots:NewspaperSlot[])=>void;onCommit?:(slots:NewspaperSlot[])=>void;disabled:boolean;
   design:NewspaperDesign;selected:string|null;onSelect:(id:string|null)=>void;
 }){
   const area=useRef<HTMLDivElement|null>(null);
   const edge=useRef<EdgeSession|null>(null);
+  const latest=useRef(slots);
+  latest.current=slots;
   const {masthead}=design;
   const moveTo=(id:string,target:string)=>{
     if(disabled)return;
-    try{onChange(assignArticle(slots,id,target));onSelect(id);}catch{/* Unavailable slot is not changed. */}
+    try{
+      const next=assignArticle(slots,id,target);
+      latest.current=next;onChange(next);onSelect(id);
+      onCommit?.(next);
+    }catch{/* Unavailable slot is not changed. */}
   };
   const onPageDrop=(event:React.DragEvent)=>{
     event.preventDefault();event.stopPropagation();
@@ -39,11 +45,16 @@ export default function PersonalPageCanvas({articles,slots,photos,onChange,disab
     if(!bounds.width||!bounds.height)return;
     const dx=(event.clientX-current.x)/bounds.width*100;
     const dy=(event.clientY-current.y)/bounds.height*100;
-    onChange(resizeSlotEdge(current.original,current.id,current.side,
-      current.side==='left'||current.side==='right'?dx:dy));
+    const next=resizeSlotEdge(current.original,current.id,current.side,
+      current.side==='left'||current.side==='right'?dx:dy);
+    latest.current=next;
+    onChange(next);
   };
   const edgeStop=(event:React.PointerEvent<HTMLDivElement>)=>{
-    if(edge.current?.pointerId===event.pointerId)edge.current=null;
+    if(edge.current?.pointerId===event.pointerId){
+      edge.current=null;
+      onCommit?.(latest.current);
+    }
   };
   return <section className="space-y-2 min-w-0" aria-label="신문 기사 편집 지면">
     <p className="text-xs text-slate-600">{disabled?'신문 지면 읽기':'기사 제목 막대를 잡아 다른 기사 위로 놓으면 순서를 바꾸고 빈틈없이 붙습니다. 경계선에 마우스를 대면 크기를 조절할 수 있습니다.'}</p>
