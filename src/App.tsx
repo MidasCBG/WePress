@@ -543,7 +543,7 @@ export default function App() {
         {!LIVE_API_ENABLED && (
           <div role="status" className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-amber-900 text-xs font-bold break-keep">
             현재는 시연 모드입니다. 교사·학생 간 신문사 정보, 참여 명단, 기사와 발간 상태는 다른 기기와 공유되지 않습니다.
-            실제 학급 공동 사용은 Cloudflare D1 공유 서버를 연결한 뒤 가능합니다.
+            실제 학급 공동 사용에는 데이터 저장 서비스 연결이 필요합니다.
           </div>
         )}
         {selectedModule !== 'NEWSPAPER' ? (
@@ -1629,11 +1629,11 @@ function TeacherFirebaseSetup({ session, showToast }) {
           <div className="font-extrabold text-sm text-indigo-950 flex items-center gap-2">
             <span>교사 개인 Firebase</span>
             <span className="text-[10px] rounded-full px-2 py-0.5 bg-indigo-100 text-indigo-900">
-              최초 연결 · 시험 단계
+              개인 프로젝트
             </span>
           </div>
           <p className="text-xs text-indigo-800 mt-1 break-keep">
-            교사 본인 계정으로 프로젝트를 등록합니다. 기존 신문사·학생 자료는 아직 Cloudflare D1에서 운영합니다.
+            Google 계정에 연결된 개인 Firebase 프로젝트를 만들거나 기존 프로젝트를 선택할 수 있습니다.
           </p>
         </div>
         <button type="button" onClick={()=>setOpen(v=>!v)}
@@ -1646,7 +1646,7 @@ function TeacherFirebaseSetup({ session, showToast }) {
           <div className="font-bold">연결 정보 보관됨 · {connection.projectId}</div>
           <p className="mt-1 text-slate-600">
             {savedOnDrive?'개인 Google Drive에 연결 정보 보관 완료':'현재 브라우저에 연결 정보가 보관되었습니다.'}
-            {' '}Firestore 및 학생 협업 전환은 아직 완료되지 않았습니다.
+            {' '}데이터베이스와 접근 권한 설정을 확인한 뒤 신문 제작에 사용하세요.
           </p>
         </div>
       )}
@@ -1711,8 +1711,7 @@ function TeacherFirebaseSetup({ session, showToast }) {
           </div>
           {progress && <p role="status" className="text-xs font-semibold text-indigo-700">{progress}</p>}
           <p className="border-t border-amber-200 bg-amber-50 rounded-lg p-3 text-xs text-amber-900 leading-relaxed break-keep">
-            Firebase 프로젝트 등록은 실제 데이터 저장 전환과 다릅니다. 현재는 Firestore·인증·보안 규칙을 검증하지 않았으므로
-            기사·신문사·학생 협업은 기존 D1에서 작동합니다. Google 권한 승인에 실패해도 기존 신문을 삭제하지 않습니다.
+            프로젝트를 생성한 뒤에는 데이터베이스와 학생 접근 권한이 올바르게 설정됐는지 확인해야 합니다. 설정을 마치지 않은 프로젝트에 학생 자료를 저장하지 마세요.
           </p>
         </div>
       )}
@@ -4590,7 +4589,7 @@ function UserGuideModal({ onClose, showToast }) {
     </ul>
   </div>
 
-  <div class="card" style="background:#fffbeb;border-color:#fcd34d;"><strong>현재 기능 상태:</strong> 기사 입력 시 약 3초 후 서버 및 브라우저 임시저장을 시도합니다. 학생별 24자리 이어하기 코드로 다음 수업에 기존 작업을 다시 열 수 있습니다(Cloudflare D1 공유 서버의 최신 Worker와 student_recovery 테이블을 적용해야 함). 원고 작업본(JSON) 내보내기·불러오기와 사진 950KB 이하 자동 최적화를 지원합니다. 나이스 학교 검색과 Google 계정 선택은 실제 외부 서비스로 연결됩니다. 교사 검토 화면에서는 PNG/PDF 지면 및 편집 가능한 JSON을 내보내거나 JSON을 다시 열 수 있습니다. Google Drive에는 편집본을 저장·불러올 수 있으나 Drive API 활성화와 접근 권한 승인이 필요합니다. 여러 기기 간 신문사 공유 및 최종 발간 알림은 Cloudflare D1 서버를 구성하고 연결한 뒤에만 작동합니다.</div>
+  <div class="card" style="background:#fffbeb;border-color:#fcd34d;"><strong>현재 기능 상태:</strong> 기사 입력 시 약 3초 후 서버 및 브라우저 임시저장을 시도합니다. 학생별 24자리 이어하기 코드로 다음 수업에 기존 작업을 다시 열 수 있습니다. 원고 작업본(JSON) 내보내기·불러오기와 사진 950KB 이하 자동 최적화를 지원합니다. 나이스 학교 검색과 Google 계정 선택은 실제 외부 서비스로 연결됩니다. 교사 검토 화면에서는 PNG/PDF 지면 및 편집 가능한 JSON을 내보내거나 JSON을 다시 열 수 있습니다. Google Drive에는 편집본을 저장·불러올 수 있으나 Drive API 활성화와 접근 권한 승인이 필요합니다. 여러 기기 간 협업 기능을 사용하려면 교사 프로젝트의 데이터 저장 및 접근 권한 설정을 확인하세요.</div>
   <div class="footer">기리공작소 · WePress (위프레스) v1.2.1 사용자 가이드</div>
 </body>
 </html>`;
