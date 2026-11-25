@@ -97,9 +97,10 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     setBusy(true);setError('');
     try{
       const ctx=await connect();
-      const version=await correctEditorialArticle(ctx,paper.id,editingId,editTitle,editBody,data.version);
-      setData({...data,version,articles:data.articles.map(article=>
-        article.id===editingId?{...article,title:editTitle.trim(),content:editBody}:article)});
+      await correctEditorialArticle(ctx,paper.id,editingId,editTitle,editBody,data.version,
+        data.articles.find(article=>article.id===editingId)?.updatedAtMillis??null);
+      const refreshed=await loadEditorialSnapshot(ctx,paper.id);
+      setData(refreshed);setItems(refreshed.items);
       setEditingId(null);
       showToast('교사가 수정한 기사 내용이 개인 저장 공간에 반영되었습니다.','success');
     }catch(e:any){setError(e.message||'수정에 실패했습니다.');}
@@ -110,9 +111,10 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     setBusy(true);setError('');
     try{
       const ctx=await connect();
-      const version=await requestArticleRevision(ctx,paper.id,feedbackId,feedbackText,data.version);
-      setData({...data,version,status:'REVISION',articles:data.articles.map(article=>
-        article.id===feedbackId?{...article,submitted:false,teacherFeedback:feedbackText.trim()}:article)});
+      await requestArticleRevision(ctx,paper.id,feedbackId,feedbackText,data.version,
+        data.articles.find(article=>article.id===feedbackId)?.updatedAtMillis??null);
+      const refreshed=await loadEditorialSnapshot(ctx,paper.id);
+      setData(refreshed);setItems(refreshed.items);
       setFeedbackId(null);setFeedbackText('');
       showToast('학생 기사에 수정 요청을 전달했습니다.','success');
     }catch(e:any){setError(e.message||'수정 요청에 실패했습니다.');}
