@@ -295,7 +295,13 @@ export default function App() {
           ]}));
         }
       }catch(error){
-        if(!ended && error?.name!=='AbortError')console.warn('WePress shared data refresh:',error.message);
+        if(ended || error?.name==='AbortError')return;
+        if(session.role==='STUDENT' && (error?.status===401 || error?.status===403)){
+          setSession(null);
+          showToast('학생 접속이 종료되었거나 유효하지 않습니다. 선생님께 문의해 주세요.','error');
+          return;
+        }
+        console.warn('WePress shared data refresh:',error.message);
       }
     };
     refresh();
