@@ -200,6 +200,20 @@ async function ensureGoogleAuthProvider(token:string,projectId:string){
     await api(token,url+'?updateMask=enabled','PATCH',{...current,enabled:true});
   }
 }
+/**
+ * Anonymous sign-in supports students without Google accounts.
+ * An OAuth-approved project owner may enable this sign-in method without
+ * supplying or handling any confidential OAuth client secret.
+ */
+async function ensureAnonymousAuthProvider(token:string,projectId:string){
+  const url='https://identitytoolkit.googleapis.com/admin/v2/projects/'+projectId+'/config';
+  const config=await api(token,url);
+  if(config.notFound)throw Error('Firebase Authentication 구성이 준비되지 않았습니다.');
+  if(config.signIn?.anonymous?.enabled===true)return;
+  await api(token,url+'?updateMask=signIn.anonymous.enabled','PATCH',{
+    signIn:{anonymous:{enabled:true}}
+  });
+}
 async function releaseRules(token:string,projectId:string,uid:string){
   const releaseName=`projects/${projectId}/releases/cloud.firestore`;
   const current=await api(token,'https://firebaserules.googleapis.com/v1/'+releaseName);
@@ -249,6 +263,8 @@ export async function preparePersonalFirestore(args:{
     await database(token,connection.projectId,region);
     progress('교사 Google 로그인 활성화');
     await ensureGoogleAuthProvider(token,connection.projectId);
+    progress('학생용 익명 인증 준비');
+    await ensureAnonymousAuthProvider(token,connection.projectId);
     const ctx=await connectTeacherFirestore(connection,args.googleIdToken,args.email);
     progress('교사 본인에게만 접근을 허용하는 보안 규칙 적용');
     await releaseRules(token,connection.projectId,ctx.uid);
