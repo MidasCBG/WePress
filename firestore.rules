@@ -1,23 +1,11 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // The Google provider must be enabled in Firebase Authentication.
-    // Firebase Auth uid (not a Google account's "sub") owns this namespace.
-    function owner(uid) {
-      return request.auth != null && request.auth.uid == uid
-        && request.auth.token.firebase.sign_in_provider == 'google.com';
-    }
-
-    match /teachers/{uid} {
-      allow read, create, update, delete: if owner(uid);
-      match /{document=**} {
-        allow read, write: if owner(uid);
-      }
-    }
-
-    // Students never access Firestore from an unauthenticated browser.
-    // A future student gateway must validate invite/session capabilities,
-    // and use narrowly scoped server credentials to operate on their behalf.
+    // This repository default is intentionally fail-closed.
+    // A per-teacher ruleset MUST be deployed from WePress after identity
+    // confirmation, with an explicit Firebase Auth UID pinned as the owner.
+    // Never deploy a generic "request.auth.uid == {pathUid}" tenant rule into
+    // a teacher's personal project: it lets any Google user create a tenant.
     match /{document=**} {
       allow read, write: if false;
     }
