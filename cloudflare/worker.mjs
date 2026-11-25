@@ -181,10 +181,12 @@ async function teacherState(env,owner){
   const schoolIds=[...new Set(records.map(r=>r.school_id))];
   const students=[];
   for(const schoolId of schoolIds){
-    const rows=(await env.DB.prepare('SELECT id,school_id,name,grade,class_num,newspaper_id,assigned_newspaper_id,last_seen FROM students WHERE school_id=?')
+    const rows=(await env.DB.prepare(`SELECT s.id,s.school_id,s.name,s.grade,s.class_num,
+      s.newspaper_id,s.assigned_newspaper_id,s.last_seen FROM students s
+      LEFT JOIN expelled_students e ON e.student_id=s.id
+      WHERE s.school_id=? AND e.student_id IS NULL`)
       .bind(schoolId).all()).results;
     for(const st of rows){
-      if(await env.DB.prepare('SELECT 1 FROM expelled_students WHERE student_id=?').bind(st.id).first())continue;
       if(records.some(n=>n.school_id===st.school_id&&inScope(n,st)))students.push({
         id:st.id,schoolId:st.school_id,name:st.name,grade:st.grade,classNum:st.class_num,
         newspaperId:st.newspaper_id,assignedNewspaperId:st.assigned_newspaper_id,
