@@ -1150,3 +1150,52 @@ test('stage 3: new newspapers bind school and selected class without importing o
   assert.equal(matchesInvitedClass({grade:5,classNum:7},'5','1'),false);
   assert.equal(matchesInvitedClass(undefined,'5','7'),false);
 });
+
+test('stage 3: invited student can confirm only the assigned school, class, and four-digit newspaper',async()=>{
+  const owner=env.authenticatedContext('teacher-uid-a',
+    {firebase:{sign_in_provider:'google.com'}}).firestore();
+  const enrolled=env.authenticatedContext('stage3-student',
+    {firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const outsider=env.authenticatedContext('stage3-outsider',
+    {firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  await setDoc(doc(owner,'teachers',ctx.uid,'classrooms','2028-g4-c2'),{
+    id:'2028-g4-c2',year:2028,grade:4,classNum:2,label:'2028학년도 4학년 2반'
+  });
+  const papers=await createPersonalNewspapers(ctx,{
+    schoolId:'new-school-stage3',schoolName:'새학교',
+    classFolderId:'2028-g4-c2',teacherName:'Teacher',teacherType:'HOMEROOM',
+    grade:4,classNum:2
+  },2,crypto.randomUUID());
+  const selected=papers[0],other=papers[1];
+  const root=['teachers',ctx.uid] as const;
+  const expire=Timestamp.fromMillis(Date.now()+60_000);
+  const accessUntil=Timestamp.fromMillis(Date.now()+24*3600_000);
+  await setDoc(doc(owner,...root,'invitations','stage3-one-use'),{
+    projectId,teacherUid:ctx.uid,schoolId:'new-school-stage3',
+    classFolderId:'2028-g4-c2',newspaperId:selected.id,
+    expiresAt:expire,accessExpiresAt:accessUntil,
+    studentUid:null,status:'open'
+  });
+  await assertSucceeds(updateDoc(doc(enrolled,...root,'invitations','stage3-one-use'),{
+    status:'claimed',studentUid:'stage3-student'
+  }));
+  await assertSucceeds(setDoc(doc(enrolled,...root,'studentAccess','stage3-student'),{
+    invitationId:'stage3-one-use',newspaperId:selected.id,
+    active:true,expiresAt:accessUntil
+  }));
+  const publicDoc=await assertSucceeds(getDoc(doc(enrolled,...root,'publicPapers',selected.id)));
+  const scope=publicDoc.data()!;
+  assert.equal(scope.schoolName,'새학교');
+  assert.equal(scope.year,2028);
+  assert.equal(matchesInvitedClass({grade:scope.grade,classNum:scope.classNum},'4','2'),true);
+  assert.equal(matchesInvitedClass({grade:scope.grade,classNum:scope.classNum},'4','3'),false);
+  const studentCtx={uid:'stage3-student',db:enrolled,paperId:selected.id,
+    link:{teacherUid:ctx.uid}} as any;
+  assert.equal(await confirmStudentNewspaperCode(studentCtx,selected.code),true);
+  assert.equal(await confirmStudentNewspaperCode(studentCtx,other.code),false);
+  await assertFails(getDoc(doc(outsider,...root,'publicPapers',selected.id)));
+  await assertFails(getDoc(doc(enrolled,...root,'publicPapers',other.id)));
+  await assertFails(getDoc(doc(enrolled,...root,'newspapers',selected.id)));
+  await assertFails(getDocs(collection(enrolled,...root,'newspaperCodes')));
+});
