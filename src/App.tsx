@@ -476,7 +476,7 @@ export default function App() {
               <HelpCircle className="w-4 h-4" />
               <span className="hidden sm:inline">사용법 도움말</span>
             </button>
-              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.1.4">
+              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.2.0">
                 <img
                   src="https://midascbg.github.io/pe-class/giri.png"
                   onError={(event) => { event.currentTarget.src = 'https://raw.githubusercontent.com/MidasCBG/pe-class/main/giri.png'; }}
@@ -485,7 +485,7 @@ export default function App() {
                 />
                 <div className="flex flex-col gap-0.5 leading-none whitespace-nowrap">
                   <span className="text-[11px] font-black text-stone-800">기리공작소</span>
-                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.1.4</span>
+                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.2.0</span>
                 </div>
               </div>
           </div>
@@ -786,9 +786,20 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const response = await fetch(SCHOOL_API_BASE + '/api/schools?name=' + encodeURIComponent(query), { signal: controller.signal });
-        if (!response.ok) throw new Error('학교 검색 서버 응답 오류 (' + response.status + ')');
-        const data = await response.json();
+        const cacheKey = 'wepress:schools:v1:' + query.replace(/\\s+/g,' ').toLocaleLowerCase('ko-KR');
+        let data=null;
+        try {
+          const cached=JSON.parse(sessionStorage.getItem(cacheKey)||'null');
+          if(cached?.timestamp && Date.now()-cached.timestamp<24*60*60*1000)data=cached.data;
+        } catch { /* Browser session storage may be unavailable. */ }
+        if(!data) {
+          const response = await fetch(SCHOOL_API_BASE + '/api/schools?name=' + encodeURIComponent(query), { signal: controller.signal });
+          if (!response.ok) throw new Error('학교 검색 서버 응답 오류 (' + response.status + ')');
+          data = await response.json();
+          if(Array.isArray(data.schools))try {
+            sessionStorage.setItem(cacheKey,JSON.stringify({timestamp:Date.now(),data}));
+          } catch { /* Cache miss next time. */ }
+        }
         if (!Array.isArray(data.schools)) throw new Error(data.error || '학교 검색 결과 형식이 올바르지 않습니다');
         if (controller.signal.aborted) return;
         setRemoteSchools(data.schools);
@@ -1560,6 +1571,19 @@ function TeacherWorkspace({ session, db, setDb, showToast }) {
     return (session.grades || []).includes(stu.grade);
   });
 
+  const handleExpelStudent = async (stu) => {
+    if(!window.confirm(stu.name + ' 학생을 학급에서 퇴장시키겠습니까?\\n현재 학생의 접속을 무효화하지만 기존 기사 원고는 삭제하지 않습니다.'))return;
+    if(!LIVE_API_ENABLED){showToast('강제퇴장은 공유 서버에 연결된 환경에서만 사용할 수 있습니다.','error');return;}
+    try{
+      await requestWePress('teacher/expel',{method:'POST',token:session.googleCredential,
+        body:{studentId:stu.id}});
+      setDb(prev=>({...prev,classLobbyStudents:prev.classLobbyStudents.filter(x=>x.id!==stu.id),
+        newspapers:prev.newspapers.map(np=>({...np,members:(np.members||[]).filter(m=>m.id!==stu.id),
+          editorId:np.editorId===stu.id?null:np.editorId}))}));
+      showToast(stu.name + ' 학생의 접속을 종료했습니다. 기존 원고는 보존됩니다.','success');
+    }catch(error){showToast('학생 퇴장 실패: '+error.message,'error');}
+  };
+
   // 추가 신문 코드 발급
   const handleAddMoreNewspapers = async () => {
     if(LIVE_API_ENABLED){
@@ -1864,7 +1888,12 @@ function TeacherWorkspace({ session, db, setDb, showToast }) {
                     {stu.grade}학년 {stu.classNum}반
                   </div>
                 </div>
-                <div className="text-right">
+                <div className="flex flex-col items-end gap-1">
+                  <button type="button" onClick={()=>handleExpelStudent(stu)}
+                    aria-label={stu.name+' 학생 퇴장'} title="학생 접속 무효화 · 원고 보존"
+                    className="rounded-lg px-2 py-1 text-[11px] font-bold text-red-700 border border-red-200 bg-white hover:bg-red-50">
+                    퇴장
+                  </button>
                   {joinedNp ? (
                     <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-indigo-100 text-indigo-800">
                       입장: {joinedNp.code}
@@ -4311,7 +4340,7 @@ function UserGuideModal({ onClose, showToast }) {
 <html lang="ko">
 <head>
 <meta charset="UTF-8" />
-<title>WePress (위프레스) 사용법 안내서 v1.1.4 - 기리공작소</title>
+<title>WePress (위프레스) 사용법 안내서 v1.2.0 - 기리공작소</title>
 <style>
   body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; line-height: 1.7; color: #1e293b; max-width: 860px; margin: 40px auto; padding: 0 24px; background: #f8fafc; }
   .header { background: #1c1917; color: #fff; padding: 28px 32px; border-radius: 16px; margin-bottom: 28px; }
@@ -4330,7 +4359,7 @@ function UserGuideModal({ onClose, showToast }) {
 </head>
 <body>
   <div class="header">
-    <span class="badge">기리공작소 · WePress v1.1.4</span>
+    <span class="badge">기리공작소 · WePress v1.2.0</span>
     <h1>WePress (위프레스) 학교 신문 제작 플랫폼 사용 설명서</h1>
     <p style="margin:0; color:#d6d3d1; font-size:14px;">교사·학생 화면과 신문 제작 흐름을 확인하는 시연 버전 안내서</p>
   </div>
@@ -4376,7 +4405,7 @@ function UserGuideModal({ onClose, showToast }) {
   </div>
 
   <div class="card" style="background:#fffbeb;border-color:#fcd34d;"><strong>현재 기능 상태:</strong> 기사 입력 시 약 3초 후 서버 및 브라우저 임시저장을 시도합니다. 학생별 24자리 이어하기 코드로 다음 수업에 기존 작업을 다시 열 수 있습니다(Cloudflare D1 공유 서버의 최신 Worker와 student_recovery 테이블을 적용해야 함). 원고 작업본(JSON) 내보내기·불러오기와 사진 950KB 이하 자동 최적화를 지원합니다. 나이스 학교 검색과 Google 계정 선택은 실제 외부 서비스로 연결됩니다. 교사 검토 화면에서는 PNG/PDF 지면 및 편집 가능한 JSON을 내보내거나 JSON을 다시 열 수 있습니다. Google Drive에는 편집본을 저장·불러올 수 있으나 Drive API 활성화와 접근 권한 승인이 필요합니다. 여러 기기 간 신문사 공유 및 최종 발간 알림은 Cloudflare D1 서버를 구성하고 연결한 뒤에만 작동합니다.</div>
-  <div class="footer">기리공작소 · WePress (위프레스) v1.1.4 사용자 가이드</div>
+  <div class="footer">기리공작소 · WePress (위프레스) v1.2.0 사용자 가이드</div>
 </body>
 </html>`;
 
@@ -4384,7 +4413,7 @@ function UserGuideModal({ onClose, showToast }) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'WePress_위프레스_사용설명서_v1.1.4.html';
+    link.download = 'WePress_위프레스_사용설명서_v1.2.0.html';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -4407,7 +4436,7 @@ function UserGuideModal({ onClose, showToast }) {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-extrabold px-2 py-0.5 rounded bg-stone-800 text-amber-300 border border-stone-700">
-                  기리공작소 · v1.1.4
+                  기리공작소 · v1.2.0
                 </span>
                 <span className="text-xs text-stone-400">처음 오신 분들을 위한 안내서</span>
               </div>
