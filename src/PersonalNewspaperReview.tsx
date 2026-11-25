@@ -428,6 +428,12 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
                 onChange={()=>toggle(article.id)}/>
             </div>
             <p className="text-[11px] line-clamp-3 text-slate-500">{article.content}</p>
+            {slots.some(slot=>slot.articleId===null&&slot.reservedArticleId===article.id)&&
+              <button type="button" disabled={busy||data.status==='PUBLISHED'}
+                onClick={()=>setSlotPlacement(restoreReserved(slots,article.id))}
+                className="rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-900 px-2 py-1 text-[11px] font-bold disabled:opacity-40">
+                재제출 기사 원래 칸에 복원
+              </button>}
             {photos[article.id]&&<img src={photos[article.id]} alt="" className="w-full max-h-24 object-contain"/>}
             {article.teacherFeedback&&<p className="text-[11px] text-amber-800">{article.teacherFeedback}</p>}
             {data.status!=='PUBLISHED'&&<div className="flex flex-wrap gap-1">
