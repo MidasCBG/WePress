@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import {createBackup, validateBackup, mergeBackup, downloadEditable, downloadNewspaperImage, requestDriveToken, saveDriveBackup, listDriveBackups, loadDriveBackup} from './lib/wepressStorage';
 import {LIVE_API_ENABLED, requestWePress} from './lib/wepressApi';
+import {draftKey, loadStudentDraft, saveStudentDraft, clearStudentDraft, approximateRequestLength, compressArticleImage, downloadStudentDraft, parseStudentBackup, ARTICLE_REQUEST_MAX_CHARS} from './lib/studentDraft';
 
 // ============================================================================
 // 1. 초기 모의 데이터 및 디자인 상수 (요구사항 명세서 기반)
@@ -461,7 +462,7 @@ export default function App() {
               <HelpCircle className="w-4 h-4" />
               <span className="hidden sm:inline">사용법 도움말</span>
             </button>
-              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.1.2">
+              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.1.3">
                 <img
                   src="https://midascbg.github.io/pe-class/giri.png"
                   onError={(event) => { event.currentTarget.src = 'https://raw.githubusercontent.com/MidasCBG/pe-class/main/giri.png'; }}
@@ -470,7 +471,7 @@ export default function App() {
                 />
                 <div className="flex flex-col gap-0.5 leading-none whitespace-nowrap">
                   <span className="text-[11px] font-black text-stone-800">기리공작소</span>
-                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.1.2</span>
+                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.1.3</span>
                 </div>
               </div>
           </div>
@@ -2700,40 +2701,115 @@ function StudentArticleWriter({ session, newspaper, db, setDb, isLocked, showToa
     (a) => a.newspaperId === newspaper.id && a.authorId === session.userId
   );
 
-  const [title, setTitle] = useState(existingArticle?.title || '');
-  const [subtitle, setSubtitle] = useState(existingArticle?.subtitle || '');
-  const [content, setContent] = useState(existingArticle?.content || '');
-  const [imageData, setImageData] = useState(existingArticle?.imageData || null);
-  const [chartAttachment, setChartAttachment] = useState(existingArticle?.chartAttachment || null);
-
+  const localDraftKey = draftKey(session.schoolId, newspaper.id, session.userId);
+  const initialDraftRef = useRef(loadStudentDraft(localDraftKey));
+  const articleIdRef = useRef(initialDraftRef.current?.articleId || existingArticle?.id || 'ART-' + crypto.randomUUID());
+  const [title, setTitle] = useState(initialDraftRef.current?.title ?? existingArticle?.title ?? '');
+  const [subtitle, setSubtitle] = useState(initialDraftRef.current?.subtitle ?? existingArticle?.subtitle ?? '');
+  const [content, setContent] = useState(initialDraftRef.current?.content ?? existingArticle?.content ?? '');
+  const [imageData, setImageData] = useState(initialDraftRef.current?.imageData ?? existingArticle?.imageData ?? null);
+  const [chartAttachment, setChartAttachment] = useState(initialDraftRef.current?.chartAttachment ?? existingArticle?.chartAttachment ?? null);
+  const [saveStatus, setSaveStatus] = useState(initialDraftRef.current ? '로컬 임시본 복원됨' : '입력 대기');
+  const [lastSavedAt, setLastSavedAt] = useState(null);
+  const [dirty, setDirty] = useState(Boolean(initialDraftRef.current));
+  const [draftRevision, setDraftRevision] = useState(0);
   const [showSurveyBuilder, setShowSurveyBuilder] = useState(false);
+  const importInputRef = useRef(null);
+  const savingRef = useRef(false);
+  const latestRef = useRef(null);
 
-  // 외부 이미지 파일 첨부 또는 클립보드 붙여넣기 지원 (요구사항 4장)
-  const handleImageUpload = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      setImageData(reader.result);
-      showToast('이미지가 기사에 첨부되었습니다.', 'success');
-    };
-    reader.readAsDataURL(file);
-  };
+  const snapshot = () => ({
+    articleId: articleIdRef.current, schoolId: session.schoolId,
+    newspaperId: newspaper.id, title, subtitle, content, imageData, chartAttachment
+  });
+  const markDirty = () => { setDirty(true); setSaveStatus('저장 대기'); setDraftRevision(v=>v+1); };
 
-  const handlePaste = (e) => {
-    const items = e.clipboardData?.items;
-    if (!items) return;
-    for (const item of items) {
-      if (item.type.startsWith('image/')) {
-        const blob = item.getAsFile();
-        const reader = new FileReader();
-        reader.onload = () => {
-          setImageData(reader.result);
-          showToast('클립보드 이미지가 기사에 붙여넣어졌습니다!', 'success');
+  // Load a draft from D1 after asynchronous classroom state has arrived.
+  useEffect(() => {
+    if(!existingArticle || initialDraftRef.current || dirty) return;
+    articleIdRef.current=existingArticle.id;
+    setTitle(existingArticle.title || '');
+    setSubtitle(existingArticle.subtitle || '');
+    setContent(existingArticle.content || '');
+    setImageData(existingArticle.imageData || null);
+    setChartAttachment(existingArticle.chartAttachment || null);
+    setSaveStatus(existingArticle.submitted ? '제출된 원고 불러옴' : '서버 임시본 불러옴');
+  }, [existingArticle?.id, existingArticle?.title, existingArticle?.content]);
+
+  useEffect(() => {
+    if(!dirty || isLocked)return;
+    const draft=snapshot();
+    latestRef.current=draft;
+    const saved=saveStudentDraft(localDraftKey,draft);
+    if(!saved)setSaveStatus('기기 임시저장 실패 · 파일 백업 권장');
+    const timeout=window.setTimeout(async () => {
+      if(!LIVE_API_ENABLED){setSaveStatus(saved?'기기에 임시저장됨':'기기 저장 실패');return;}
+      if(savingRef.current)return;
+      savingRef.current=true;
+      setSaveStatus('서버 저장 중…');
+      try{
+        const article={
+          id:draft.articleId, newspaperId:newspaper.id, authorId:session.userId,
+          authorName:session.name, title:draft.title, subtitle:draft.subtitle,
+          content:draft.content, imageData:draft.imageData,
+          chartAttachment:draft.chartAttachment, submitted:existingArticle?.submitted===true
         };
-        reader.readAsDataURL(blob);
-      }
-    }
+        if(approximateRequestLength(article)>ARTICLE_REQUEST_MAX_CHARS)
+          throw Error('이미지 또는 원고가 너무 큽니다. 사진을 줄이거나 교사에게 문의하세요.');
+        await requestWePress('student/article',{method:'POST',token:session.studentToken,
+          body:{article,autosave:true}});
+        setLastSavedAt(new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'}));
+        setSaveStatus('서버 임시저장 완료');
+      }catch(error){
+        setSaveStatus('서버 저장 실패 · 기기 임시본 보관 중');
+      }finally{savingRef.current=false;}
+    },3000);
+    return ()=>window.clearTimeout(timeout);
+  },[title,subtitle,content,imageData,chartAttachment,draftRevision,dirty,isLocked,session.studentToken]);
+
+  useEffect(() => {
+    const flush=()=>{
+      if(dirty&&!isLocked)saveStudentDraft(localDraftKey,latestRef.current||snapshot());
+    };
+    const online=()=>{
+      if(dirty&&!isLocked)setDraftRevision(v=>v+1);
+    };
+    window.addEventListener('pagehide',flush);
+    window.addEventListener('online',online);
+    return ()=>{window.removeEventListener('pagehide',flush);window.removeEventListener('online',online);};
+  },[title,subtitle,content,imageData,chartAttachment,dirty,isLocked]);
+
+  const readImage = async (file) => {
+    if (!file || isLocked) return;
+    setSaveStatus('이미지 압축 중…');
+    try{
+      const data=await compressArticleImage(file);
+      setImageData(data);markDirty();
+      showToast('이미지를 저장 가능한 크기로 자동 최적화했습니다.', 'success');
+    }catch(error){setSaveStatus('이미지 처리 실패');showToast(error.message,'error');}
+  };
+  const handleImageUpload = (e) => {
+    const file=e.target.files?.[0];readImage(file);
+    if(e.target)e.target.value='';
+  };
+  const handlePaste = (e) => {
+    const file=Array.from(e.clipboardData?.items||[]).find(item=>item.type.startsWith('image/'))?.getAsFile();
+    if(file){e.preventDefault();readImage(file);}
+  };
+  const backupDraft = () => {
+    downloadStudentDraft(snapshot());
+    showToast('내 기사 작업본(JSON)을 다운로드했습니다.', 'success');
+  };
+  const importDraft = async (file) => {
+    if(!file)return;
+    try {
+      const imported=await parseStudentBackup(file,session.schoolId);
+      if(!window.confirm('현재 작성 중인 내용을 파일의 작업본으로 바꾸시겠습니까?'))return;
+      setTitle(imported.title);setSubtitle(imported.subtitle);setContent(imported.content);
+      setImageData(imported.imageData);setChartAttachment(imported.chartAttachment);
+      markDirty();showToast('작업본을 불러왔습니다. 자동 임시저장이 시작됩니다.','success');
+    }catch(error){showToast('작업본 불러오기 실패: '+error.message,'error');}
+    finally{if(importInputRef.current)importInputRef.current.value='';}
   };
 
   // 기사 저장 및 제출 (편집 중 수정 시 지면 즉시 반영 + 버전 갱신)
@@ -2747,7 +2823,7 @@ function StudentArticleWriter({ session, newspaper, db, setDb, isLocked, showToa
       return;
     }
 
-    const articleId = existingArticle?.id || 'ART-' + Date.now();
+    const articleId = existingArticle?.id || articleIdRef.current;
     const updatedArticle = {
       id: articleId,
       newspaperId: newspaper.id,
@@ -2761,8 +2837,13 @@ function StudentArticleWriter({ session, newspaper, db, setDb, isLocked, showToa
       chartAttachment,
     };
 
+    if (approximateRequestLength(updatedArticle)>ARTICLE_REQUEST_MAX_CHARS) {
+      showToast('기사 용량이 너무 큽니다. 이미지 크기를 줄여주세요.','error');
+      return;
+    }
     if(LIVE_API_ENABLED){
       try{
+        setSaveStatus('제출 저장 중…');
         await requestWePress('student/article',{method:'POST',token:session.studentToken,
           body:{article:updatedArticle}});
       }catch(error){showToast('기사 서버 저장 실패: '+error.message,'error');return;}
@@ -2784,6 +2865,10 @@ function StudentArticleWriter({ session, newspaper, db, setDb, isLocked, showToa
       };
     });
 
+    clearStudentDraft(localDraftKey);
+    initialDraftRef.current=null;
+    setDirty(false);
+    setSaveStatus('기사 제출 및 서버 저장 완료');
     showToast('기사가 제출되었습니다! 지면 편집 화면 오른쪽 목록에서 확인할 수 있습니다.', 'success');
   };
 
@@ -2827,7 +2912,7 @@ function StudentArticleWriter({ session, newspaper, db, setDb, isLocked, showToa
             type="text"
             disabled={isLocked}
             value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) => {setTitle(e.target.value);markDirty();}}
             placeholder="기사 헤드라인(제목)을 입력하세요"
             className="w-full text-xl font-extrabold px-4 py-3 rounded-xl border border-slate-200 focus:border-stone-900 focus:outline-none"
           />
@@ -2835,7 +2920,7 @@ function StudentArticleWriter({ session, newspaper, db, setDb, isLocked, showToa
             type="text"
             disabled={isLocked}
             value={subtitle}
-            onChange={(e) => setSubtitle(e.target.value)}
+            onChange={(e) => {setSubtitle(e.target.value);markDirty();}}
             placeholder="부제목을 입력하세요 (선택)"
             className="w-full text-sm font-medium px-4 py-2 rounded-xl border border-slate-200 focus:border-stone-900 focus:outline-none"
           />
@@ -2843,7 +2928,7 @@ function StudentArticleWriter({ session, newspaper, db, setDb, isLocked, showToa
             rows={10}
             disabled={isLocked}
             value={content}
-            onChange={(e) => setContent(e.target.value)}
+            onChange={(e) => {setContent(e.target.value);markDirty();}}
             placeholder="취재한 내용을 기사 본문으로 작성하세요. 클립보드에 복사한 이미지를 바로 붙여넣을 수도 있습니다."
             className="w-full text-sm leading-relaxed p-4 rounded-xl border border-slate-200 focus:border-stone-900 focus:outline-none"
           />
@@ -2855,7 +2940,7 @@ function StudentArticleWriter({ session, newspaper, db, setDb, isLocked, showToa
             <img src={imageData} alt="기사 첨부" className="max-h-48 rounded-lg object-contain" />
             {!isLocked && (
               <button
-                onClick={() => setImageData(null)}
+                onClick={() => {setImageData(null);markDirty();}}
                 className="absolute top-3 right-3 p-1 rounded-full bg-red-600 text-white shadow"
               >
                 <X className="w-3.5 h-3.5" />
@@ -2873,7 +2958,7 @@ function StudentArticleWriter({ session, newspaper, db, setDb, isLocked, showToa
               </span>
               {!isLocked && (
                 <button
-                  onClick={() => setChartAttachment(null)}
+                  onClick={() => {setChartAttachment(null);markDirty();}}
                   className="text-xs text-red-600 hover:underline"
                 >
                   제거
@@ -2902,6 +2987,18 @@ function StudentArticleWriter({ session, newspaper, db, setDb, isLocked, showToa
           </div>
         )}
 
+        <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 flex flex-wrap items-center justify-between gap-2">
+          <div role="status" aria-live="polite" className="text-xs font-bold text-slate-700">
+            {saveStatus}{lastSavedAt ? ' · '+lastSavedAt : ''}
+          </div>
+          <div className="flex items-center flex-wrap gap-2">
+            <button type="button" onClick={backupDraft} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold">작업본 내려받기</button>
+            <button type="button" onClick={()=>importInputRef.current?.click()} disabled={isLocked}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold disabled:opacity-40">작업본 불러오기</button>
+            <input ref={importInputRef} type="file" accept=".json,application/json" className="hidden"
+              onChange={(e)=>importDraft(e.target.files?.[0])} />
+          </div>
+        </div>
         <div className="pt-2 flex items-center justify-between">
           <span className="text-xs text-slate-400">
             작성자: {session.name} · {existingArticle?.submitted ? '제출됨 (수정 시 지면에 즉시 반영)' : '작성 중'}
@@ -4130,7 +4227,7 @@ function UserGuideModal({ onClose, showToast }) {
 <html lang="ko">
 <head>
 <meta charset="UTF-8" />
-<title>WePress (위프레스) 사용법 안내서 v1.1.2 - 기리공작소</title>
+<title>WePress (위프레스) 사용법 안내서 v1.1.3 - 기리공작소</title>
 <style>
   body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; line-height: 1.7; color: #1e293b; max-width: 860px; margin: 40px auto; padding: 0 24px; background: #f8fafc; }
   .header { background: #1c1917; color: #fff; padding: 28px 32px; border-radius: 16px; margin-bottom: 28px; }
@@ -4149,7 +4246,7 @@ function UserGuideModal({ onClose, showToast }) {
 </head>
 <body>
   <div class="header">
-    <span class="badge">기리공작소 · WePress v1.1.2</span>
+    <span class="badge">기리공작소 · WePress v1.1.3</span>
     <h1>WePress (위프레스) 학교 신문 제작 플랫폼 사용 설명서</h1>
     <p style="margin:0; color:#d6d3d1; font-size:14px;">교사·학생 화면과 신문 제작 흐름을 확인하는 시연 버전 안내서</p>
   </div>
@@ -4195,7 +4292,7 @@ function UserGuideModal({ onClose, showToast }) {
   </div>
 
   <div class="card" style="background:#fffbeb;border-color:#fcd34d;"><strong>현재 기능 상태:</strong> 나이스 학교 검색과 Google 계정 선택은 실제 외부 서비스로 연결됩니다. 교사 검토 화면에서는 PNG/PDF 지면 및 편집 가능한 JSON을 내보내거나 JSON을 다시 열 수 있습니다. Google Drive에는 편집본을 저장·불러올 수 있으나 Drive API 활성화와 접근 권한 승인이 필요합니다. 여러 기기 간 신문사 공유 및 최종 발간 알림은 Cloudflare D1 서버를 구성하고 연결한 뒤에만 작동합니다.</div>
-  <div class="footer">기리공작소 · WePress (위프레스) v1.1.2 사용자 가이드</div>
+  <div class="footer">기리공작소 · WePress (위프레스) v1.1.3 사용자 가이드</div>
 </body>
 </html>`;
 
@@ -4203,7 +4300,7 @@ function UserGuideModal({ onClose, showToast }) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'WePress_위프레스_사용설명서_v1.1.2.html';
+    link.download = 'WePress_위프레스_사용설명서_v1.1.3.html';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -4226,7 +4323,7 @@ function UserGuideModal({ onClose, showToast }) {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-extrabold px-2 py-0.5 rounded bg-stone-800 text-amber-300 border border-stone-700">
-                  기리공작소 · v1.1.2
+                  기리공작소 · v1.1.3
                 </span>
                 <span className="text-xs text-stone-400">처음 오신 분들을 위한 안내서</span>
               </div>
