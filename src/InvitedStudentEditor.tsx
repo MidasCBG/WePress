@@ -1,56 +1,186 @@
-import React,{useState} from 'react';
+import React,{useEffect,useState} from 'react';
 import type {StudentPersonalContext} from './lib/personalStudent';
+import type {EditorialArticle} from './lib/personalEditorial';
 import type {SharedPreview} from './lib/personalSharedPreview';
-import {submitEditorProposal} from './lib/personalEditorDelegation';
+import type {NewspaperSlot} from './lib/personalSlots';
+import {slotArticles,assignArticle,vacateSlot} from './lib/personalSlots';
+import type {NewspaperDesign} from './lib/personalDesign';
+import {compressMastheadLogo} from './lib/personalDesign';
+import {
+  beginEditorSession,commitEditorDesign,normalizeSharedView,
+  type EditorCommittedDesign
+} from './lib/personalEditorWorkspace';
+import PersonalPageCanvas from './PersonalPageCanvas';
 
-export default function InvitedStudentEditor({ctx,preview,disabled}:{
-  ctx:StudentPersonalContext;preview:SharedPreview|null;disabled:boolean;
+export default function InvitedStudentEditor({ctx,preview,committed,disabled}:{
+  ctx:StudentPersonalContext;preview:SharedPreview|null;
+  committed:EditorCommittedDesign|null;disabled:boolean;
 }){
-  const [from,setFrom]=useState('');
-  const [to,setTo]=useState('');
-  const [note,setNote]=useState('');
+  const [started,setStarted]=useState(false);
+  const [slots,setSlots]=useState<NewspaperSlot[]>([]);
+  const [design,setDesign]=useState<NewspaperDesign|null>(null);
+  const [selected,setSelected]=useState<string|null>(null);
   const [busy,setBusy]=useState(false);
-  const [notice,setNotice]=useState('');
   const [error,setError]=useState('');
-  const slots=preview?.slots||[];
-  const submit=async()=>{
+  const [notice,setNotice]=useState('');
+  const [dirty,setDirty]=useState(false);
+  const current=preview?normalizeSharedView(preview,committed):null;
+  useEffect(()=>{
+    if(started)return; // Never overwrite unsaved student changes.
+    if(!current){setSlots([]);setDesign(null);return;}
+    setSlots((current.slots||[]).map(slot=>({...slot,reservedArticleId:null})));
+    setDesign({masthead:current.masthead,fonts:current.fonts});
+    setDirty(false);
+  },[current?.baseVersion,committed?.revision,preview?.masthead.paperTitle,started]);
+
+  const articles:EditorialArticle[]=(preview?.articles||[]).map(a=>({
+    ...a,authorUid:'',submitted:true,updatedAtToken:null
+  }));
+  const changeSlots=(next:NewspaperSlot[])=>{
+    if(!started||disabled)return;
+    setSlots(next);setDirty(true);
+  };
+  const changeHeader=(field:keyof NewspaperDesign['masthead'],value:string|number)=>{
+    if(!started||disabled)return;
+    setDesign(old=>old?{...old,masthead:{...old.masthead,[field]:value}}:old);
+    setDirty(true);
+  };
+  const changeFont=(articleId:string,size:number)=>{
+    if(!started||disabled)return;
+    setDesign(old=>old?{...old,fonts:{...old.fonts,[articleId]:size}}:old);
+    setDirty(true);
+  };
+  const start=async()=>{
+    if(!preview||disabled||busy)return;
     setBusy(true);setError('');setNotice('');
     try{
-      await submitEditorProposal(ctx,from,to,note.trim());
-      setNotice('편집장의 지면 교환 제안을 선생님께 보냈습니다. 선생님의 승인 후 실제 신문에 반영됩니다.');
-    }catch(e:any){setError(e?.message||'지면 편집 제안을 전송하지 못했습니다.');}
+      await beginEditorSession(ctx);
+      setStarted(true);
+      setNotice('편집 중입니다. 변경한 내용은 [저장 및 공유]를 누르기 전까지 다른 친구들에게 보이지 않습니다.');
+    }catch(e:any){setError(e?.message||'신문 편집을 시작하지 못했습니다.');}
     finally{setBusy(false);}
   };
-  return <section className="mt-5 rounded-xl border-2 border-indigo-300 bg-indigo-50 p-4 space-y-3">
-    <h2 className="font-extrabold text-indigo-950 text-sm">신문 편집장 · 지면 구성 제안</h2>
-    <p className="text-xs text-indigo-900">편집장이 기사 칸 두 곳을 선택해 서로 바꾸도록 제안할 수 있습니다. 학급 친구들은 위의 공유 신문을 보며 함께 상의하고, 선생님이 확인한 뒤 최종 반영합니다.</p>
-    {!preview?.slots?.length&&<p className="text-xs text-amber-800">선생님이 신문 지면 영역을 설정하고 공유하면 편집을 시작할 수 있습니다.</p>}
-    <div className="grid grid-cols-2 gap-2">
-      <label className="block text-xs font-bold">옮길 영역
-        <select className="mt-1 w-full rounded-lg border p-2" value={from} disabled={disabled||busy}
-          onChange={e=>setFrom(e.target.value)}>
-          <option value="">선택</option>
-          {slots.map(slot=><option value={slot.slotId} key={slot.slotId}>{slot.slotId.replace('slot-','')}번 영역</option>)}
-        </select>
-      </label>
-      <label className="block text-xs font-bold">바꿀 영역
-        <select className="mt-1 w-full rounded-lg border p-2" value={to} disabled={disabled||busy}
-          onChange={e=>setTo(e.target.value)}>
-          <option value="">선택</option>
-          {slots.map(slot=><option value={slot.slotId} key={slot.slotId}>{slot.slotId.replace('slot-','')}번 영역</option>)}
-        </select>
-      </label>
+  const save=async()=>{
+    if(!preview||!design||!started||disabled||busy)return;
+    setBusy(true);setError('');setNotice('');
+    try{
+      const revision=committed?.baseVersion===preview.baseVersion?committed.revision:0;
+      await commitEditorDesign(ctx,preview,slots,design,preview.baseVersion||1,revision);
+      setStarted(false);setDirty(false);
+      setNotice('신문 지면 전체를 저장하고 친구들에게 공유했습니다.');
+    }catch(e:any){setError(e?.message||'신문 디자인을 저장하지 못했습니다. 변경 내용을 유지한 채 다시 확인해 주세요.');}
+    finally{setBusy(false);}
+  };
+  const mark=async(file:File|null)=>{
+    if(!file||!started)return;
+    try{
+      const image=await compressMastheadLogo(file);
+      changeHeader('logoDataUrl',image);
+    }catch(e:any){setError(e?.message||'마크 이미지를 처리하지 못했습니다.');}
+  };
+  const toggle=(articleId:string)=>{
+    if(!started||disabled)return;
+    try{
+      const next=slots.some(slot=>slot.articleId===articleId)
+        ?vacateSlot(slots,articleId,false)
+        :assignArticle(slots,articleId,slots.find(slot=>slot.articleId===null)?.slotId||'');
+      changeSlots(next);
+    }catch(e:any){setError(e?.message||'빈 기사 영역이 없습니다.');}
+  };
+  return <section className="mt-5 rounded-xl border-2 border-indigo-300 bg-indigo-50 p-4 space-y-4">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h2 className="font-extrabold text-indigo-950">신문 편집장 · 신문 디자인</h2>
+      {!started?
+        <button type="button" disabled={disabled||busy||!preview?.slots?.length}
+          onClick={()=>void start()} className="rounded-lg bg-indigo-900 text-white px-4 py-2 text-sm font-bold disabled:opacity-40">
+          편집 시작
+        </button>:
+        <button type="button" disabled={disabled||busy||!design||!slots.length}
+          onClick={()=>void save()} className="rounded-lg bg-emerald-700 text-white px-4 py-2 text-sm font-bold disabled:opacity-40">
+          {busy?'저장 중…':'저장 및 공유'}
+        </button>}
     </div>
-    <label className="block text-xs font-bold">편집 의견 (선택)
-      <textarea value={note} onChange={e=>setNote(e.target.value)} maxLength={500} rows={2}
-        disabled={disabled||busy} className="mt-1 w-full rounded-lg border p-2"
-        placeholder="이 기사를 앞으로 보내면 더 읽기 쉬울 것 같습니다."/>
-    </label>
-    <button type="button" disabled={disabled||busy||!from||!to||from===to||!slots.length}
-      onClick={()=>void submit()} className="rounded-lg bg-indigo-900 px-4 py-2 text-white text-xs font-bold disabled:opacity-40">
-      편집 의견 보내기
-    </button>
-    {notice&&<p role="status" className="text-xs text-emerald-900">{notice}</p>}
-    {error&&<p role="alert" className="text-xs text-rose-800">{error}</p>}
+    <p className="text-xs text-indigo-950">
+      {started?'드래그·경계선·글자 크기 조절은 이 화면에만 적용됩니다. 마지막에 [저장 및 공유]를 한 번 눌러 친구들과 공유하세요.':
+        '편집을 시작하면 친구들에게 편집 중 상태가 표시됩니다. 최종 저장 전까지 친구들은 마지막 저장본을 봅니다.'}
+    </p>
+    {!preview?.slots?.length&&<p className="text-xs text-amber-900">선생님이 신문 영역을 나누고 기본 신문 보기를 공유하면 시작할 수 있습니다.</p>}
+    {error&&<p role="alert" className="text-sm text-rose-900">{error}</p>}
+    {notice&&<p role="status" className="text-sm text-emerald-900">{notice}</p>}
+    {design&&preview?.slots?.length?<div className="grid grid-cols-1 xl:grid-cols-[190px_minmax(0,1fr)_180px] gap-3 items-start">
+      <aside className="rounded-xl bg-white border p-3 space-y-3">
+        <h3 className="text-xs font-extrabold">왼쪽 · 디자인 도구</h3>
+        {([
+          ['paperTitle','신문 제목',80],['kicker','머리글',100],
+          ['tagline','소개 문구',140],['publishers','발간자',160]
+        ] as const).map(([key,label,max])=><label key={key} className="block text-xs font-bold">{label}
+          <input value={design.masthead[key]} maxLength={max} disabled={!started||busy||disabled}
+            onChange={e=>changeHeader(key,e.target.value)}
+            className="block w-full rounded border p-2 mt-1 text-xs"/>
+        </label>)}
+        <label className="block text-xs font-bold">발간일
+          <input type="date" value={design.masthead.date} disabled={!started||busy||disabled}
+            onChange={e=>changeHeader('date',e.target.value)}
+            className="w-full border rounded p-2 mt-1 text-xs"/>
+        </label>
+        <label className="block text-xs font-bold">신문 제목 크기 {design.masthead.titleSize}px
+          <input type="range" min="18" max="52" value={design.masthead.titleSize}
+            disabled={!started||busy||disabled} onChange={e=>changeHeader('titleSize',Number(e.target.value))}
+            className="w-full"/>
+        </label>
+        <label className="block text-xs font-bold">제목 정렬
+          <select value={design.masthead.align} disabled={!started||busy||disabled}
+            onChange={e=>changeHeader('align',e.target.value)} className="w-full border rounded p-2 mt-1">
+            <option value="left">왼쪽</option><option value="center">가운데</option><option value="right">오른쪽</option>
+          </select>
+        </label>
+        {([
+          ['accent','강조색',[
+            ['#1c1917','먹색'],['#1e3a8a','남색'],['#7c2d12','갈색'],
+            ['#14532d','초록'],['#6b21a8','보라'],['#be123c','분홍']]],
+          ['background','신문 바탕',[
+            ['#f8f3e8','신문지'],['#ffffff','흰색'],['#f1f5f9','회색'],
+            ['#fff7ed','아이보리'],['#f0fdf4','연초록']]]
+        ] as const).map(([key,label,options])=><label key={key} className="block text-xs font-bold">{label}
+          <select value={design.masthead[key]} disabled={!started||busy||disabled}
+            onChange={e=>changeHeader(key,e.target.value)} className="w-full border rounded p-2 mt-1 text-xs">
+            {options.map(([value,name])=><option key={value} value={value}>{name}</option>)}
+          </select>
+        </label>)}
+        <label className="block text-xs font-bold">신문 마크 (제목 왼쪽)
+          <input type="file" accept="image/jpeg,image/png,image/webp" disabled={!started||busy||disabled}
+            onChange={e=>void mark(e.target.files?.[0]||null)}
+            className="w-full mt-1 text-[11px]"/>
+        </label>
+        {design.masthead.logoDataUrl&&<button type="button" disabled={!started||busy||disabled}
+          onClick={()=>changeHeader('logoDataUrl','')}
+          className="border rounded px-2 py-1 text-xs">신문 마크 삭제</button>}
+        {selected&&slots.some(s=>s.articleId===selected)&&<label className="block text-xs font-bold">
+          선택 기사 글자 크기 {design.fonts[selected]||11}px
+          <input type="range" min="8" max="18" value={design.fonts[selected]||11}
+            disabled={!started||busy||disabled} onChange={e=>changeFont(selected,Number(e.target.value))}
+            className="w-full"/>
+        </label>}
+      </aside>
+      <div className="min-w-0">
+        <PersonalPageCanvas articles={articles} slots={slots} photos={{}} design={design}
+          selected={selected} onSelect={setSelected} onChange={changeSlots}
+          disabled={!started||busy||disabled}/>
+      </div>
+      <aside className="bg-white border rounded-xl p-3 space-y-3">
+        <h3 className="text-xs font-extrabold">오른쪽 · 제출 기사</h3>
+        <p className="text-[11px] text-slate-500">기사 제목을 잡아 신문 위로 옮길 수 있습니다.</p>
+        {articles.map(article=><div key={article.id} className="border rounded-lg p-2 space-y-1"
+          draggable={started&&!disabled} onDragStart={e=>e.dataTransfer.setData('application/x-wepress-article',article.id)}>
+          <p className="font-bold text-xs">{article.title}</p>
+          <p className="text-[11px] text-slate-500 line-clamp-2">{article.content}</p>
+          <button type="button" disabled={!started||busy||disabled}
+            onClick={()=>toggle(article.id)}
+            className="rounded border px-2 py-1 text-xs disabled:opacity-40">
+            {slots.some(s=>s.articleId===article.id)?'신문에서 빼기':'빈 칸에 넣기'}
+          </button>
+        </div>)}
+      </aside>
+    </div>:null}
+    {started&&dirty&&<p className="text-xs text-amber-900 font-bold">저장하지 않은 변경 사항이 있습니다. 편집을 마쳤다면 [저장 및 공유]를 눌러 주세요.</p>}
   </section>;
-}
