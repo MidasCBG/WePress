@@ -242,7 +242,21 @@ export default function App() {
   } : INITIAL_DB);
 
   // 현재 사용자 세션 상태
-  const [session, setSession] = useState(null);
+  const [session, setSession] = useState(() => {
+    if (!LIVE_API_ENABLED) return null;
+    try {
+      const raw=sessionStorage.getItem('wepress-student-session-v1');
+      const st=raw&&JSON.parse(raw);
+      return st?.role==='STUDENT' && st.studentToken && st.userId ? st : null;
+    }catch{return null;}
+  });
+  useEffect(()=>{
+    try {
+      if(session?.role==='STUDENT' && session.studentToken)
+        sessionStorage.setItem('wepress-student-session-v1',JSON.stringify(session));
+      else sessionStorage.removeItem('wepress-student-session-v1');
+    }catch{/* restricted browser session storage */}
+  },[session]);
   // session 구조:
   // 교사: { role: 'TEACHER', userId, name, schoolId, teacherType: 'HOMEROOM'|'SUBJECT', grade, classNum, grades: [], subject, loggedInGoogle: true }
   // 학생: { role: 'STUDENT', userId, name, schoolId, grade, classNum, newspaperId: null | string }
@@ -501,6 +515,23 @@ export default function App() {
 
       {/* 메인 콘텐츠 영역 */}
       <main className="flex-1 flex flex-col">
+        {session?.role==='STUDENT' && session.recoveryCode && (
+          <div role="status" className="bg-emerald-50 border-b border-emerald-300 p-4 flex flex-wrap items-center justify-between gap-3 text-emerald-950">
+            <div className="min-w-0">
+              <div className="font-extrabold text-sm">다음 수업에 이어서 작업하려면 이 개인 코드를 보관하세요.</div>
+              <div className="mt-1 text-lg font-mono font-black tracking-[0.1em] break-all">{session.recoveryCode}</div>
+              <p className="text-xs mt-1">학생별 비밀 코드입니다. 다른 학생과 공유하지 마세요. 잃어버린 경우 기기에 남은 작업본 파일을 사용할 수 있습니다.</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button type="button" className="px-3 py-2 rounded-lg border border-emerald-700 bg-white font-bold text-xs"
+                onClick={()=>navigator.clipboard?.writeText(session.recoveryCode).then(()=>showToast('이어하기 코드를 복사했습니다.','success')).catch(()=>showToast('코드를 직접 적어주세요.','info'))}>
+                코드 복사
+              </button>
+              <button type="button" className="px-3 py-2 rounded-lg bg-emerald-800 text-white font-bold text-xs"
+                onClick={()=>setSession(prev=>prev?{...prev,recoveryCode:null}:prev)}>확인했어요</button>
+            </div>
+          </div>
+        )}
         {!LIVE_API_ENABLED && (
           <div role="status" className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-amber-900 text-xs font-bold break-keep">
             현재는 시연 모드입니다. 교사·학생 간 신문사 정보, 참여 명단, 기사와 발간 상태는 다른 기기와 공유되지 않습니다.
@@ -804,6 +835,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
   // 학생 전용 설정 상태 (학년·학급 기본 미선택)
   const [studentGrade, setStudentGrade] = useState('');
   const [studentClass, setStudentClass] = useState('');
+  const [recoveryCodeInput,setRecoveryCodeInput] = useState('');
 
   const activeQuery = (submittedQuery || schoolQuery).trim();
   const filteredSchools = activeQuery.length >= 2 ? remoteSchools : [];
@@ -964,6 +996,22 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
       showToast('먼저 학교를 검색하여 선택해주세요.', 'error');
       return;
     }
+    if (LIVE_API_ENABLED && recoveryCodeInput.trim()) {
+      try {
+        const result=await requestWePress('student/recover',{method:'POST',body:{
+          schoolId:selectedSchool.id,recoveryCode:recoveryCodeInput.trim()
+        }});
+        onCompleteSession({
+          role:'STUDENT',userId:result.student.id,name:result.student.name,
+          schoolId:result.student.schoolId,schoolName:selectedSchool.name,
+          grade:result.student.grade,classNum:result.student.classNum,
+          newspaperId:result.student.newspaperId || null,
+          studentToken:result.studentToken
+        });
+        showToast('이전 학생 작업으로 다시 접속했습니다.','success');
+      }catch(error){showToast('이어하기 실패: '+error.message,'error');}
+      return;
+    }
     if (!studentGrade || !studentClass) {
       showToast('학년과 학급을 모두 선택해주세요.', 'error');
       return;
@@ -987,7 +1035,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
           role:'STUDENT',userId:result.student.id,name:result.student.name,
           schoolId:selectedSchool.id,schoolName:selectedSchool.name,
           grade:Number(studentGrade),classNum:Number(studentClass),
-          newspaperId:null,studentToken:result.studentToken
+          newspaperId:null,studentToken:result.studentToken,recoveryCode:result.recoveryCode
         });
         showToast('공유 학급에 접속했습니다. 신문사 코드를 입력하거나 배정 결과를 확인하세요.','success');
       } catch(error) {showToast('학급 접속 실패: '+error.message,'error');}
@@ -1438,8 +1486,24 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
               </div>
 
               <div className="bg-slate-50 p-3 rounded-xl text-xs text-slate-600">
-                학생은 Google 로그인 없이 학급에 먼저 접속한 뒤, 4자리 신문 코드를 입력하거나 선생님이 배정한 신문으로 바로 입장합니다.
+                학생은 Google 로그인 없이 학급에 접속합니다. 처음 접속하면 개인별 이어하기 코드가 발급됩니다. 다음 수업에서는 이 코드를 입력해 이전 원고를 불러올 수 있습니다.
               </div>
+
+              {LIVE_API_ENABLED && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 space-y-2">
+                  <label className="block text-xs font-extrabold text-emerald-900" htmlFor="student-recovery-code">
+                    기존 작업 이어하기 코드 (처음 접속할 때는 비워두세요)
+                  </label>
+                  <input id="student-recovery-code" type="text"
+                    value={recoveryCodeInput} onChange={e=>setRecoveryCodeInput(e.target.value)}
+                    maxLength={32} autoComplete="off" spellCheck={false}
+                    placeholder="이전에 발급받은 24자리 코드"
+                    className="w-full min-w-0 font-mono text-sm p-2.5 rounded-lg border border-emerald-200 bg-white uppercase tracking-wider" />
+                  <p className="text-[11px] text-emerald-800 break-keep">
+                    이어하기 코드를 입력하면 학생 이름·학년·학급을 다시 입력할 필요가 없습니다. 코드는 다른 사람에게 알려주지 마세요.
+                  </p>
+                </div>
+              )}
 
               <button
                 type="submit"
