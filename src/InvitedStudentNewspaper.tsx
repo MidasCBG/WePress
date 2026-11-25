@@ -43,6 +43,7 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
   const [localRecovery,setLocalRecovery]=useState<any|null>(null);
   const [saveMessage,setSaveMessage]=useState('');
   const [remoteNotice,setRemoteNotice]=useState('');
+  const [autoRetryPaused,setAutoRetryPaused]=useState(false);
   const dirtyRef=useRef(false);
   const busyRef=useRef(false);
   const revisionRef=useRef<string|null>(null);
@@ -187,7 +188,7 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
       setSubmitted(latest?.submitted||false);
       setTeacherFeedback(latest?.teacherFeedback||'');setRevision(latest?.revisionToken||null);
       dirtyRef.current=false;recoveryRef.current=false;revisionRef.current=latest?.revisionToken||null;
-      setDirty(false);setLocalRecovery(null);setRemoteNotice('');clearStudentDraft(localKey);
+      setDirty(false);setLocalRecovery(null);setRemoteNotice('');setAutoRetryPaused(false);clearStudentDraft(localKey);
       setSaveMessage('서버 최신 원고를 불러왔습니다.');setError('');
     }catch(e:any){setError(e?.message||'다시 불러오지 못했습니다.');}
     finally{setBusy(false);}
@@ -204,7 +205,7 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
       if(!window.confirm('현재 편집 중인 내용을 파일 작업본으로 바꾸시겠습니까?'))return;
       setTitle(parsed.title);setSubtitle(parsed.subtitle||'');setContent(parsed.content);
       dirtyRef.current=true;recoveryRef.current=false;
-      setSubmitted(false);setDirty(true);setLocalRecovery(null);setSaveMessage('작업본을 불러왔습니다. 자동저장합니다.');
+      setSubmitted(false);setDirty(true);setLocalRecovery(null);setAutoRetryPaused(false);setSaveMessage('작업본을 불러왔습니다. 자동저장합니다.');
     }catch(e:any){setError(e?.message||'작업본을 불러오지 못했습니다.');}
     finally{if(importRef.current)importRef.current.value='';}
   };
@@ -254,20 +255,24 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
       revisionRef.current=savedRevision;
       dirtyRef.current=false;recoveryRef.current=false;
       setRevision(savedRevision);
-      setSubmitted(final);setDirty(false);setLocalRecovery(null);setRemoteNotice('');
+      setSubmitted(final);setDirty(false);setLocalRecovery(null);setRemoteNotice('');setAutoRetryPaused(false);
       clearStudentDraft(localKey);
       setSaveMessage(final?'기사 제출이 저장되었습니다.':'원고가 개인 저장 공간에 저장되었습니다.');
-    }catch(e:any){setError(e?.message||'저장에 실패했습니다.');}
+    }catch(e:any){
+      setError(e?.message||'저장에 실패했습니다.');
+      setAutoRetryPaused(true);
+      setSaveMessage('자동저장을 중지했습니다. 연결과 원고 충돌을 확인한 뒤 [임시 저장]을 다시 눌러 주세요.');
+    }
     finally{busyRef.current=false;setBusy(false);}
   };
   useEffect(()=>{
     if(!ctx||!hydrated||!codeVerified||!accessReady||accessBlocked||published||
-      busy||!dirty||!title.trim()||title.trim().length>200||
+      busy||autoRetryPaused||!dirty||!title.trim()||title.trim().length>200||
       subtitle.trim().length>250||content.length>100000||localRecovery||remoteNotice)return;
     const timer=window.setTimeout(()=>{void save(false);},5000);
     return ()=>window.clearTimeout(timer);
   },[ctx,hydrated,codeVerified,accessReady,accessBlocked,published,busy,dirty,
-    title,subtitle,content,revision,localRecovery,remoteNotice]);
+    title,subtitle,content,revision,localRecovery,remoteNotice,autoRetryPaused]);
   return <main className="min-h-screen bg-stone-100 p-4 sm:p-8">
     <div className="mx-auto max-w-3xl rounded-3xl bg-white shadow-lg border border-stone-200 overflow-hidden">
       <header className="bg-stone-900 text-white p-6 flex items-center gap-3">
