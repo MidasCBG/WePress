@@ -8,6 +8,7 @@ import {
 import {draftKey,loadStudentDraft,saveStudentDraft,clearStudentDraft,downloadStudentDraft,parseStudentBackup} from './lib/studentDraft';
 import InvitedStudentSurveys from './InvitedStudentSurveys';
 import InvitedStudentSharedPreview from './InvitedStudentSharedPreview';
+import InvitedStudentEditor from './InvitedStudentEditor';
 import type {SharedPreview} from './lib/personalSharedPreview';
 import {compressArticlePhoto,getMyArticlePhoto,saveMyArticlePhoto,deleteMyArticlePhoto} from './lib/personalPhotos';
 
@@ -31,6 +32,7 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
   const [photo,setPhoto]=useState<string|null>(null);
   const [photoBusy,setPhotoBusy]=useState(false);
   const [sharedPreview,setSharedPreview]=useState<SharedPreview|null>(null);
+  const [editorRole,setEditorRole]=useState(false);
   const photoInput=useRef<HTMLInputElement|null>(null);
   const importRef=useRef<HTMLInputElement|null>(null);
   const localKey=ctx?draftKey(ctx.link.projectId,ctx.paperId,ctx.uid):'';
@@ -70,6 +72,7 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
       setSharedPreview(snapshot.data().sharePreview===true ? (snapshot.data().editorPreview||null) as SharedPreview : null);
     },()=>setRevoked(true));
     const unsubscribeAccess=onSnapshot(accessRef,snapshot=>{
+      setEditorRole(snapshot.exists()&&snapshot.data().active===true&&snapshot.data().role==='EDITOR');
       if(!snapshot.exists() || snapshot.data()?.active!==true ||
         snapshot.data().expiresAt?.toMillis?.()<=Date.now())setRevoked(true);
     },()=>setRevoked(true));
@@ -244,6 +247,7 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
             </div>
           </section>
           {!revoked&&<InvitedStudentSharedPreview preview={sharedPreview}/>}
+          {ctx&&editorRole&&!revoked&&<InvitedStudentEditor ctx={ctx} preview={sharedPreview} disabled={busy||published||revoked}/>}
           <InvitedStudentSurveys ctx={ctx} disabled={busy||published||revoked}/>
           <p className="text-xs text-slate-500">이 기자 화면은 개인 Firestore에 글을 저장합니다. 초대 링크를 사용한 브라우저의 익명 인증 계정에 연결되며, 다른 브라우저에서는 이어쓰기를 보장하지 않습니다. 사진·지면 공동 편집은 아직 연결되지 않았습니다.</p>
         </>}
