@@ -407,7 +407,7 @@ export default function App() {
 
           {/* 브랜드 얼굴 마크 및 버전, 시연 전환, 사용법 도움말 */}
           <div className="flex flex-wrap items-center gap-2"> 
-            <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.0.2">
+            <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.0.3">
               <img
                 src="https://midascbg.github.io/pe-class/giri.png"
                 onError={(event) => { event.currentTarget.src = 'https://raw.githubusercontent.com/MidasCBG/pe-class/main/giri.png'; }}
@@ -416,7 +416,7 @@ export default function App() {
               />
               <div className="flex flex-col gap-0.5 leading-none whitespace-nowrap">
                 <span className="text-[11px] font-black text-stone-800">기리공작소</span>
-                <span className="text-[10px] font-mono font-bold text-slate-500">v1.0.2</span>
+                <span className="text-[10px] font-mono font-bold text-slate-500">v1.0.3</span>
               </div>
             </div>
             <div className="hidden xl:flex flex-wrap items-center gap-1 bg-amber-50/80 border border-amber-200/80 px-2 py-1 rounded-lg text-xs break-keep">
@@ -881,10 +881,9 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
             <Sparkles className="w-3.5 h-3.5" />
             함께 쓰고 편집하는 학교 신문 플랫폼
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold leading-tight tracking-tight">
-            우리 반의 이야기가
-            <br />
-            <span className="text-amber-300">한 장의 신문</span>이 됩니다
+          <h1 className="text-xl sm:text-2xl lg:text-[clamp(1.375rem,2.25vw,2rem)] font-extrabold leading-[1.3] tracking-tight break-keep">
+            <span className="block">우리 반의 이야기가</span>
+            <span className="block"><span className="text-amber-300">한 장의 신문</span>이 됩니다</span>
           </h1>
           <p className="text-stone-300 text-sm leading-relaxed">
             선생님이 신문 부수를 정해 4자리 입장 코드를 발급하면, 학생들이 모둠별로 기사를 취재하고 설문 그래프를 넣어 실시간으로 지면을 편집합니다.
@@ -3726,7 +3725,7 @@ function UserGuideModal({ onClose, showToast }) {
 <html lang="ko">
 <head>
 <meta charset="UTF-8" />
-<title>WePress (위프레스) 사용법 안내서 v1.0.2 - 기리공작소</title>
+<title>WePress (위프레스) 사용법 안내서 v1.0.3 - 기리공작소</title>
 <style>
   body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; line-height: 1.7; color: #1e293b; max-width: 860px; margin: 40px auto; padding: 0 24px; background: #f8fafc; }
   .header { background: #1c1917; color: #fff; padding: 28px 32px; border-radius: 16px; margin-bottom: 28px; }
@@ -3745,7 +3744,7 @@ function UserGuideModal({ onClose, showToast }) {
 </head>
 <body>
   <div class="header">
-    <span class="badge">기리공작소 · WePress v1.0.2</span>
+    <span class="badge">기리공작소 · WePress v1.0.3</span>
     <h1>WePress (위프레스) 학교 신문 제작 플랫폼 사용 설명서</h1>
     <p style="margin:0; color:#d6d3d1; font-size:14px;">교사와 학생이 함께 취재·설문·지면 편집·검토 및 발간까지 진행하는 협업 웹앱 가이드</p>
   </div>
@@ -3790,7 +3789,7 @@ function UserGuideModal({ onClose, showToast }) {
     </ul>
   </div>
 
-  <div class="footer">기리공작소 · WePress (위프레스) v1.0.2 사용자 가이드</div>
+  <div class="footer">기리공작소 · WePress (위프레스) v1.0.3 사용자 가이드</div>
 </body>
 </html>`;
 
@@ -3798,7 +3797,7 @@ function UserGuideModal({ onClose, showToast }) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'WePress_위프레스_사용설명서_v1.0.2.html';
+    link.download = 'WePress_위프레스_사용설명서_v1.0.3.html';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -3821,7 +3820,7 @@ function UserGuideModal({ onClose, showToast }) {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-extrabold px-2 py-0.5 rounded bg-stone-800 text-amber-300 border border-stone-700">
-                  기리공작소 · v1.0.2
+                  기리공작소 · v1.0.3
                 </span>
                 <span className="text-xs text-stone-400">처음 오신 분들을 위한 안내서</span>
               </div>
