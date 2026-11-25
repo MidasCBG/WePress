@@ -6,6 +6,8 @@ import {getFirebaseConnection} from './lib/firebaseProvisioning';
 import {listStudentInvitations,revokeStudentInvitation,type TeacherInvitationRecord} from './lib/personalInvitations';
 import PersonalSurveysPanel from './PersonalSurveysPanel';
 import PersonalPageCanvas from './PersonalPageCanvas';
+import {defaultDesign,type NewspaperDesign} from './lib/personalDesign';
+import {snapLayout,placeArticle,removeArticle,fontSizeForArticle,estimateOverflow} from './lib/personalMagneticLayout';
 import {listTeacherArticlePhotos} from './lib/personalPhotos';
 import {
   loadEditorialSnapshot,saveEditorialLayout,publishEditorial,initialLayout,correctEditorialArticle,requestArticleRevision,
@@ -21,6 +23,8 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const [data,setData]=useState<EditorialSnapshot|null>(null);
   const [photos,setPhotos]=useState<Record<string,string>>({});
   const [items,setItems]=useState<PaperLayoutItem[]>([]);
+  const [design,setDesign]=useState<NewspaperDesign|null>(null);
+  const [selectedArticle,setSelectedArticle]=useState<string|null>(null);
   const [busy,setBusy]=useState(false);
   const [sessions,setSessions]=useState<Array<{uid:string;active:boolean}>>([]);
   const [invitations,setInvitations]=useState<TeacherInvitationRecord[]>([]);
@@ -47,7 +51,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         listStudentInvitations(ctx,paper.id),
         listTeacherArticlePhotos(ctx,paper.id),
       ]);
-      setData(snapshot);setItems(snapshot.items);setRemoteUpdate(false);
+      setData(snapshot);setItems(snapshot.items);setDesign(snapshot.design);setRemoteUpdate(false);
       setInvitations(invitationList);
       setPhotos(Object.fromEntries(photoList.map(photo=>[photo.articleId,photo.dataUrl])));
       setEditingId(null);setFeedbackId(null);
@@ -85,25 +89,26 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
 
   const updateOrder=(id:string,direction:-1|1)=>{
     setItems(previous=>{
-      const order=previous.map(item=>item.articleId);
-      const index=order.indexOf(id);
-      if(index<0)return previous;
-      const next=index+direction;if(next<0||next>=order.length)return previous;
-      [order[index],order[next]]=[order[next],order[index]];
-      return generateOrder(order);
+      const index=previous.findIndex(item=>item.articleId===id);
+      const target=previous[index+direction]?.articleId;
+      return target?placeArticle(previous,id,target):previous;
     });
   };
-  const generateOrder=(ids:string[]):PaperLayoutItem[]=>{
-    const rows=Math.max(1,Math.ceil(ids.length/2));
-    return ids.map((articleId,index)=>({
-      articleId,x:(index%2)*50,y:Math.floor(index/2)*(100/rows),
-      width:50,height:100/rows,
-    }));
-  };
   const toggle=(id:string)=>{
-    setItems(previous=>{
-      const existing=previous.map(x=>x.articleId);
-      return generateOrder(existing.includes(id)?existing.filter(x=>x!==id):[...existing,id]);
+    setItems(previous=>previous.some(item=>item.articleId===id)
+      ?removeArticle(previous,id):placeArticle(previous,id));
+    setSelectedArticle(id);
+  };
+  const updateMasthead=(field:keyof NewspaperDesign['masthead'],value:string|number)=>{
+    setDesign(previous=>{
+      const old=previous||defaultDesign(data?.title||paper.title);
+      return {...old,masthead:{...old.masthead,[field]:value}};
+    });
+  };
+  const updateFont=(id:string,size:number)=>{
+    setDesign(previous=>{
+      const old=previous||defaultDesign(data?.title||paper.title);
+      return {...old,fonts:{...old.fonts,[id]:size}};
     });
   };
   const saveLayout=async()=>{
@@ -111,8 +116,8 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     setBusy(true);setError('');
     try{
       const ctx=await connect();
-      const version=await saveEditorialLayout(ctx,paper.id,items,data.version);
-      setData({...data,items,status:'EDITING',version});
+      const version=await saveEditorialLayout(ctx,paper.id,items,data.version,design||undefined);
+      setData({...data,items,design:design||data.design,status:'EDITING',version});
       showToast('신문 지면 배치가 개인 Firestore에 저장되었습니다.','success');
     }catch(e:any){setError(e.message||'저장하지 못했습니다.');}
     finally{setBusy(false);}
@@ -137,7 +142,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       await correctEditorialArticle(ctx,paper.id,editingId,editTitle,editBody,data.version,
         data.articles.find(article=>article.id===editingId)?.updatedAtToken??null);
       const refreshed=await loadEditorialSnapshot(ctx,paper.id);
-      setData(refreshed);setItems(refreshed.items);
+      setData(refreshed);setItems(refreshed.items);setDesign(refreshed.design);setDesign(refreshed.design);
       setEditingId(null);
       showToast('교사가 수정한 기사 내용이 개인 저장 공간에 반영되었습니다.','success');
     }catch(e:any){setError(e.message||'수정에 실패했습니다.');}
@@ -186,7 +191,8 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     finally{setBusy(false);}
   };
   const submitted=data?.articles.filter(a=>a.submitted)||[];
-  const changed=!!data&&JSON.stringify(items)!==JSON.stringify(data.items);
+  const changed=!!data&&(JSON.stringify(items)!==JSON.stringify(data.items)||
+    JSON.stringify(design)!==JSON.stringify(data.design));
   const printArticles=data?.status==='PUBLISHED' && data.items.length>0
     ? data.items.map(item=>data.articles.find(article=>article.id===item.articleId)).filter((article):article is NonNullable<typeof article>=>!!article&&article.submitted)
     : data?.articles.filter(article=>article.submitted)||[];
@@ -220,74 +226,139 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     </div>}
 
     {data&&<>
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="space-y-2">
-          <h5 className="text-xs font-extrabold">제출된 기사 · 배치 선택</h5>
-          {submitted.length===0&&<p className="text-xs text-slate-500">제출된 기사가 없습니다.</p>}
-          {submitted.map(article=><div key={article.id} className="border border-slate-200 rounded-lg p-3 space-y-2">
-            <div className="flex items-center gap-2">
-              <label className="flex items-center gap-2 flex-1 text-xs font-bold">
-                <input type="checkbox" disabled={busy||data.status==='PUBLISHED'}
-                  checked={items.some(x=>x.articleId===article.id)} onChange={()=>toggle(article.id)}/>
-                {article.title||'제목 없음'}
-              </label>
-              {items.some(x=>x.articleId===article.id)&&data.status!=='PUBLISHED'&&
-                <div className="flex gap-1">
-                  <button type="button" aria-label="위로" onClick={()=>updateOrder(article.id,-1)} className="border rounded p-1"><ArrowUp className="w-3.5 h-3.5"/></button>
-                  <button type="button" aria-label="아래로" onClick={()=>updateOrder(article.id,1)} className="border rounded p-1"><ArrowDown className="w-3.5 h-3.5"/></button>
-                </div>}
-            </div>
-            <p className="text-[11px] text-slate-600 whitespace-pre-wrap break-words max-h-20 overflow-y-auto">{article.content}</p>
-            {photos[article.id]&&<img src={photos[article.id]} alt={article.title+' 기사 사진'} className="max-w-full max-h-40 object-contain rounded-lg border border-slate-100"/>}
-            {article.teacherFeedback&&<p className="rounded bg-amber-50 p-2 text-[11px] text-amber-900 whitespace-pre-wrap">{article.teacherFeedback}</p>}
-            {data.status!=='PUBLISHED'&&<div className="flex flex-wrap gap-2">
-              <button type="button" disabled={busy||changed}
-                onClick={()=>{setEditingId(article.id);setFeedbackId(null);setEditTitle(article.title);setEditBody(article.content);}}
-                className="border rounded-lg px-2 py-1 text-[11px] font-bold disabled:opacity-40">
-                기사 내용 교정
-              </button>
-              <button type="button" disabled={busy||changed}
-                onClick={()=>{setFeedbackId(article.id);setEditingId(null);setFeedbackText(article.teacherFeedback||'');}}
-                className="border rounded-lg px-2 py-1 text-[11px] font-bold disabled:opacity-40">
-                학생에게 수정 요청
-              </button>
+      <div className="grid grid-cols-1 xl:grid-cols-[220px_minmax(0,1fr)_220px] gap-4 items-start">
+        <aside className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-3 xl:sticky xl:top-4">
+          <h5 className="text-sm font-extrabold text-slate-900">디자인 도구</h5>
+          <p className="text-[11px] text-slate-600">신문 헤드의 이름·날짜·발간자 외 장식과 스타일을 선택할 수 있습니다.</p>
+          {design&&<>
+            {([
+              ['paperTitle','신문 제목',80],
+              ['kicker','상단 장식 글귀',100],
+              ['tagline','신문 소개 문구',140],
+              ['publishers','발간한 사람들',160],
+            ] as const).map(([key,label,max])=><label key={key} className="block text-[11px] font-bold text-slate-700">{label}
+              <input className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-xs"
+                value={design.masthead[key]} maxLength={max} disabled={busy||data.status==='PUBLISHED'}
+                onChange={e=>updateMasthead(key,e.target.value)}/>
+            </label>)}
+            <label className="block text-[11px] font-bold text-slate-700">발간일
+              <input type="date" className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-xs"
+                value={design.masthead.date} disabled={busy||data.status==='PUBLISHED'}
+                onChange={e=>updateMasthead('date',e.target.value)}/>
+            </label>
+            <label className="block text-[11px] font-bold text-slate-700">제목 정렬
+              <select value={design.masthead.align}
+                disabled={busy||data.status==='PUBLISHED'}
+                onChange={e=>updateMasthead('align',e.target.value)}
+                className="mt-1 w-full rounded-lg border bg-white p-2 text-xs">
+                <option value="left">왼쪽</option><option value="center">가운데</option><option value="right">오른쪽</option>
+              </select>
+            </label>
+            <label className="block text-[11px] font-bold text-slate-700">헤드 제목 크기 · {design.masthead.titleSize}px
+              <input type="range" min="18" max="52" step="1" value={design.masthead.titleSize}
+                disabled={busy||data.status==='PUBLISHED'} className="w-full"
+                onChange={e=>updateMasthead('titleSize',Number(e.target.value))}/>
+            </label>
+            <label className="block text-[11px] font-bold text-slate-700">헤드 강조 색상
+              <select value={design.masthead.accent} className="mt-1 w-full rounded-lg border bg-white p-2 text-xs"
+                disabled={busy||data.status==='PUBLISHED'} onChange={e=>updateMasthead('accent',e.target.value)}>
+                {[
+                  ['#1c1917','먹색'],['#1e3a8a','남색'],['#7c2d12','갈색'],
+                  ['#14532d','초록'],['#6b21a8','보라'],['#be123c','분홍']
+                ].map(([value,label])=><option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            <label className="block text-[11px] font-bold text-slate-700">신문 바탕
+              <select value={design.masthead.background} className="mt-1 w-full rounded-lg border bg-white p-2 text-xs"
+                disabled={busy||data.status==='PUBLISHED'} onChange={e=>updateMasthead('background',e.target.value)}>
+                {[
+                  ['#f8f3e8','신문지'],['#ffffff','흰색'],['#f1f5f9','연회색'],
+                  ['#fff7ed','아이보리'],['#f0fdf4','연초록']
+                ].map(([value,label])=><option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            {selectedArticle&&items.some(item=>item.articleId===selectedArticle)&&<div className="rounded-lg border border-indigo-200 bg-white p-3 space-y-2">
+              <h6 className="font-extrabold text-xs">선택 기사 글자 크기</h6>
+              <p className="text-[11px] break-all">{data.articles.find(a=>a.id===selectedArticle)?.title}</p>
+              <input type="range" min="8" max="18" step="1"
+                disabled={busy||data.status==='PUBLISHED'}
+                value={fontSizeForArticle(design.fonts,selectedArticle)}
+                onChange={e=>updateFont(selectedArticle,Number(e.target.value))}
+                className="w-full"/>
+              <span className="text-[11px]">{fontSizeForArticle(design.fonts,selectedArticle)}px</span>
+              {(()=>{const article=data.articles.find(a=>a.id===selectedArticle);
+                const placement=items.find(a=>a.articleId===selectedArticle);
+                return article&&placement&&estimateOverflow(article.content,placement.height,
+                  placement.width,fontSizeForArticle(design.fonts,selectedArticle))
+                  ?<p className="text-[11px] text-amber-800">본문이 넘칠 수 있습니다. 폰트 크기를 줄이거나 오른쪽 기사에서 수정 요청을 보내세요.</p>
+                  :null;})()}
             </div>}
-          
-          </div>)}
-          {feedbackId&&<div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2">
-            <h6 className="text-xs font-extrabold text-amber-900">기사 수정 요청 · 학생 본인에게만 표시</h6>
-            <textarea value={feedbackText} maxLength={2000} onChange={e=>setFeedbackText(e.target.value)}
-              rows={4} className="w-full rounded-lg border p-2 text-xs" aria-label="학생에게 전할 수정 요청"/>
-            <div className="flex gap-2">
-              <button type="button" disabled={busy||!feedbackText.trim()} onClick={requestRevision}
-                className="rounded-lg bg-amber-800 text-white px-3 py-2 text-xs font-bold disabled:opacity-40">수정 요청 보내기</button>
-              <button type="button" disabled={busy} onClick={()=>setFeedbackId(null)}
-                className="rounded-lg border border-amber-200 px-3 py-2 text-xs">취소</button>
-            </div>
-          </div>}
-          {editingId&&<div className="rounded-xl border border-indigo-300 bg-indigo-50 p-3 space-y-2">
-            <h6 className="text-xs font-extrabold text-indigo-900">기사 교정</h6>
-            <input value={editTitle} maxLength={200} onChange={e=>setEditTitle(e.target.value)}
-              className="w-full rounded-lg border p-2 text-sm" aria-label="교정 기사 제목"/>
-            <textarea value={editBody} onChange={e=>setEditBody(e.target.value)} rows={6}
-              className="w-full rounded-lg border p-2 text-xs leading-relaxed" aria-label="교정 기사 본문"/>
-            <div className="flex gap-2">
-              <button type="button" disabled={busy} onClick={correct}
-                className="rounded-lg bg-indigo-900 px-3 py-2 text-white text-xs font-bold disabled:opacity-40">교정 저장</button>
-              <button type="button" disabled={busy} onClick={()=>setEditingId(null)}
-                className="rounded-lg border border-indigo-200 px-3 py-2 text-xs">취소</button>
-            </div>
-          </div>}
-          <button type="button" disabled={busy||data.status==='PUBLISHED'}
-            onClick={()=>setItems(initialLayout(data.articles))}
-            className="text-xs border border-indigo-200 px-3 py-2 rounded-lg flex items-center gap-1">
-            <RotateCcw className="w-4 h-4"/> 제출 기사 자동 배치
+          </>}
+          <button type="button" disabled={busy||data.status==='PUBLISHED'} onClick={()=>{
+            setItems(snapLayout(submitted.map(a=>a.id).slice(0,12)));
+          }} className="rounded-lg border border-indigo-300 bg-white p-2 w-full text-xs font-bold disabled:opacity-40">
+            기사 자동 배치
           </button>
+        </aside>
+        <div className="space-y-2 min-w-0">
+          <PersonalPageCanvas articles={data.articles} items={items}
+            photos={photos} design={design||defaultDesign(data.title)}
+            onChange={setItems} selected={selectedArticle} onSelect={setSelectedArticle}
+            disabled={busy||data.status==='PUBLISHED'||remoteUpdate}/>
         </div>
-        <div className="space-y-2">
-          <PersonalPageCanvas title={data.title} articles={data.articles} items={items}
-            photos={photos} onChange={setItems} disabled={busy||data.status==='PUBLISHED'||remoteUpdate}/>
-        </div>
+        <aside className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2 xl:sticky xl:top-4">
+          <h5 className="text-sm font-extrabold text-slate-900">제출 기사 보관함</h5>
+          <p className="text-[11px] text-slate-600">제목을 잡아 가운데 신문으로 옮기거나 기사 위에 놓아 위치를 바꿉니다.</p>
+          {submitted.length===0&&<p className="text-xs text-slate-500">제출된 기사가 없습니다.</p>}
+          {submitted.map(article=><div key={article.id} draggable={!busy&&data.status!=='PUBLISHED'}
+            onDragStart={e=>{
+              e.dataTransfer.setData('application/x-wepress-article',article.id);
+              e.dataTransfer.effectAllowed='move';
+            }}
+            className="rounded-lg border border-slate-200 bg-white p-2 space-y-2 cursor-grab">
+            <div className="flex items-start gap-2">
+              <span className="text-xs font-semibold flex-1 break-words">{article.title}</span>
+              <input aria-label={article.title+' 지면 배치'} type="checkbox"
+                checked={items.some(x=>x.articleId===article.id)}
+                disabled={busy||data.status==='PUBLISHED'}
+                onChange={()=>toggle(article.id)}/>
+            </div>
+            <p className="text-[11px] line-clamp-3 text-slate-500">{article.content}</p>
+            {photos[article.id]&&<img src={photos[article.id]} alt="" className="w-full max-h-24 object-contain"/>}
+            {article.teacherFeedback&&<p className="text-[11px] text-amber-800">{article.teacherFeedback}</p>}
+            {data.status!=='PUBLISHED'&&<div className="flex flex-wrap gap-1">
+              <button type="button" disabled={busy||changed} onClick={()=>{
+                setEditingId(article.id);setFeedbackId(null);
+                setEditTitle(article.title);setEditBody(article.content);
+              }} className="rounded border px-2 py-1 text-[11px] disabled:opacity-40">교정</button>
+              <button type="button" disabled={busy||changed} onClick={()=>{
+                setFeedbackId(article.id);setEditingId(null);
+                setFeedbackText(article.teacherFeedback||'기사 내용을 지면 크기에 맞게 줄여 다시 제출해 주세요.');
+              }} className="rounded border border-amber-300 text-amber-900 px-2 py-1 text-[11px] disabled:opacity-40">학생에게 줄이기 요청</button>
+            </div>}
+          </div>)}
+          {feedbackId&&<div className="rounded-lg border border-amber-300 bg-amber-50 p-2 space-y-2">
+            <h6 className="text-xs font-bold">수정 요청 메시지</h6>
+            <textarea value={feedbackText} maxLength={2000}
+              onChange={e=>setFeedbackText(e.target.value)} rows={4}
+              className="rounded-lg border w-full p-2 text-xs"/>
+            <div className="flex gap-2">
+              <button type="button" disabled={busy||!feedbackText.trim()}
+                onClick={requestRevision} className="rounded-lg bg-amber-800 text-white px-2 py-1 text-xs disabled:opacity-40">수정 요청 보내기</button>
+              <button type="button" onClick={()=>setFeedbackId(null)} className="rounded-lg border px-2 py-1 text-xs">취소</button>
+            </div>
+          </div>}
+          {editingId&&<div className="rounded-lg border border-indigo-200 bg-indigo-50 p-2 space-y-2">
+            <h6 className="text-xs font-bold">교사 기사 교정</h6>
+            <input value={editTitle} onChange={e=>setEditTitle(e.target.value)} maxLength={200}
+              className="w-full border rounded p-2 text-xs"/>
+            <textarea value={editBody} onChange={e=>setEditBody(e.target.value)}
+              rows={5} className="w-full border rounded p-2 text-xs"/>
+            <button type="button" disabled={busy} onClick={correct}
+              className="rounded-lg bg-indigo-800 px-3 py-2 text-white text-xs">교정 저장</button>
+            <button type="button" onClick={()=>setEditingId(null)} className="ml-2 text-xs underline">취소</button>
+          </div>}
+        </aside>
       </div>
       <div className="flex flex-wrap gap-2 items-center border-t pt-3">
         <button type="button" onClick={saveLayout}
