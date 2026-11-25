@@ -70,7 +70,7 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/teachers/${uid}/invitations/$(request.resource.data.invitationId)).data.status == 'claimed'
           && get(/databases/$(database)/documents/teachers/${uid}/invitations/$(request.resource.data.invitationId)).data.studentUid == request.auth.uid
           && get(/databases/$(database)/documents/teachers/${uid}/invitations/$(request.resource.data.invitationId)).data.newspaperId == request.resource.data.newspaperId
-          && get(/databases/$(database)/documents/teachers/${uid}/invitations/$(request.resource.data.invitationId)).data.expiresAt == request.resource.data.expiresAt
+          && get(/databases/$(database)/documents/teachers/${uid}/invitations/$(request.resource.data.invitationId)).data.accessExpiresAt == request.resource.data.expiresAt
           && request.resource.data.expiresAt > request.time
         );
         allow update, delete: if teacher();
