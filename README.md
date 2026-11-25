@@ -24,3 +24,17 @@ npm run dev
 
 ## 버전 관리
 VERSION, package.json, 화면의 버전 뱃지, CHANGELOG.md를 같은 버전으로 관리합니다.
+
+
+## Google 계정 로그인 구성 (v1.0.6)
+
+이 앱은 Google Identity Services(GIS) 로그인 UI를 사용합니다. **설정 전에는 로그인을 완료 처리하지 않습니다.**
+
+1. Google Cloud Console → Google Auth Platform → Clients에서 OAuth 2.0 클라이언트 ID를 웹 애플리케이션 유형으로 생성합니다.
+2. 승인된 JavaScript 출처에 `https://midascbg.github.io`를 등록합니다. 경로 `/WePress/`를 출처에 넣지 않습니다.
+3. 저장소 Settings → Secrets and variables → Actions → Variables에서 `GOOGLE_CLIENT_ID`라는 이름으로 **공개 OAuth Client ID**를 저장합니다(클라이언트 시크릿이 아님).
+4. GitHub Actions → Deploy WePress to GitHub Pages → Run workflow를 수동 실행하면 설정된 ID가 빌드 시 반영됩니다.
+
+로컬 개발 시 프로젝트 루트에 `.env.local` 파일을 만들어 `VITE_GOOGLE_CLIENT_ID=발급받은_클라이언트_ID`를 설정합니다.
+
+**주의:** 클라이언트 측에서 Google ID 토큰의 내용을 표시하는 것만으로 서버의 신원 인증·권한 부여가 완성되는 것은 아닙니다. 실제 교사용 계정 검증과 데이터 접근 권한은 Worker 등 서버에서 Google 서명, audience, issuer, expiry, subject를 검증한 후 처리해야 합니다. Google Drive 저장에는 별도로 Drive OAuth 권한 승인이 필요합니다.
