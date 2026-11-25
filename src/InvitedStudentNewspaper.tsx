@@ -31,6 +31,8 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
   const [codeFailures,setCodeFailures]=useState(0);
   const [published,setPublished]=useState(false);
   const [revoked,setRevoked]=useState(false);
+  const [accessReady,setAccessReady]=useState(false);
+  const [accessExpiresAt,setAccessExpiresAt]=useState<number|null>(null);
   const [revision,setRevision]=useState<string|null>(null);
   const [hydrated,setHydrated]=useState(false);
   const [dirty,setDirty]=useState(false);
@@ -58,6 +60,7 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
         if(disposed)return;
         setCtx(result);
         setCodeVerified(false);setEnteredCode('');
+        setAccessReady(false);setAccessExpiresAt(null);setRevoked(false);
         setPhoto(photoUrl);
         setTitle(article?.title||'');
         setSubtitle(article?.subtitle||'');
@@ -88,9 +91,14 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
       setSharedPreview(snapshot.data().sharePreview===true ? (snapshot.data().editorPreview||null) as SharedPreview : null);
     },()=>setRevoked(true));
     const unsubscribeAccess=onSnapshot(accessRef,snapshot=>{
-      if(!snapshot.exists() || snapshot.data()?.active!==true ||
-        snapshot.data().expiresAt?.toMillis?.()<=Date.now())setRevoked(true);
-    },()=>setRevoked(true));
+      const record=snapshot.data();
+      const expiresAt=record?.expiresAt?.toMillis?.();
+      if(!snapshot.exists() || record?.active!==true || record?.newspaperId!==ctx.paperId ||
+        !Number.isFinite(expiresAt) || expiresAt<=Date.now()){
+        setRevoked(true);setAccessReady(false);return;
+      }
+      setAccessExpiresAt(expiresAt);setAccessReady(true);
+    },()=>{setRevoked(true);setAccessReady(false);});
     const unsubscribeArticle=onSnapshot(articleRef,snapshot=>{
       if(snapshot.exists()){
         setTeacherFeedback(typeof snapshot.data().teacherFeedback==='string'?snapshot.data().teacherFeedback:'');
@@ -114,11 +122,13 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
     const timer=window.setInterval(()=>setCurrentTime(Date.now()),30_000);
     return ()=>window.clearInterval(timer);
   },[]);
+  const accessExpired=accessExpiresAt!==null&&currentTime>=accessExpiresAt;
+  const accessBlocked=revoked||accessExpired;
   const isEditor=assignment?.editorUid===ctx?.uid;
   const sharingView=sharedPreview?normalizeSharedView(sharedPreview,committedView):null;
   const editing=editingIsActive(assignment,currentTime);
   const nominate=async()=>{
-    if(!ctx||!submitted||editorBusy)return;
+    if(!ctx||!accessReady||accessBlocked||!submitted||editorBusy)return;
     setEditorBusy(true);setEditorError('');setEditorNotice('');
     try{
       await electSelfAsEditor(ctx);
@@ -127,7 +137,7 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
     finally{setEditorBusy(false);}
   };
   const handover=async()=>{
-    if(!ctx||!isEditor||editorBusy)return;
+    if(!ctx||!accessReady||accessBlocked||!isEditor||editorBusy)return;
     if(!window.confirm('기사를 제출한 다른 학생에게 편집장 권한을 넘기시겠습니까?'))return;
     setEditorBusy(true);setEditorError('');setEditorNotice('');
     try{
@@ -189,7 +199,7 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
     finally{setPhotoBusy(false);}
   };
   const verifyCode=async()=>{
-    if(!ctx||codeBusy||codeVerified||codeFailures>=5)return;
+    if(!ctx||!accessReady||accessBlocked||codeBusy||codeVerified||codeFailures>=5)return;
     setCodeBusy(true);setCodeError('');
     try{
       const valid=await confirmStudentNewspaperCode(ctx,enteredCode);
@@ -203,7 +213,7 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
     finally{setCodeBusy(false);}
   };
   const save=async(final:boolean)=>{
-    if(!ctx||busy||published||revoked)return;
+    if(!ctx||!accessReady||busy||published||accessBlocked)return;
     setBusy(true);setError('');
     try{
       const savedRevision=await saveMyPersonalArticle(ctx,{title,subtitle,content,submitted:final},revision);
@@ -226,7 +236,7 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
       <div className="p-6 space-y-4">
         {loading && <p role="status" className="text-slate-600">초대 확인 및 자료 불러오는 중…</p>}
         {error && <p role="alert" className="rounded-lg bg-rose-50 text-rose-800 p-3 text-sm">{error}</p>}
-        {ctx && !codeVerified && !revoked && <form className="rounded-xl border-2 border-indigo-200 bg-indigo-50 p-5 space-y-3"
+        {ctx && accessReady && !codeVerified && !accessBlocked && <form className="rounded-xl border-2 border-indigo-200 bg-indigo-50 p-5 space-y-3"
           onSubmit={e=>{e.preventDefault();void verifyCode();}}>
           <h2 className="text-base font-extrabold text-indigo-950">신문사 코드 확인</h2>
           <p className="text-xs text-indigo-800">개인 초대 확인이 완료됐습니다. 선생님께 안내받은 신문사 숫자 4자리를 입력하면 내 기사 작성 화면이 열립니다.</p>
@@ -244,8 +254,8 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
           {codeError&&<p role="alert" className="text-sm text-red-800">{codeError}</p>}
           {codeFailures>=5&&<p className="text-xs text-amber-900">확인 횟수를 초과했습니다. 화면을 새로고침하거나 선생님께 코드를 다시 확인해 주세요.</p>}
         </form>}
-        {ctx && revoked && <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm font-bold text-amber-900">교사가 이 계정의 접속 권한을 종료했거나 이용 기한이 만료되었습니다. 다시 입장하려면 선생님께 문의해 주세요.</p>}
-        {ctx && codeVerified && !revoked && <>
+        {ctx && accessBlocked && <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm font-bold text-amber-900">교사가 이 계정의 접속 권한을 종료했거나 이용 기한이 만료되었습니다. 다시 입장하려면 선생님께 문의해 주세요.</p>}
+        {ctx && accessReady && codeVerified && !accessBlocked && <>
           <p className="text-xs flex items-center gap-2 text-emerald-700 font-bold">
             <CheckCircle2 className="w-4 h-4"/> 신문사 코드 및 초대 확인 완료
           </p>
