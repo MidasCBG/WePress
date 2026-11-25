@@ -180,9 +180,14 @@ async function joinStudent(env,input) {
   const ns=(await env.DB.prepare('SELECT target_scope FROM newspapers WHERE school_id=?').bind(school).all()).results;
   if(!ns.some(x=>inScope(x,{grade,class_num:classNum})))throw fail('해당 학급에 생성된 신문사가 없습니다.',404);
   const secret=token(),rowId=id('STU');
-  await env.DB.prepare('INSERT INTO students(id,school_id,name,grade,class_num,token_hash) VALUES(?,?,?,?,?,?)')
-    .bind(rowId,school,name,grade,classNum,await hashToken(secret)).run();
-  return {studentToken:secret,student:{id:rowId,schoolId:school,name,grade,classNum,newspaperId:null,assignedNewspaperId:null}};
+  const recoveryCode = Array.from(crypto.getRandomValues(new Uint8Array(12)), x => x.toString(16).padStart(2,'0')).join('').toUpperCase();
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO students(id,school_id,name,grade,class_num,token_hash) VALUES(?,?,?,?,?,?)')
+      .bind(rowId,school,name,grade,classNum,await hashToken(secret)),
+    env.DB.prepare('INSERT INTO student_recovery(student_id,recovery_hash) VALUES(?,?)')
+      .bind(rowId,await hashToken(recoveryCode))
+  ]);
+  return {studentToken:secret,recoveryCode,student:{id:rowId,schoolId:school,name,grade,classNum,newspaperId:null,assignedNewspaperId:null}};
 }
 async function studentState(env,person){
   const nps=(await env.DB.prepare('SELECT * FROM newspapers WHERE school_id=?').bind(person.school_id).all()).results;
@@ -220,6 +225,26 @@ async function main(request,env){
   }
   if(request.method==='GET'&&p==='/api/v1/teacher/state')return teacherState(env,await teacher(request,env));
   if(request.method==='POST'&&p==='/api/v1/student/join')return joinStudent(env,await jsonBody(request));
+  if(request.method==='POST'&&p==='/api/v1/student/recover'){
+    const body=await jsonBody(request);
+    const code=String(body.recoveryCode||'').trim().replace(/[-\s]/g,'').toUpperCase();
+    const schoolId=String(body.schoolId||'');
+    if(!/^[A-F0-9]{24}$/.test(code)||!/^[\w-]+$/.test(schoolId))
+      throw fail('이어하기 코드 형식을 확인해 주세요.',400);
+    const hash=await hashToken(code);
+    const row=await env.DB.prepare(`SELECT s.* FROM students s
+      JOIN student_recovery r ON r.student_id=s.id
+      WHERE r.recovery_hash=? AND s.school_id=?`).bind(hash,schoolId).first();
+    if(!row)throw fail('해당 학교의 이어하기 코드를 확인하지 못했습니다.',401);
+    const secret=token();
+    await env.DB.prepare('UPDATE students SET token_hash=?,last_seen=? WHERE id=?')
+      .bind(await hashToken(secret),today(),row.id).run();
+    return {studentToken:secret,student:{
+      id:row.id,schoolId:row.school_id,name:row.name,
+      grade:row.grade,classNum:row.class_num,newspaperId:row.newspaper_id,
+      assignedNewspaperId:row.assigned_newspaper_id
+    }};
+  }
   if(request.method==='GET'&&p==='/api/v1/student/state')return studentState(env,await student(request,env));
   if(request.method==='POST'&&p==='/api/v1/student/enter'){
     const person=await student(request,env),body=await jsonBody(request);
