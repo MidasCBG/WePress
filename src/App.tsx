@@ -11,6 +11,7 @@ import {createBackup, validateBackup, mergeBackup, downloadEditable, downloadNew
 import {LIVE_API_ENABLED, requestWePress} from './lib/wepressApi';
 import {getFirebaseConnection, startTeacherFirebaseSetup, connectExistingTeacherFirebase} from './lib/firebaseProvisioning';
 import {storeConnectionInDrive, restoreConnectionFromDrive} from './lib/firebaseConnectionDrive';
+import {connectTeacherFirestore, listPersonalNewspapers} from './lib/personalFirestore';
 import {draftKey, loadStudentDraft, saveStudentDraft, clearStudentDraft, approximateRequestLength, compressArticleImage, downloadStudentDraft, parseStudentBackup, ARTICLE_REQUEST_MAX_CHARS} from './lib/studentDraft';
 
 // ============================================================================
@@ -1472,7 +1473,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
                 </div>
                 {googleAuthed && (
                   <TeacherFirebaseSetup
-                    session={{userId:googleUser.sub,schoolName:selectedSchool?.name||''}}
+                    session={{userId:googleUser.sub,schoolName:selectedSchool?.name||'',googleCredential:googleUser.credential,googleEmail:googleUser.email}}
                     showToast={showToast}
                   />
                 )}
@@ -1578,6 +1579,25 @@ function TeacherFirebaseSetup({ session, showToast }) {
   const [connection,setConnection] = useState(()=>getFirebaseConnection(session.userId));
   const [savedOnDrive,setSavedOnDrive] = useState(false);
   const [driveBusy,setDriveBusy] = useState(false);
+  const [firestoreCheck,setFirestoreCheck] = useState('idle');
+  const [firestoreMessage,setFirestoreMessage] = useState('');
+  const verifyPersonalFirestore = async () => {
+    if (!connection || !session.googleCredential) {
+      showToast('개인 Firebase 연결 후 교사 Google 로그인을 완료해 주세요.','error'); return;
+    }
+    setFirestoreCheck('checking');
+    try {
+      const ctx=await connectTeacherFirestore(connection,session.googleCredential,session.googleEmail);
+      const papers=await listPersonalNewspapers(ctx);
+      setFirestoreMessage('인증 및 읽기 권한 확인 완료 · 저장된 신문사 '+papers.length+'개');
+      setFirestoreCheck('ready');
+      showToast('개인 Firestore 인증 및 읽기 권한을 확인했습니다.','success');
+    } catch (e) {
+      setFirestoreCheck('error');
+      setFirestoreMessage(e?.message || '연결 실패');
+      showToast('개인 Firestore 점검 실패: '+(e?.message || '설정을 확인해 주세요.'),'error');
+    }
+  };
   const createOrConnect = async () => {
     const name = projectId.trim();
     if(!name){showToast('프로젝트 ID를 입력해 주세요.','error');return;}
@@ -1593,6 +1613,7 @@ function TeacherFirebaseSetup({ session, showToast }) {
         ? await startTeacherFirebaseSetup({...args,displayName:'WePress - '+(session.schoolName||'교사 신문사')})
         : await connectExistingTeacherFirebase(args);
       setConnection(item);
+      setFirestoreCheck('idle');
       setSavedOnDrive(false);
       showToast('Firebase 연결 정보를 등록했습니다. 다음으로 개인 Drive에 연결 설정을 보관해 주세요.','success');
     } catch(e) {
@@ -1616,7 +1637,7 @@ function TeacherFirebaseSetup({ session, showToast }) {
     try{
       const item=await restoreConnectionFromDrive(GOOGLE_CLIENT_ID,session.userId);
       if(!item){showToast('이 Google 계정에는 저장된 Firebase 연결 정보가 없습니다.','info');return;}
-      setConnection(item);setSavedOnDrive(true);setProjectId(item.projectId);
+      setConnection(item);setFirestoreCheck('idle');setSavedOnDrive(true);setProjectId(item.projectId);
       setProgress('개인 Firebase 연결 정보 복원 완료');
       showToast('Firebase 연결 정보를 복원했습니다.','success');
     }catch(e){showToast('Drive 복원 실패: '+e.message,'error');}
@@ -1708,6 +1729,19 @@ function TeacherFirebaseSetup({ session, showToast }) {
                 다른 기기에서 연결 정보 불러오기
               </button>
             </div>
+          </div>
+          <div className="border-t border-slate-200 pt-4 space-y-2">
+            <h3 className="font-extrabold text-sm text-slate-900">3 · 개인 Firestore 보안 연결 확인</h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Firebase 콘솔에서 Firestore 데이터베이스, Google 로그인 제공업체, 이 프로젝트의 보안 규칙을 먼저 설정해 주세요.
+              본 점검은 교사 계정으로 인증한 뒤 개인 신문사 데이터의 읽기 권한을 검사하며 기존 자료를 삭제하지 않습니다.
+            </p>
+            <button type="button" disabled={!connection||!session.googleCredential||firestoreCheck==='checking'}
+              onClick={verifyPersonalFirestore}
+              className="rounded-lg bg-indigo-800 px-4 py-2 text-white text-xs font-bold disabled:opacity-40">
+              {firestoreCheck==='checking'?'권한 확인 중…':'내 Firestore 연결 점검'}
+            </button>
+            {firestoreMessage && <p role="status" className={`text-xs ${firestoreCheck==='ready'?'text-emerald-800':'text-amber-800'}`}>{firestoreMessage}</p>}
           </div>
           {progress && <p role="status" className="text-xs font-semibold text-indigo-700">{progress}</p>}
           <p className="border-t border-amber-200 bg-amber-50 rounded-lg p-3 text-xs text-amber-900 leading-relaxed break-keep">
