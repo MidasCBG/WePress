@@ -20,7 +20,7 @@ export type EditorialSnapshot={
   articles:EditorialArticle[];
 };
 export type EditorialArticle={
-  id:string;authorUid:string;title:string;content:string;submitted:boolean;
+  id:string;authorUid:string;title:string;subtitle:string;content:string;submitted:boolean;
   teacherFeedback?:string;
   updatedAtToken:string|null;
 };
@@ -66,6 +66,7 @@ export async function loadEditorialSnapshot(ctx:TeacherFirestore,paperId:string)
       id:a.id,
       authorUid:String(value.authorUid||value.authorId||''),
       title:String(value.title||''),
+      subtitle:String(value.subtitle||''),
       content:String(value.content||''),
       submitted:value.submitted===true,
       teacherFeedback:typeof value.teacherFeedback==='string'?value.teacherFeedback:undefined,
