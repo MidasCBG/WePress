@@ -120,7 +120,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       const enabled=!sharing;
       await updateDoc(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paper.id),{
         sharePreview:enabled,
-        editorPreview:enabled?buildSharedPreview(data.articles,items,design,slots):null,
+        editorPreview:enabled?buildSharedPreview(data.articles,items,design,slots,data.version):null,
         previewUpdatedAt:serverTimestamp()
       });
       setSharing(enabled);
@@ -137,7 +137,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         const active=await getDoc(ref);
         if(!active.exists()||active.data().sharePreview!==true)return;
         await updateDoc(ref,{
-          editorPreview:buildSharedPreview(data.articles,items,design,slots),
+          editorPreview:buildSharedPreview(data.articles,items,design,slots,data.version),
           previewUpdatedAt:serverTimestamp()
         });
       }catch{/* Connection and permission errors are presented by the main save. */}
