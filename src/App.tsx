@@ -488,7 +488,7 @@ export default function App() {
               <HelpCircle className="w-4 h-4" />
               <span className="hidden sm:inline">사용법 도움말</span>
             </button>
-              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.2.15">
+              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.2.16">
                 <img
                   src="https://midascbg.github.io/pe-class/giri.png"
                   onError={(event) => { event.currentTarget.src = 'https://raw.githubusercontent.com/MidasCBG/pe-class/main/giri.png'; }}
@@ -497,7 +497,7 @@ export default function App() {
                 />
                 <div className="flex flex-col gap-0.5 leading-none whitespace-nowrap">
                   <span className="text-[11px] font-black text-stone-800">기리공작소</span>
-                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.2.15</span>
+                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.2.16</span>
                 </div>
               </div>
           </div>
@@ -4678,7 +4678,7 @@ function UserGuideModal({ onClose, showToast }) {
 <html lang="ko">
 <head>
 <meta charset="UTF-8" />
-<title>WePress (위프레스) 사용법 안내서 v1.2.15 - 기리공작소</title>
+<title>WePress (위프레스) 사용법 안내서 v1.2.16 - 기리공작소</title>
 <style>
   body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; line-height: 1.7; color: #1e293b; max-width: 860px; margin: 40px auto; padding: 0 24px; background: #f8fafc; }
   .header { background: #1c1917; color: #fff; padding: 28px 32px; border-radius: 16px; margin-bottom: 28px; }
@@ -4697,7 +4697,7 @@ function UserGuideModal({ onClose, showToast }) {
 </head>
 <body>
   <div class="header">
-    <span class="badge">기리공작소 · WePress v1.2.15</span>
+    <span class="badge">기리공작소 · WePress v1.2.16</span>
     <h1>WePress (위프레스) 학교 신문 제작 플랫폼 사용 설명서</h1>
     <p style="margin:0; color:#d6d3d1; font-size:14px;">교사·학생 화면과 신문 제작 흐름을 확인하는 시연 버전 안내서</p>
   </div>
@@ -4761,13 +4761,13 @@ function UserGuideModal({ onClose, showToast }) {
       <li><strong>기사 사진 한 장:</strong> 초대받은 학생이 JPEG/PNG/WebP 사진(원본 최대 10MB)을 선택하면 WePress가 이미지를 작은 JPEG로 축소한 뒤 개인 Firestore에 미리보기만 보관합니다. 학생 본인의 사진만 추가·교체·삭제할 수 있고 발간 후에는 잠깁니다. 교사는 원고 검토·2단 지면 미리보기·인쇄/PDF 원고 모음에서 확인합니다.</li>
       <li><strong>사진 저장과 요금:</strong> 화질을 유지하는 사진 원본이나 다중 사진 첨부는 아직 지원하지 않습니다. 2026년 현재 Cloud Storage for Firebase를 사용하려면 별도 Blaze 종량제 요금제가 필요하므로 무료 개인 저장 설정에서는 자동 활성화하지 않습니다. Firestore 자체도 무료 할당량 범위를 확인해야 합니다.</li>
       <li><strong>신문사 설문:</strong> 교사는 개인 신문사 [원고 검토·발간]의 [신문사 설문 조사]에서 질문(200자 이내)과 선택지 2~6개를 만듭니다. 학생은 초대받은 신문사의 설문에 한 번만 답할 수 있고, 같은 신문사에 있는 다른 학생도 응답 내용을 직접 볼 수 없습니다. 교사는 선택지별 응답 수와 비율을 확인하고 설문을 종료·재개할 수 있습니다. 이 기능은 개인 Firestore에 저장되며 기존 설문 편집기의 전체 화면 구성과는 별도입니다.</li>
-      <li><strong>학생 편집장 권한:</strong> 교사는 개인 신문사 검토 화면의 학생 접속 목록에서 편집장을 지정·해제할 수 있습니다. 지정된 편집장은 공유된 지면의 두 영역을 선택해 위치 교환을 제안할 수 있습니다. 교사가 [교환 승인]을 눌러야 실제 지면이 변경되며, 일반 기자는 제안을 보낼 수 없습니다. 신문 발간·교사 메모와 다른 학생 원고 수정은 편집장에게 허용하지 않습니다.</li>
+      <li><strong>모둠 편집장과 저장·공유:</strong> 기사를 제출한 학생 중 모둠에서 정한 희망자가 [내가 편집장 맡기]를 선택합니다. 편집장은 다른 제출 학생의 입장 번호로 권한을 넘길 수 있습니다. 편집 시작 후 기사 드래그·크기·글자·신문 헤드를 자유롭게 바꾸되, 작업 중간의 내용은 서버에 저장하거나 친구들 화면에 전달하지 않습니다. 친구들에게는 ‘편집 중’과 이전 저장본이 표시되며 [저장 및 공유]를 누르면 최종 디자인을 한 번에 저장하고 갱신합니다. 편집 중 상태는 일정 시간이 지나면 자동 만료됩니다. 교사는 학생 저장본을 검토하여 공식 발간용 지면에 적용할 수 있습니다.</li>
       <li><strong>학생 접속 해제:</strong> 교사는 개인 신문사에서 초대받은 학생의 접속을 개별 해제할 수 있습니다. 작성된 기사 원고는 보존합니다.</li>
       <li><strong>작업 순서:</strong> Google 로그인 → 개인 프로젝트 하나 생성 또는 연결 → Firestore·교사 Google 인증·학생 익명 인증·보안 규칙 활성화 → 연결 확인 → 학년도·학급 보관함과 신문사 추가 → 학생 초대. 기존 4자리 코드 입장 및 전체 신문 지면 편집기와의 자동 통합은 아직 개발 중입니다. 설정 항목 옆 물음표에 마우스를 올리거나 키보드로 초점을 맞추면 간단한 설명을 볼 수 있습니다.</li>
       <li><strong>현재 구현 범위:</strong> 학급 보관함의 생성·목록 확인은 개인 Firestore에 저장되지만 기존 운영 신문사·기사와의 자동 연결은 아직 진행 중입니다. 실제 학생 자료 운영 전에 보안 검증을 마쳐야 합니다.</li>
     </ul>
   </div>
-  <div class="footer">기리공작소 · WePress (위프레스) v1.2.15 사용자 가이드</div>
+  <div class="footer">기리공작소 · WePress (위프레스) v1.2.16 사용자 가이드</div>
 </body>
 </html>`;
 
@@ -4775,7 +4775,7 @@ function UserGuideModal({ onClose, showToast }) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'WePress_위프레스_사용설명서_v1.2.15.html';
+    link.download = 'WePress_위프레스_사용설명서_v1.2.16.html';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -4798,7 +4798,7 @@ function UserGuideModal({ onClose, showToast }) {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-extrabold px-2 py-0.5 rounded bg-stone-800 text-amber-300 border border-stone-700">
-                  기리공작소 · v1.2.15
+                  기리공작소 · v1.2.16
                 </span>
                 <span className="text-xs text-stone-400">처음 오신 분들을 위한 안내서</span>
               </div>
