@@ -4,15 +4,19 @@
  * publication/review records remain completely separate.
  */
 import {
-  doc,getDocFromServer,runTransaction,serverTimestamp,
-  type Firestore,
+  doc,runTransaction,serverTimestamp,Timestamp,
 } from 'firebase/firestore';
 import type {StudentPersonalContext} from './personalStudent';
-import {type NewspaperSlot,isSlotModel,validateSlots} from './personalSlots';
+import {type NewspaperSlot,validateSlots} from './personalSlots';
 import {type NewspaperDesign,validateDesign,defaultDesign} from './personalDesign';
 import type {SharedPreview} from './personalSharedPreview';
 
-export type EditorAssignment={editorUid:string;updatedAt?:unknown};
+export type EditorAssignment={editorUid:string;editingUntil?:Timestamp;updatedAt?:unknown};
+export const EDITOR_SESSION_MINUTES=20;
+export const EDITOR_IDLE_TIMESTAMP=Timestamp.fromMillis(0);
+export function editingIsActive(assignment:EditorAssignment|null,now=Date.now()):boolean{
+  return !!assignment?.editingUntil&&assignment.editingUntil.toMillis()>now;
+}
 export type EditorCommittedDesign={
   editorUid:string;baseVersion:number;revision:number;
   slots:NewspaperSlot[];design:NewspaperDesign;updatedAt?:unknown;
@@ -60,7 +64,7 @@ export async function electSelfAsEditor(ctx:StudentPersonalContext):Promise<void
     if(!record.exists()||record.data().active!==true||record.data().newspaperId!==ctx.paperId||
       !story.exists()||story.data().submitted!==true||paper.data()?.status==='PUBLISHED')
       throw Error('기사 제출을 완료하고 신문사에 입장한 학생만 편집장을 맡을 수 있습니다.');
-    tx.set(ref,{editorUid:ctx.uid,updatedAt:serverTimestamp()});
+    tx.set(ref,{editorUid:ctx.uid,editingUntil:EDITOR_IDLE_TIMESTAMP,updatedAt:serverTimestamp()});
   });
 }
 
@@ -79,7 +83,24 @@ export async function transferEditor(ctx:StudentPersonalContext,targetUid:string
     if(!access.exists()||access.data().newspaperId!==ctx.paperId||
       access.data().active!==true||!article.exists()||article.data().submitted!==true)
       throw Error('해당 신문사에 기사 제출을 완료한 학생에게만 편집장 권한을 넘길 수 있습니다.');
-    tx.update(ref,{editorUid:targetUid,updatedAt:serverTimestamp()});
+    tx.update(ref,{editorUid:targetUid,editingUntil:EDITOR_IDLE_TIMESTAMP,updatedAt:serverTimestamp()});
+  });
+}
+
+/** One status update when an editing session begins, not for each gesture. */
+export async function beginEditorSession(ctx:StudentPersonalContext):Promise<void>{
+  const ref=doc(ctx.db,...assignmentPath(ctx.link.teacherUid,ctx.paperId));
+  const paperRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'publicPapers',ctx.paperId);
+  await runTransaction(ctx.db,async tx=>{
+    const [assignment,paper]=await Promise.all([tx.get(ref),tx.get(paperRef)]);
+    if(!assignment.exists()||assignment.data().editorUid!==ctx.uid)
+      throw Error('현재 신문 편집장만 편집을 시작할 수 있습니다.');
+    if(!paper.exists()||paper.data().status==='PUBLISHED')
+      throw Error('발간된 신문은 편집할 수 없습니다.');
+    tx.update(ref,{
+      editingUntil:Timestamp.fromMillis(Date.now()+EDITOR_SESSION_MINUTES*60_000),
+      updatedAt:serverTimestamp()
+    });
   });
 }
 
@@ -111,13 +132,16 @@ export async function commitEditorDesign(
       ...prepared,editorUid:ctx.uid,baseVersion,revision:next,
       updatedAt:serverTimestamp(),
     });
+    // The completed layout and the end-of-editing notice become visible atomically.
+    tx.update(assignmentRef,{editingUntil:EDITOR_IDLE_TIMESTAMP,
+      updatedAt:serverTimestamp()});
   });
   return next;
 }
 
 export function normalizeSharedView(preview:SharedPreview,view:EditorCommittedDesign|null):
   SharedPreview{
-  if(!view||!preview.slots?.length)return preview;
+  if(!view||!preview.slots?.length||view.baseVersion!==preview.baseVersion)return preview;
   try{
     const {slots,design}=cleanCommittedDesign(preview,view.slots,view.design);
     return {...preview,masthead:design.masthead,fonts:design.fonts,
