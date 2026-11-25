@@ -6,6 +6,7 @@ import { collection, doc, getDoc, getDocs, setDoc, updateDoc, Timestamp, serverT
 import { ownerPinnedRules, isDefaultDenyRules } from '../src/lib/firebaseFirestoreSetup';
 import { assertNewspaperCount, createPersonalNewspapers, savePersonalArticle, listPersonalArticles, savePersonalLayout, validateClassFolder } from '../src/lib/personalFirestore';
 import {initialLayout,loadEditorialSnapshot,saveEditorialLayout,publishEditorial,validateLayout,correctEditorialArticle,requestArticleRevision} from '../src/lib/personalEditorial';
+import {articleRevisionToken,saveMyPersonalArticle,getMyPersonalArticle} from '../src/lib/personalStudent';
 
 const projectId='demo-wepress-owner-security';
 let env:any;
@@ -325,4 +326,43 @@ test('automatic rules replacement allows only a strict deny-all default',()=>{
         match /public/{docId} { allow read: if true; }
       }
     }`),false);
+});
+
+test('student draft saves reject stale revisions after teacher edits and another browser save',async()=>{
+  const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const student=env.authenticatedContext('optimistic-student',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const root=['teachers','teacher-uid-a'];
+  const ctx={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(ctx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',
+    teacherName:'Teacher',teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  const expiresAt=Timestamp.fromMillis(Date.now()+3600000);
+  const accessExpiresAt=Timestamp.fromMillis(Date.now()+86400000);
+  await setDoc(doc(owner,...root,'invitations','optimistic-invite'),{
+    projectId,teacherUid:'teacher-uid-a',schoolId:'test-school',
+    classFolderId:'2027-g6-c3',newspaperId:paper.id,
+    status:'claimed',studentUid:'optimistic-student',expiresAt,accessExpiresAt
+  });
+  await setDoc(doc(owner,...root,'studentAccess','optimistic-student'),{
+    invitationId:'optimistic-invite',newspaperId:paper.id,
+    active:true,expiresAt:accessExpiresAt
+  });
+  const personal={link:{teacherUid:'teacher-uid-a'},uid:'optimistic-student',paperId:paper.id,db:student} as any;
+  const form={title:'Original',subtitle:'Subtitle',content:'First text',submitted:false};
+  const v1=await saveMyPersonalArticle(personal,form,null);
+  assert.ok(v1);
+  const saved=await getMyPersonalArticle(personal);
+  assert.equal(saved?.revisionToken,v1);
+  assert.equal(saved?.subtitle,'Subtitle');
+  await assert.rejects(()=>saveMyPersonalArticle(personal,{...form,content:'Stale write'},null),/다른 화면/);
+  await updateDoc(doc(owner,...root,'newspapers',paper.id,'articles','optimistic-student'),{
+    title:'Teacher correction',updatedAt:serverTimestamp()
+  });
+  await assert.rejects(()=>saveMyPersonalArticle(personal,{...form,content:'Overwritten'},v1),/다른 화면/);
+  const latest=await getMyPersonalArticle(personal);
+  assert.equal(latest?.title,'Teacher correction');
+  const next=await saveMyPersonalArticle(personal,{...form,title:'Student revision',content:'Revised safely'},latest?.revisionToken||null);
+  assert.notEqual(next,v1);
+  assert.equal((await getMyPersonalArticle(personal))?.content,'Revised safely');
 });
