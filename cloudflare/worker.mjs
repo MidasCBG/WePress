@@ -284,13 +284,18 @@ async function main(request,env){
       article.content.length>12000||article.authorId!==person.id||article.newspaperId!==np.id)throw fail('원고 내용이 올바르지 않습니다.');
     const old=await env.DB.prepare('SELECT author_student_id FROM newspaper_articles WHERE id=?').bind(article.id).first();
     if(old&&old.author_student_id!==person.id)throw fail('다른 학생의 기사입니다.',403);
-    await env.DB.batch([
+    if (JSON.stringify(article).length > 2_850_000) throw fail('기사와 이미지 용량이 너무 큽니다. 사진을 줄여주세요.',413);
+    // Autosaving must not invalidate everyone's page confirmation every few seconds.
+    const statements=[
       env.DB.prepare(`INSERT INTO newspaper_articles(id,newspaper_id,author_student_id,payload_json) VALUES(?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET payload_json=excluded.payload_json,updated_at=CURRENT_TIMESTAMP`)
-        .bind(article.id,np.id,person.id,JSON.stringify(article)),
+        .bind(article.id,np.id,person.id,JSON.stringify(article))
+    ];
+    if (!body.autosave) statements.push(
       env.DB.prepare('UPDATE newspapers SET version=version+1 WHERE id=?').bind(np.id)
-    ]);
-    return {ok:true};
+    );
+    await env.DB.batch(statements);
+    return {ok:true,autosave:Boolean(body.autosave)};
   }
   if(request.method==='POST'&&p==='/api/v1/student/stage'){
     const person=await student(request,env);
