@@ -92,7 +92,7 @@ export async function getMyPersonalArticle(ctx:StudentPersonalContext){
     'newspapers',ctx.paperId,'articles',ctx.uid);
   const snapshot=await getDoc(ref);
   return snapshot.exists()?snapshot.data() as {
-    title:string;content:string;submitted:boolean
+    title:string;content:string;submitted:boolean;teacherFeedback?:string
   }:null;
 }
 
