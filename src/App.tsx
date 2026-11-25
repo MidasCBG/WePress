@@ -1857,6 +1857,19 @@ function TeacherWorkspace({ session, db, setDb, showToast }) {
 
   const activeNewspaper = myNewspapers.find((n) => n.id === selectedNewspaperId);
 
+  // Stage 3 uses only the personal Firebase workspace. Historical D1
+  // sample newspapers are not shown, migrated, or modified.
+  return (
+    <div className="max-w-7xl mx-auto w-full px-4 py-8 space-y-6">
+      <div className="rounded-2xl bg-white border border-slate-200 p-5 space-y-2">
+        <h1 className="text-2xl font-extrabold text-slate-900">{session.name}의 신문 제작실</h1>
+        <p className="text-sm text-slate-600">개인 Firebase 연결을 확인하고 학년도·학급 보관함을 만든 뒤 신문사를 발급하세요. 이전 시험 신문사와 기사는 이동하지 않습니다.</p>
+      </div>
+      <TeacherFirebaseSetup session={session} showToast={showToast}/>
+      <PersonalNewspapersPanel session={session} showToast={showToast}/>
+    </div>
+  );
+
   if (activeNewspaper) {
     return (
       <TeacherNewspaperReviewView
