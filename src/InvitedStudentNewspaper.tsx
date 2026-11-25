@@ -7,6 +7,7 @@ import {
 } from './lib/personalStudent';
 import {draftKey,loadStudentDraft,saveStudentDraft,clearStudentDraft,downloadStudentDraft,parseStudentBackup} from './lib/studentDraft';
 import InvitedStudentSurveys from './InvitedStudentSurveys';
+import {confirmStudentNewspaperCode} from './lib/personalJoinCode';
 import InvitedStudentSharedPreview from './InvitedStudentSharedPreview';
 import InvitedStudentEditor from './InvitedStudentEditor';
 import {electSelfAsEditor,transferEditor,editingIsActive,normalizeSharedView,type EditorAssignment,type EditorCommittedDesign} from './lib/personalEditorWorkspace';
@@ -23,6 +24,11 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
   const [loading,setLoading]=useState(true);
+  const [enteredCode,setEnteredCode]=useState('');
+  const [codeVerified,setCodeVerified]=useState(false);
+  const [codeBusy,setCodeBusy]=useState(false);
+  const [codeError,setCodeError]=useState('');
+  const [codeFailures,setCodeFailures]=useState(0);
   const [published,setPublished]=useState(false);
   const [revoked,setRevoked]=useState(false);
   const [revision,setRevision]=useState<string|null>(null);
@@ -51,6 +57,7 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
         const [article,photoUrl]=await Promise.all([getMyPersonalArticle(result),getMyArticlePhoto(result)]);
         if(disposed)return;
         setCtx(result);
+        setCodeVerified(false);setEnteredCode('');
         setPhoto(photoUrl);
         setTitle(article?.title||'');
         setSubtitle(article?.subtitle||'');
@@ -181,6 +188,20 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
     }catch(e:any){setError(e?.message||'사진 삭제에 실패했습니다.');}
     finally{setPhotoBusy(false);}
   };
+  const verifyCode=async()=>{
+    if(!ctx||codeBusy||codeVerified||codeFailures>=5)return;
+    setCodeBusy(true);setCodeError('');
+    try{
+      const valid=await confirmStudentNewspaperCode(ctx,enteredCode);
+      if(!valid){
+        setCodeFailures(previous=>previous+1);
+        setCodeError('신문사 코드가 일치하지 않습니다. 선생님께 받은 숫자 4자리를 확인해 주세요.');
+        return;
+      }
+      setCodeVerified(true);setCodeFailures(0);
+    }catch(e:any){setCodeError(e?.message||'코드를 확인할 수 없습니다. 연결을 확인해 주세요.');}
+    finally{setCodeBusy(false);}
+  };
   const save=async(final:boolean)=>{
     if(!ctx||busy||published||revoked)return;
     setBusy(true);setError('');
@@ -199,15 +220,33 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
         <BookOpen className="w-7 h-7 text-amber-400"/>
         <div>
           <h1 className="text-xl font-extrabold">WePress · 초대받은 기자</h1>
-          <p className="text-xs text-stone-300 mt-1">교사가 발급한 개인 신문사 초대 링크로 접속합니다.</p>
+          <p className="text-xs text-stone-300 mt-1">선생님이 발급한 학생 초대 링크와 신문사 4자리 코드를 확인합니다.</p>
         </div>
       </header>
       <div className="p-6 space-y-4">
         {loading && <p role="status" className="text-slate-600">초대 확인 및 자료 불러오는 중…</p>}
         {error && <p role="alert" className="rounded-lg bg-rose-50 text-rose-800 p-3 text-sm">{error}</p>}
-        {ctx && <>
+        {ctx && !codeVerified && !revoked && <form className="rounded-xl border-2 border-indigo-200 bg-indigo-50 p-5 space-y-3"
+          onSubmit={e=>{e.preventDefault();void verifyCode();}}>
+          <h2 className="text-base font-extrabold text-indigo-950">신문사 코드 확인</h2>
+          <p className="text-xs text-indigo-800">개인 초대 확인이 완료됐습니다. 선생님께 안내받은 신문사 숫자 4자리를 입력하면 내 기사 작성 화면이 열립니다.</p>
+          <label className="block text-sm font-bold text-slate-800">신문사 코드 (4자리)
+            <input inputMode="numeric" autoComplete="off" pattern="[0-9]{4}"
+              maxLength={4} value={enteredCode} disabled={codeBusy||codeFailures>=5}
+              onChange={e=>setEnteredCode(e.target.value.replace(/[^0-9]/g,'').slice(0,4))}
+              className="mt-1 block w-full max-w-44 rounded-lg border border-indigo-300 bg-white px-4 py-3 text-xl font-mono tracking-widest"
+              placeholder="0000"/>
+          </label>
+          <button type="submit" disabled={codeBusy||enteredCode.length!==4||codeFailures>=5}
+            className="rounded-lg bg-indigo-900 px-4 py-2 text-white text-sm font-bold disabled:opacity-40">
+            {codeBusy?'확인 중…':'신문사 입장'}
+          </button>
+          {codeError&&<p role="alert" className="text-sm text-red-800">{codeError}</p>}
+          {codeFailures>=5&&<p className="text-xs text-amber-900">확인 횟수를 초과했습니다. 화면을 새로고침하거나 선생님께 코드를 다시 확인해 주세요.</p>}
+        </form>}
+        {ctx && (codeVerified||revoked) && <>
           <p className="text-xs flex items-center gap-2 text-emerald-700 font-bold">
-            <CheckCircle2 className="w-4 h-4"/> 교사가 승인한 신문사 접속 완료
+            <CheckCircle2 className="w-4 h-4"/> 신문사 코드 및 초대 확인 완료
           </p>
           {(published||revoked)&&<p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 font-bold">
             {revoked?'교사가 이 계정의 접속 권한을 종료했거나 이용 기한이 만료되었습니다.':'신문이 최종 발간되어 기사 수정이 종료되었습니다.'}
