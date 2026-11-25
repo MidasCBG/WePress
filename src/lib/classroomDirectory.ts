@@ -45,7 +45,18 @@ export async function publishSchoolClass(
   });
   if(data?.ok!==true)throw Error('학급 연결 목록을 등록하지 못했습니다.');
 }
-export async function joinSchoolClass(route:ClassroomRoute,name:string):Promise<ClassStudent>{
+const pendingClassroomJoins=new Map<string,Promise<ClassStudent>>();
+export function joinSchoolClass(route:ClassroomRoute,name:string):Promise<ClassStudent>{
+  const key=route.projectId+':'+route.teacherUid+':'+classFolderId(route)+':'+name.trim();
+  const existing=pendingClassroomJoins.get(key);
+  if(existing)return existing;
+  // React StrictMode can mount effects twice. Reuse the exact same anonymous
+  // Firebase sign-in and roster create so two independent UIDs are not issued.
+  const task=joinSchoolClassOnce(route,name).finally(()=>pendingClassroomJoins.delete(key));
+  pendingClassroomJoins.set(key,task);
+  return task;
+}
+async function joinSchoolClassOnce(route:ClassroomRoute,name:string):Promise<ClassStudent>{
   const trimmed=name.trim();
   if(trimmed.length<1||trimmed.length>40)throw Error('학생 이름을 1~40자로 입력하세요.');
   const appName='wepress-class-student-'+route.projectId;
