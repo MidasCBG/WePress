@@ -22,6 +22,7 @@ export type EditorialSnapshot={
 export type EditorialArticle={
   id:string;authorUid:string;title:string;content:string;submitted:boolean;
   teacherFeedback?:string;
+  updatedAtMillis:number|null;
 };
 
 export function validateLayout(items:PaperLayoutItem[],ids:Set<string>):PaperLayoutItem[]{
@@ -61,6 +62,7 @@ export async function loadEditorialSnapshot(ctx:TeacherFirestore,paperId:string)
       content:String(value.content||''),
       submitted:value.submitted===true,
       teacherFeedback:typeof value.teacherFeedback==='string'?value.teacherFeedback:undefined,
+      updatedAtMillis:value.updatedAt?.toMillis?.()??null,
     };
   });
   const value=paper.data();
@@ -148,7 +150,7 @@ export function initialLayout(articles:EditorialArticle[]):PaperLayoutItem[]{
  */
 export async function correctEditorialArticle(
   ctx:TeacherFirestore,paperId:string,articleId:string,
-  title:string,content:string,expectedVersion:number,
+  title:string,content:string,expectedVersion:number,expectedArticleUpdatedAt:number|null,
 ):Promise<number>{
   if(!/^[a-zA-Z0-9_-]{1,128}$/.test(articleId))
     throw Error('기사 식별자가 올바르지 않습니다.');
@@ -164,6 +166,8 @@ export async function correctEditorialArticle(
     const record=paper.data(),version=Number(record.version||1);
     if(version!==expectedVersion)throw Error('다른 화면에서 자료가 변경되었습니다. 새로고침 후 다시 수정해 주세요.');
     if(record.status==='PUBLISHED')throw Error('최종 발간된 기사 내용은 변경할 수 없습니다.');
+    if((article.data().updatedAt?.toMillis?.()??null)!==expectedArticleUpdatedAt)
+      throw Error('학생이 그사이 기사를 수정했습니다. 최신 원고를 다시 불러와 확인해 주세요.');
     tx.update(articleRef,{
       title:title.trim(),content,teacherEditedAt:serverTimestamp(),
       updatedAt:serverTimestamp(),
@@ -178,7 +182,7 @@ export async function correctEditorialArticle(
  */
 export async function requestArticleRevision(
   ctx:TeacherFirestore,paperId:string,articleId:string,
-  feedback:string,expectedVersion:number,
+  feedback:string,expectedVersion:number,expectedArticleUpdatedAt:number|null,
 ):Promise<number>{
   if(!/^[a-zA-Z0-9_-]{1,128}$/.test(articleId))
     throw Error('기사 식별자가 올바르지 않습니다.');
@@ -192,6 +196,8 @@ export async function requestArticleRevision(
     const version=Number(paper.data().version||1);
     if(version!==expectedVersion)throw Error('신문 자료가 변경되었습니다. 새로고침 후 수정 요청을 보내 주세요.');
     if(paper.data().status==='PUBLISHED')throw Error('발간된 기사는 수정 요청을 보낼 수 없습니다.');
+    if((article.data().updatedAt?.toMillis?.()??null)!==expectedArticleUpdatedAt)
+      throw Error('학생이 그사이 원고를 변경했습니다. 최신 내용을 다시 확인한 뒤 요청해 주세요.');
     tx.update(articleRef,{
       teacherFeedback:note,submitted:false,
       feedbackAt:serverTimestamp(),updatedAt:serverTimestamp(),
