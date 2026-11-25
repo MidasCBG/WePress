@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react';
-import {doc,getDoc} from 'firebase/firestore';
+import {collection,doc,getDoc,getDocs,updateDoc} from 'firebase/firestore';
 import {CheckCircle2, RefreshCcw} from 'lucide-react';
 import {
  connectTeacherFirestore,listPersonalArticles,listPersonalNewspapers,savePersonalLayout,
@@ -16,6 +16,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const [articles,setArticles]=useState<PersonalArticle[]>([]);
   const [status,setStatus]=useState(paper.status as string);
   const [busy,setBusy]=useState(false);
+  const [studentSessions,setStudentSessions]=useState<Array<{uid:string;active:boolean}>>([]);
   const connect=async()=>{
     const connection=getFirebaseConnection(session.userId);
     if(!connection||connection.status!=='READY'||!session.googleCredential)
@@ -30,10 +31,28 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       if(!paperDoc.exists())throw Error('신문사 자료가 없습니다.');
       setStatus(paperDoc.data().status||'WRITING');
       setArticles(await listPersonalArticles(ctx,paper.id));
+      const access=await getDocs(collection(ctx.db,'teachers',ctx.uid,'studentAccess'));
+      setStudentSessions(access.docs.filter(d=>d.data().newspaperId===paper.id)
+        .map(d=>({uid:d.id,active:d.data().active===true})));
     }catch(e:any){showToast('기사 목록 확인 실패: '+e.message,'error');}
     finally{setBusy(false);}
   };
   useEffect(()=>{refresh();},[paper.id]);
+  const revoke=async(uid:string)=>{
+    if(!window.confirm('이 학생의 개인 신문사 접근 권한을 종료하시겠습니까? 저장된 원고는 보존됩니다.'))return;
+    setBusy(true);
+    try{
+      const ctx=await connect();
+      const ref=doc(ctx.db,'teachers',ctx.uid,'studentAccess',uid);
+      const record=await getDoc(ref);
+      if(!record.exists()||record.data().newspaperId!==paper.id)
+        throw Error('이 신문사에 속한 학생 세션이 아닙니다.');
+      await updateDoc(ref,{active:false});
+      setStudentSessions(prev=>prev.map(x=>x.uid===uid?{...x,active:false}:x));
+      showToast('학생의 개인 신문사 접속 권한을 종료했습니다.','success');
+    }catch(e:any){showToast('학생 접속 해제 실패: '+e.message,'error');}
+    finally{setBusy(false);}
+  };
   const publish=async()=>{
     if(!window.confirm('기사를 검토했습니까? 최종 발간하면 학생이 원고를 수정할 수 없습니다. 계속할까요?'))return;
     setBusy(true);
@@ -70,6 +89,15 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         <p className="text-[11px] text-slate-500 mt-2">{a.submitted?'제출됨':'작성 중'}</p>
       </article>)}
       {!articles.length&&<p className="text-xs text-slate-500">등록된 기사가 없습니다.</p>}
+    </div>
+    <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-2">
+      <div className="text-xs font-bold text-slate-800">초대받은 학생 세션 {studentSessions.length}개</div>
+      {studentSessions.map(st=><div key={st.uid} className="flex flex-wrap items-center gap-2 text-xs text-slate-700">
+        <span className="font-mono">{st.uid.slice(0,10)}…</span>
+        <span>{st.active?'접속 허용':'접속 해제'}</span>
+        {st.active&&<button type="button" disabled={busy} onClick={()=>revoke(st.uid)}
+          className="rounded-lg border border-rose-300 bg-white text-rose-800 px-2 py-1 disabled:opacity-40">접속 해제</button>}
+      </div>)}
     </div>
     <button type="button" onClick={publish} disabled={busy||status==='PUBLISHED'}
       className="flex items-center gap-2 bg-indigo-900 text-white text-xs font-bold rounded-lg px-4 py-2.5 disabled:opacity-40">
