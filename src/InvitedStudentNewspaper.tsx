@@ -1,6 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import { BookOpen, CheckCircle2, Download, LogIn, RefreshCcw, Save, Upload } from 'lucide-react';
 import {doc,onSnapshot} from 'firebase/firestore';
+import {articleRevisionToken} from './lib/personalStudent';
 import {
   claimPersonalInvitation,getMyPersonalArticle,saveMyPersonalArticle,
   type StudentPersonalContext, type MyPersonalArticle
@@ -41,6 +42,11 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
   const [dirty,setDirty]=useState(false);
   const [localRecovery,setLocalRecovery]=useState<any|null>(null);
   const [saveMessage,setSaveMessage]=useState('');
+  const [remoteNotice,setRemoteNotice]=useState('');
+  const dirtyRef=useRef(false);
+  const busyRef=useRef(false);
+  const revisionRef=useRef<string|null>(null);
+  const recoveryRef=useRef(false);
   const [photo,setPhoto]=useState<string|null>(null);
   const [photoBusy,setPhotoBusy]=useState(false);
   const [sharedPreview,setSharedPreview]=useState<SharedPreview|null>(null);
@@ -72,10 +78,14 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
         setSubmitted(article?.submitted||false);
         setTeacherFeedback(article?.teacherFeedback||'');
         setRevision(article?.revisionToken||null);
+        revisionRef.current=article?.revisionToken||null;
+        dirtyRef.current=false;busyRef.current=false;
         const key=draftKey(result.link.projectId,result.paperId,result.uid);
         const local=loadStudentDraft(key);
-        if(local && (local.title!==article?.title || local.subtitle!==article?.subtitle || local.content!==article?.content))
+        if(local && (local.title!==article?.title || local.subtitle!==article?.subtitle || local.content!==article?.content)){
+          recoveryRef.current=true;
           setLocalRecovery(local);
+        }else recoveryRef.current=false;
         setHydrated(true);
       }catch(e:any){if(!disposed)setError(e?.message||'학생 접속에 실패했습니다.');}
       finally{if(!disposed)setLoading(false);}
@@ -104,11 +114,22 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
       setAccessExpiresAt(expiresAt);setAccessReady(true);
     },()=>{setRevoked(true);setAccessReady(false);});
     const unsubscribeArticle=onSnapshot(articleRef,snapshot=>{
-      if(snapshot.exists()){
-        setTeacherFeedback(typeof snapshot.data().teacherFeedback==='string'?snapshot.data().teacherFeedback:'');
-        setSubmitted(snapshot.data().submitted===true);
+      if(snapshot.metadata.hasPendingWrites)return;
+      const data=snapshot.exists()?snapshot.data():null;
+      const remoteRevision=articleRevisionToken(data?.updatedAt);
+      setTeacherFeedback(typeof data?.teacherFeedback==='string'?data.teacherFeedback:'');
+      if(dirtyRef.current||busyRef.current||recoveryRef.current){
+        if(remoteRevision!==revisionRef.current && !busyRef.current)
+          setRemoteNotice('다른 기기 또는 선생님이 원고를 변경했습니다. 현재 작업본은 유지됩니다. 먼저 파일로 백업한 뒤 최신 원고를 확인해 주세요.');
+        return;
       }
-    });
+      setTitle(typeof data?.title==='string'?data.title:'');
+      setSubtitle(typeof data?.subtitle==='string'?data.subtitle:'');
+      setContent(typeof data?.content==='string'?data.content:'');
+      setSubmitted(data?.submitted===true);
+      setRevision(remoteRevision);revisionRef.current=remoteRevision;
+      setRemoteNotice('');
+    },()=>setRemoteNotice('다른 기기 원고 변경 알림 연결을 확인할 수 없습니다.'));
     const unsubscribeAssignment=onSnapshot(assignmentRef,snapshot=>{
       setAssignment(snapshot.exists()?snapshot.data() as EditorAssignment:null);
     },()=>setAssignment(null));
@@ -151,7 +172,11 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
     }catch(e:any){setEditorError(e?.message||'편집장 권한을 넘기지 못했습니다.');}
     finally{setEditorBusy(false);}
   };
-  const markDirty=()=>{setDirty(true);setSaveMessage('저장하지 않은 변경 내용이 있습니다.');};
+  const markDirty=()=>{
+    dirtyRef.current=true;
+    setDirty(true);setSubmitted(false);
+    setSaveMessage('편집 중 · 입력을 멈추면 5초 후 자동저장합니다.');
+  };
   const restoreLatest=async()=>{
     if(!ctx)return;
     if(dirty&&!window.confirm('아직 제출하지 않은 변경 내용을 버리고 서버의 최신 원고를 불러올까요? 작업본 파일로 백업할 수도 있습니다.'))return;
@@ -161,7 +186,8 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
       setTitle(latest?.title||'');setSubtitle(latest?.subtitle||'');setContent(latest?.content||'');
       setSubmitted(latest?.submitted||false);
       setTeacherFeedback(latest?.teacherFeedback||'');setRevision(latest?.revisionToken||null);
-      setDirty(false);setLocalRecovery(null);clearStudentDraft(localKey);
+      dirtyRef.current=false;recoveryRef.current=false;revisionRef.current=latest?.revisionToken||null;
+      setDirty(false);setLocalRecovery(null);setRemoteNotice('');clearStudentDraft(localKey);
       setSaveMessage('서버 최신 원고를 불러왔습니다.');setError('');
     }catch(e:any){setError(e?.message||'다시 불러오지 못했습니다.');}
     finally{setBusy(false);}
@@ -177,7 +203,8 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
       if(parsed.newspaperId!==ctx.paperId)throw Error('다른 신문사의 원고 작업본입니다.');
       if(!window.confirm('현재 편집 중인 내용을 파일 작업본으로 바꾸시겠습니까?'))return;
       setTitle(parsed.title);setSubtitle(parsed.subtitle||'');setContent(parsed.content);
-      setDirty(true);setLocalRecovery(null);setSaveMessage('작업본을 불러왔습니다. 서버에 저장해 주세요.');
+      dirtyRef.current=true;recoveryRef.current=false;
+      setSubmitted(false);setDirty(true);setLocalRecovery(null);setSaveMessage('작업본을 불러왔습니다. 자동저장합니다.');
     }catch(e:any){setError(e?.message||'작업본을 불러오지 못했습니다.');}
     finally{if(importRef.current)importRef.current.value='';}
   };
@@ -220,17 +247,27 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
     finally{setCodeBusy(false);}
   };
   const save=async(final:boolean)=>{
-    if(!ctx||!accessReady||busy||published||accessBlocked)return;
-    setBusy(true);setError('');
+    if(!ctx||!accessReady||busy||busyRef.current||published||accessBlocked)return;
+    busyRef.current=true;setBusy(true);setError('');
     try{
       const savedRevision=await saveMyPersonalArticle(ctx,{title,subtitle,content,submitted:final},revision);
+      revisionRef.current=savedRevision;
+      dirtyRef.current=false;recoveryRef.current=false;
       setRevision(savedRevision);
-      setSubmitted(final);setDirty(false);setLocalRecovery(null);
+      setSubmitted(final);setDirty(false);setLocalRecovery(null);setRemoteNotice('');
       clearStudentDraft(localKey);
       setSaveMessage(final?'기사 제출이 저장되었습니다.':'원고가 개인 저장 공간에 저장되었습니다.');
     }catch(e:any){setError(e?.message||'저장에 실패했습니다.');}
-    finally{setBusy(false);}
+    finally{busyRef.current=false;setBusy(false);}
   };
+  useEffect(()=>{
+    if(!ctx||!hydrated||!codeVerified||!accessReady||accessBlocked||published||
+      busy||!dirty||!title.trim()||title.trim().length>200||
+      subtitle.trim().length>250||content.length>100000||localRecovery||remoteNotice)return;
+    const timer=window.setTimeout(()=>{void save(false);},5000);
+    return ()=>window.clearTimeout(timer);
+  },[ctx,hydrated,codeVerified,accessReady,accessBlocked,published,busy,dirty,
+    title,subtitle,content,revision,localRecovery,remoteNotice]);
   return <main className="min-h-screen bg-stone-100 p-4 sm:p-8">
     <div className="mx-auto max-w-3xl rounded-3xl bg-white shadow-lg border border-stone-200 overflow-hidden">
       <header className="bg-stone-900 text-white p-6 flex items-center gap-3">
@@ -294,7 +331,8 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
             <p className="text-xs font-semibold text-indigo-950">이 기기에 저장된 미완료 작업본이 있습니다.</p>
             <div className="flex gap-2"><button type="button" onClick={()=>{
               setTitle(localRecovery.title||'');setSubtitle(localRecovery.subtitle||'');setContent(localRecovery.content||'');
-              setDirty(true);setLocalRecovery(null);
+              dirtyRef.current=true;recoveryRef.current=false;
+              setDirty(true);setSubmitted(false);setLocalRecovery(null);
             }} className="rounded-lg bg-indigo-900 text-white px-3 py-2 text-xs">기기 작업본 복원</button>
             <button type="button" onClick={()=>{setLocalRecovery(null);clearStudentDraft(localKey);}}
               className="rounded-lg border px-3 py-2 text-xs">사용하지 않기</button></div>
@@ -327,7 +365,8 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
             {submitted&&<span className="text-xs font-bold text-emerald-700">기사 제출 기록 있음</span>}
           </div>
           <div className="rounded-lg bg-slate-50 p-3 space-y-2">
-            <p role="status" className="text-xs text-slate-700">{saveMessage||'기사를 작성하면 기기에 임시 작업본을 보관합니다. 서버 저장은 버튼으로 확정됩니다.'}</p>
+            <p role="status" className="text-xs text-slate-700">{saveMessage||'기사를 쓰면 기기에 즉시 백업하고, 입력을 멈춘 뒤 5초 후 개인 Firestore에 자동저장합니다. 기사 제출은 별도 버튼으로 확정합니다.'}</p>
+            {remoteNotice&&<p role="alert" className="text-xs font-semibold text-amber-900">{remoteNotice}</p>}
             <div className="flex flex-wrap gap-2">
               <button type="button" disabled={busy} onClick={restoreLatest}
                 className="rounded-lg border border-slate-300 px-3 py-2 text-xs flex items-center gap-1 disabled:opacity-40">
