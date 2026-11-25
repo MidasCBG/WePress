@@ -1416,7 +1416,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
               </label>
               <p className="text-xs text-slate-500">초대 링크는 개인별로 발급됩니다. 4자리 신문사 코드만으로 학생 신원을 확인하거나 다른 교사의 신문사에 입장할 수 없습니다.</p>
               <button type="submit" className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm py-3">개인 신문사 입장하기</button>
-            </form>     </form>
+            </form>
           )}
         </div>
       </div>
