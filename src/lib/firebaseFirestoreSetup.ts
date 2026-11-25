@@ -83,7 +83,7 @@ service cloud.firestore {
             && get(studentRef()).data.get('role','WRITER') == 'EDITOR'
             && paperEditable(paperId);
         }
-        allow get: if teacher() || editorPermission();
+        allow get: if teacher() || (editorPermission() && resource.data.editorUid == request.auth.uid);
         allow list: if teacher();
         allow create, update: if editorPermission()
           && request.resource.data.keys().hasOnly(['editorUid','fromSlot','toSlot','note','updatedAt'])
