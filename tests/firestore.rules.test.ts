@@ -1258,3 +1258,68 @@ test('stage 4: another browser receives each committed auto-draft without overwr
     assert.deepEqual(errors,[]);
   }finally{unsubscribe();}
 });
+
+test('classroom lobby admits only own UID and matches teacher school/grade/class',async()=>{
+  const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const student=env.authenticatedContext('new-lobby-student',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const outsider=env.authenticatedContext('other-lobby-student',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const base=['teachers','teacher-uid-a'] as const;
+  const folder='2028-g5-c4';
+  await setDoc(doc(owner,...base,'classrooms',folder),{
+    id:folder,schoolId:'B10-1234567',year:2028,grade:5,classNum:4,label:'2028학년도 5학년 4반'
+  });
+  const lobby=doc(student,...base,'classLobbies',folder,'students','new-lobby-student');
+  const data={name:'홍학생',schoolId:'B10-1234567',year:2028,grade:5,classNum:4,
+    status:'WAITING',assignedNewspaperId:null,createdAt:serverTimestamp()};
+  await assertFails(setDoc(doc(outsider,...base,'classLobbies',folder,'students','new-lobby-student'),data));
+  await assertFails(setDoc(lobby,{...data,schoolId:'ANOTHER-SCHOOL'}));
+  await assertFails(setDoc(lobby,{...data,classNum:3}));
+  await assertSucceeds(setDoc(lobby,data));
+  assert.equal((await getDoc(lobby)).data()?.name,'홍학생');
+  await assertFails(updateDoc(lobby,{name:'다른학생'}));
+  await assertFails(getDoc(doc(outsider,...base,'classLobbies',folder,'students','new-lobby-student')));
+  await assertFails(getDocs(collection(student,...base,'classLobbies',folder,'students')));
+  await updateDoc(doc(owner,...base,'classLobbies',folder,'students','new-lobby-student'),{status:'BLOCKED'});
+  assert.equal((await getDoc(lobby)).data()?.status,'BLOCKED');
+});
+
+test('classroom group paper code grants only one paper in selected class',async()=>{
+  const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const student=env.authenticatedContext('classroom-group-student',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const outsider=env.authenticatedContext('classroom-outsider',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const root=['teachers','teacher-uid-a'] as const;
+  const folder='2029-g4-c6';
+  await setDoc(doc(owner,...root,'classrooms',folder),{
+    id:folder,schoolId:'B10-SCHOOL',year:2029,grade:4,classNum:6,label:'2029학년도 4학년 6반'
+  });
+  const ctx={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  const papers=await createPersonalNewspapers(ctx,{
+    schoolId:'B10-SCHOOL',schoolName:'시험학교',classFolderId:folder,
+    teacherName:'교사',teacherType:'HOMEROOM',grade:4,classNum:6
+  },2,crypto.randomUUID());
+  const [paper,other]=papers;
+  const lobby=doc(student,...root,'classLobbies',folder,'students','classroom-group-student');
+  await assertSucceeds(setDoc(lobby,{
+    name:'모둠학생',schoolId:'B10-SCHOOL',year:2029,grade:4,classNum:6,
+    status:'WAITING',assignedNewspaperId:null,createdAt:serverTimestamp()
+  }));
+  const index=doc(student,...root,'newspaperCodes',paper.code);
+  assert.equal((await assertSucceeds(getDoc(index))).data()?.newspaperId,paper.id);
+  await assertFails(getDoc(doc(outsider,...root,'newspaperCodes',paper.code)));
+  const access=doc(student,...root,'studentAccess','classroom-group-student');
+  const expiresAt=Timestamp.fromMillis(Date.now()+86400000);
+  await assertFails(setDoc(access,{
+    newspaperId:other.id,classFolderId:folder,code:paper.code,active:true,expiresAt
+  }));
+  await assertFails(setDoc(access,{
+    newspaperId:paper.id,classFolderId:'2028-g5-c4',code:paper.code,active:true,expiresAt
+  }));
+  await assertSucceeds(setDoc(access,{
+    newspaperId:paper.id,classFolderId:folder,code:paper.code,active:true,expiresAt
+  }));
+  await assertSucceeds(getDoc(doc(student,...root,'publicPapers',paper.id)));
+  await assertFails(getDoc(doc(student,...root,'publicPapers',other.id)));
+  await assertFails(getDoc(doc(outsider,...root,'publicPapers',paper.id)));
+  await updateDoc(doc(owner,...root,'studentAccess','classroom-group-student'),{active:false});
+  await assertFails(getDoc(doc(student,...root,'publicPapers',paper.id)));
+});
