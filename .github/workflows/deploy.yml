@@ -32,6 +32,7 @@ jobs:
       - name: Build
         env:
           VITE_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          VITE_WEPRESS_API_BASE_URL: ${{ vars.WEPRESS_API_BASE_URL }}
         run: npm run build
       - name: Setup Pages
         uses: actions/configure-pages@v5
