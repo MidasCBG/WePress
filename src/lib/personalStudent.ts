@@ -82,7 +82,7 @@ async function claimPersonalInvitationOnce(
       active:true,expiresAt:invite.accessExpiresAt
     });
   }
-  const paper=await getDoc(doc(db,'teachers',link.teacherUid,'newspapers',invite.newspaperId));
+  const paper=await getDoc(doc(db,'teachers',link.teacherUid,'publicPapers',invite.newspaperId));
   if(!paper.exists())throw Error('신문사 자료를 읽을 권한이 없습니다.');
   return {link,uid:user.uid,db,paperId:invite.newspaperId,invitationId:link.inviteId};
 }
