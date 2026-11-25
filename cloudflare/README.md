@@ -105,3 +105,12 @@ https://www.googleapis.com/auth/drive.file
 학생 기사 임시저장 요청에는 `autosave:true`를 전달하며, 이때 신문사 지면 확정 버전을 증가시키지 않습니다. 수동 최종 기사 제출에서만 버전을 증가시킵니다.
 
 공용 컴퓨터의 브라우저 임시본 및 이어하기 코드 관리에 주의해야 하며, 운영 전 학급 초대/권한 관리와 개인정보 삭제 정책 마련이 필요합니다.
+
+
+## v1.2.0 NEIS 캐시 및 학생 강제퇴장
+
+- 24시간 동일 검색어에 대한 Cloudflare Cache API 캐시를 적용했습니다. 나이스 호출을 줄이지만 Worker 호출 전체를 없애는 것은 아닙니다.
+- 기존 D1 Console에서 [학생 퇴장 테이블 추가](./migration-student-expel.sql)의 CREATE TABLE SQL을 실행한 후 최신 [worker.mjs](./worker.mjs)를 배포해야 합니다.
+- 교사는 자신이 관리하는 신문사 범위의 학생 접속을 무효화할 수 있습니다. 기존 기사 원고는 보존됩니다.
+- 새 계정으로 재가입하는 악의적 학생까지 막는 것은 아니므로 실제 수업에서 교사의 참여 확인이 필요합니다.
+- 교사 개인 Firebase 프로젝트 생성 화면은 프런트엔드 **시험 기능**으로, 현재 Cloudflare D1 기반 신문 운영과 별개입니다. 전체 계획은 [설계 문서](../docs/FIREBASE_TEACHER_PROJECT_PLAN.md) 참조.
