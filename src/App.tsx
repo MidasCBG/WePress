@@ -1044,13 +1044,13 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
             <span className="block"><span className="text-amber-300">한 장의 신문</span>이 됩니다</span>
           </h1>
           <p className="text-stone-300 text-sm leading-relaxed">
-            선생님이 신문 부수를 정해 4자리 입장 코드를 발급하면, 학생들이 모둠별로 기사를 취재하고 설문 그래프를 넣어 실시간으로 지면을 편집합니다.
+            선생님이 학교·학급별 신문사를 만든 뒤 개인 초대 링크와 4자리 코드를 안내하면, 학생들이 각 신문사에 입장해 기사를 쓰고 편집할 수 있습니다.
           </p>
 
           <div className="space-y-3 pt-2 border-t border-stone-800 text-xs text-stone-300">
             <div className="flex items-start gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-              <span>학교 단위 중복 없는 4자리 코드 발급 및 교사 직접 배정 지원</span>
+              <span>교사 개인 Firebase 저장 공간에서 학급별 신문사·4자리 코드 발급</span>
             </div>
             <div className="flex items-start gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
@@ -1058,7 +1058,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
             </div>
             <div className="flex items-start gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-              <span>모둠원 전원 확정 → 교사 포스트잇 메모 검토 → 로컬 및 Drive 저장</span>
+              <span>학생 초대와 코드 확인 → 기사 제출 → 편집장 저장·공유 → 교사 발간</span>
             </div>
           </div>
         </div>
