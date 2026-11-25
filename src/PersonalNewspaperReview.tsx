@@ -5,6 +5,7 @@ import {connectTeacherFirestore,type PersonalNewspaper} from './lib/personalFire
 import {getFirebaseConnection} from './lib/firebaseProvisioning';
 import {listStudentInvitations,revokeStudentInvitation,type TeacherInvitationRecord} from './lib/personalInvitations';
 import PersonalSurveysPanel from './PersonalSurveysPanel';
+import PersonalPageCanvas from './PersonalPageCanvas';
 import {listTeacherArticlePhotos} from './lib/personalPhotos';
 import {
   loadEditorialSnapshot,saveEditorialLayout,publishEditorial,initialLayout,correctEditorialArticle,requestArticleRevision,
@@ -284,24 +285,8 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
           </button>
         </div>
         <div className="space-y-2">
-          <h5 className="text-xs font-extrabold">지면 미리보기 · 2단 구성</h5>
-          <div className="relative w-full aspect-[1/1.414] border-2 border-slate-300 bg-[#f8f3e8] overflow-hidden">
-            <div className="absolute inset-x-0 top-0 text-center text-sm font-serif font-black py-3 border-b border-stone-500">{data.title}</div>
-            <div className="absolute inset-x-3 top-14 bottom-3">
-              {items.map(item=>{
-                const article=data.articles.find(a=>a.id===item.articleId);
-                return <div key={item.articleId} style={{
-                  left:item.x+'%',top:item.y+'%',width:item.width+'%',height:item.height+'%'
-                }} className="absolute border border-stone-400 bg-white/60 overflow-hidden p-2">
-                  <div className="font-bold text-[11px] break-words">{article?.title||'원고 없음'}</div>
-                  {article?.subtitle&&<div className="text-[9px] italic break-words">{article.subtitle}</div>}
-                  {photos[item.articleId]&&<img src={photos[item.articleId]} alt="" className="w-full max-h-[38%] object-contain mt-1"/>}
-                  <p className="text-[9px] whitespace-pre-wrap break-words mt-1">{article?.content||''}</p>
-                </div>;
-              })}
-            </div>
-          </div>
-          <p className="text-[11px] text-slate-500">현재는 텍스트 기사 자동 배치 미리보기입니다. 기존 고급 지면 편집기의 드래그·이미지 기능은 별도로 통합해야 합니다.</p>
+          <PersonalPageCanvas title={data.title} articles={data.articles} items={items}
+            photos={photos} onChange={setItems} disabled={busy||data.status==='PUBLISHED'||remoteUpdate}/>
         </div>
       </div>
       <div className="flex flex-wrap gap-2 items-center border-t pt-3">
