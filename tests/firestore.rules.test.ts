@@ -1,0 +1,65 @@
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { ownerPinnedRules } from '../src/lib/firebaseFirestoreSetup';
+import { assertNewspaperCount, validateClassFolder } from '../src/lib/personalFirestore';
+
+const projectId='demo-wepress-owner-security';
+let env:any;
+
+before(async()=>{
+  env=await initializeTestEnvironment({
+    projectId,
+    firestore:{rules:ownerPinnedRules('teacher-uid-a')},
+  });
+});
+after(async()=>{if(env)await env.cleanup();});
+
+test('owner may write and read own teacher data',async()=>{
+  const ctx=env.authenticatedContext('teacher-uid-a',{
+    firebase:{sign_in_provider:'google.com'}
+  });
+  const ref=doc(ctx.firestore(),'teachers','teacher-uid-a','classrooms','2027-g6-c3');
+  await assertSucceeds(setDoc(ref,{year:2027,grade:6,classNum:3}));
+  const snapshot=await assertSucceeds(getDoc(ref));
+  assert.equal(snapshot.data()?.year,2027);
+});
+
+test('another Google user may not create a competing tenant in same project',async()=>{
+  const ctx=env.authenticatedContext('teacher-uid-b',{
+    firebase:{sign_in_provider:'google.com'}
+  });
+  await assertFails(setDoc(doc(ctx.firestore(),'teachers','teacher-uid-b'),{owner:true}));
+  await assertFails(getDoc(doc(ctx.firestore(),'teachers','teacher-uid-a')));
+});
+
+test('owner cannot access arbitrary paths outside personal teacher namespace',async()=>{
+  const ctx=env.authenticatedContext('teacher-uid-a',{
+    firebase:{sign_in_provider:'google.com'}
+  });
+  await assertFails(setDoc(doc(ctx.firestore(),'public','leak'),{private:true}));
+});
+
+test('password or anonymous auth cannot read owner documents',async()=>{
+  const anonymous=env.unauthenticatedContext();
+  const notGoogle=env.authenticatedContext('teacher-uid-a',{
+    firebase:{sign_in_provider:'password'}
+  });
+  await assertFails(getDoc(doc(anonymous.firestore(),'teachers','teacher-uid-a')));
+  await assertFails(getDoc(doc(notGoogle.firestore(),'teachers','teacher-uid-a')));
+});
+
+test('repository default rules deny everyone',()=>{
+  const rules=readFileSync('firestore.rules','utf8');
+  assert.match(rules,/allow read, write: if false;/);
+  assert.doesNotMatch(rules,/allow read, write: if owner\(/);
+});
+
+test('newspaper quantity and class folder validation',()=>{
+  for(const count of [1,2,9,20])assert.equal(assertNewspaperCount(count),count);
+  for(const count of [0,-1,21,1.5,'two',null])assert.throws(()=>assertNewspaperCount(count));
+  assert.equal(validateClassFolder(2027,6,3).id,'2027-g6-c3');
+  assert.throws(()=>validateClassFolder(2027,7,1));
+});
