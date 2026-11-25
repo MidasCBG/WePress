@@ -98,7 +98,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     try{
       const ctx=await connect();
       await correctEditorialArticle(ctx,paper.id,editingId,editTitle,editBody,data.version,
-        data.articles.find(article=>article.id===editingId)?.updatedAtMillis??null);
+        data.articles.find(article=>article.id===editingId)?.updatedAtToken??null);
       const refreshed=await loadEditorialSnapshot(ctx,paper.id);
       setData(refreshed);setItems(refreshed.items);
       setEditingId(null);
@@ -112,7 +112,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     try{
       const ctx=await connect();
       await requestArticleRevision(ctx,paper.id,feedbackId,feedbackText,data.version,
-        data.articles.find(article=>article.id===feedbackId)?.updatedAtMillis??null);
+        data.articles.find(article=>article.id===feedbackId)?.updatedAtToken??null);
       const refreshed=await loadEditorialSnapshot(ctx,paper.id);
       setData(refreshed);setItems(refreshed.items);
       setFeedbackId(null);setFeedbackText('');
