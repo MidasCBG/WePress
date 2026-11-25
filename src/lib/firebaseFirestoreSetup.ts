@@ -219,9 +219,9 @@ async function ensureAnonymousAuthProvider(token:string,projectId:string){
  * A ruleset containing any custom match, method, or permission is rejected.
  */
 export function isDefaultDenyRules(source:string):boolean{
-  const compact=source.replace(/\\/\\*[\\s\\S]*?\\*\\/|\\/\\/[^\\n]*/g,'')
-    .replace(/\\s+/g,'');
-  return /^(rules_version='2';)?servicecloud\\.firestore\\{match\\/databases\\/\\{database\\}\\/documents\\{match\\/\\{document=\\*\\*\\}\\{allowread,write:iffalse;\\}\\}\\}$/.test(compact);
+  const compact=source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,'')
+    .replace(/\s+/g,'');
+  return /^(rules_version='2';)?servicecloud\.firestore\{match\/databases\/\{database\}\/documents\{match\/\{document=\*\*\}\{allowread,write:iffalse;\}\}\}$/.test(compact);
 }
 async function releaseRules(token:string,projectId:string,uid:string){
   const releaseName=`projects/${projectId}/releases/cloud.firestore`;
