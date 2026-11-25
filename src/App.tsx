@@ -276,6 +276,8 @@ export default function App() {
         grade: 5,
         classNum: 2,
         loggedInGoogle: true,
+        googleEmail: googleUser.email,
+        googleSubject: googleUser.sub,
       });
       showToast('담임교사(이서연 선생님) 계정으로 전환되었습니다.', 'success');
     } else if (preset === 'EDITOR') {
@@ -471,7 +473,7 @@ export default function App() {
               <HelpCircle className="w-4 h-4" />
               <span className="hidden sm:inline">사용법 도움말</span>
             </button>
-              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.0.5">
+              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.0.6">
                 <img
                   src="https://midascbg.github.io/pe-class/giri.png"
                   onError={(event) => { event.currentTarget.src = 'https://raw.githubusercontent.com/MidasCBG/pe-class/main/giri.png'; }}
@@ -480,7 +482,7 @@ export default function App() {
                 />
                 <div className="flex flex-col gap-0.5 leading-none whitespace-nowrap">
                   <span className="text-[11px] font-black text-stone-800">기리공작소</span>
-                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.0.5</span>
+                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.0.6</span>
                 </div>
               </div>
           </div>
@@ -641,6 +643,70 @@ export default function App() {
 // 4. 첫 화면: 학교 검색 및 역할별(교사/학생) 시작과 입장 (요구사항 2장)
 // ============================================================================
 
+// Google Identity Services: 실제 Google이 제공하는 로그인 결과만 UI에 반영합니다.
+// 주의: 서버 측 신원/접근 권한 확인에는 반드시 ID 토큰 검증이 별도로 필요합니다.
+const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
+
+function GoogleAccountSignIn({ onAuthenticated, onError }) {
+  const buttonRef = useRef(null);
+  useEffect(() => {
+    if (!GOOGLE_CLIENT_ID || !buttonRef.current) return;
+    let disposed = false;
+    let retryTimer;
+    function initialize() {
+      if (disposed) return;
+      if (!window.google?.accounts?.id) {
+        retryTimer = window.setTimeout(initialize, 200);
+        return;
+      }
+      window.google.accounts.id.initialize({
+        client_id: GOOGLE_CLIENT_ID,
+        ux_mode: 'popup',
+        auto_select: false,
+        callback: (response) => {
+          try {
+            if (!response?.credential) throw Error('Google 인증 정보를 받지 못했습니다.');
+            const payloadPart = response.credential.split('.')[1];
+            if (!payloadPart) throw Error('Google 인증 응답이 올바르지 않습니다.');
+            const payload = JSON.parse(decodeURIComponent(Array.from(
+              atob(payloadPart.replace(/-/g, '+').replace(/_/g, '/')),
+              (char) => '%' + char.charCodeAt(0).toString(16).padStart(2, '0')
+            ).join('')));
+            // UI 검사용 확인. 보안상 실제 서비스의 권한 부여는 서버에서 ID 토큰을 검증해야 합니다.
+            if (payload.aud !== GOOGLE_CLIENT_ID ||
+                !['accounts.google.com', 'https://accounts.google.com'].includes(payload.iss) ||
+                !payload.exp || payload.exp * 1000 <= Date.now() ||
+                !payload.sub || !payload.email || payload.email_verified !== true) {
+              throw Error('Google 인증 응답을 확인하지 못했습니다.');
+            }
+            onAuthenticated({ sub: payload.sub, email: payload.email, name: payload.name || payload.email });
+          } catch (error) {
+            onError(error?.message || 'Google 로그인 처리에 실패했습니다.');
+          }
+        }
+      });
+      if (buttonRef.current) {
+        buttonRef.current.replaceChildren();
+        window.google.accounts.id.renderButton(buttonRef.current, {
+          type: 'standard', theme: 'outline', size: 'large', text: 'signin_with',
+          shape: 'rectangular', logo_alignment: 'left', width: 230, locale: 'ko'
+        });
+      }
+    }
+    initialize();
+    return () => { disposed = true; window.clearTimeout(retryTimer); };
+  }, [onAuthenticated, onError]);
+
+  if (!GOOGLE_CLIENT_ID) {
+    return (
+      <div className="text-xs break-keep border border-amber-300 bg-amber-50 rounded-xl px-3 py-2 text-amber-900 max-w-xs">
+        Google 로그인을 준비 중입니다. 관리자에게 OAuth 클라이언트 ID 설정을 요청해 주세요.
+      </div>
+    );
+  }
+  return <div ref={buttonRef} aria-label="Google 계정으로 로그인" className="min-h-[40px] flex items-center" />;
+}
+
 function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
   const [schoolQuery, setSchoolQuery] = useState('');
   const [remoteSchools, setRemoteSchools] = useState([]);
@@ -683,7 +749,8 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
   const [classNum, setClassNum] = useState('');
   const [selectedGrades, setSelectedGrades] = useState([]);
   const [selectedSubjects, setSelectedSubjects] = useState([]);
-  const [googleAuthed, setGoogleAuthed] = useState(false);
+  const [googleUser, setGoogleUser] = useState(null);
+  const googleAuthed = Boolean(googleUser);
   const [newspaperCount, setNewspaperCount] = useState(2);
 
   // 학생 전용 설정 상태 (학년·학급 기본 미선택)
@@ -1192,39 +1259,28 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
               </div>
 
               <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setGoogleAuthed(true);
-                    showToast('Google 계정이 연결되었습니다.', 'success');
-                  }}
-                  className={`px-4 py-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-2.5 shadow-xs transition-all ${
-                    googleAuthed
-                      ? 'bg-emerald-50 border-emerald-400 text-emerald-900'
-                      : 'bg-white border-slate-300 hover:border-slate-400 hover:bg-slate-50 text-slate-800'
-                  }`}
-                >
-                  {/* 공식 4색 Google 로고 SVG */}
-                  <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                    <path
-                      fill="#4285F4"
-                      d="M23.49 12.275c0-.85-.075-1.675-.215-2.475H12v4.69h6.445c-.28 1.49-1.125 2.755-2.395 3.605v2.995h3.875c2.265-2.085 3.565-5.155 3.565-8.815z"
-                    />
-                    <path
-                      fill="#34A853"
-                      d="M12 24c3.24 0 5.955-1.075 7.94-2.91l-3.875-2.995c-1.075.72-2.45 1.15-4.065 1.15-3.125 0-5.77-2.11-6.715-4.945H1.28v3.09C3.255 21.31 7.31 24 12 24z"
-                    />
-                    <path
-                      fill="#FBBC05"
-                      d="M5.285 14.3c-.24-.72-.38-1.49-.38-2.3s.14-1.58.38-2.3V6.61H1.28C.465 8.235 0 10.065 0 12s.465 3.765 1.28 5.39l4.005-3.09z"
-                    />
-                    <path
-                      fill="#EA4335"
-                      d="M12 4.755c1.76 0 3.34.605 4.585 1.795l3.435-3.435C17.95 1.19 15.235 0 12 0 7.31 0 3.255 2.69 1.28 6.61l4.005 3.09c.945-2.835 3.59-4.945 6.715-4.945z"
-                    />
-                  </svg>
-                  {googleAuthed ? 'Google 계정 로그인 완료' : 'Google 계정으로 로그인'}
-                </button>
+                {googleAuthed ? (
+                  <div className="flex flex-wrap gap-2 items-center rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="font-bold text-emerald-950">Google 계정 선택 완료</div>
+                      <div className="text-emerald-800 break-all">{googleUser.email}</div>
+                    </div>
+                    <button
+                      type="button"
+                      className="text-emerald-800 font-bold underline ml-auto"
+                      onClick={() => {
+                        window.google?.accounts?.id?.disableAutoSelect();
+                        setGoogleUser(null);
+                      }}
+                    >계정 변경</button>
+                  </div>
+                ) : (
+                  <GoogleAccountSignIn
+                    onAuthenticated={(user) => { setGoogleUser(user); showToast('Google 계정 선택을 완료했습니다: ' + user.email, 'success'); }}
+                    onError={(message) => showToast(message, 'error')}
+                  />
+                )}
 
                 <button
                   type="submit"
@@ -3750,7 +3806,7 @@ function UserGuideModal({ onClose, showToast }) {
 <html lang="ko">
 <head>
 <meta charset="UTF-8" />
-<title>WePress (위프레스) 사용법 안내서 v1.0.5 - 기리공작소</title>
+<title>WePress (위프레스) 사용법 안내서 v1.0.6 - 기리공작소</title>
 <style>
   body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; line-height: 1.7; color: #1e293b; max-width: 860px; margin: 40px auto; padding: 0 24px; background: #f8fafc; }
   .header { background: #1c1917; color: #fff; padding: 28px 32px; border-radius: 16px; margin-bottom: 28px; }
@@ -3769,7 +3825,7 @@ function UserGuideModal({ onClose, showToast }) {
 </head>
 <body>
   <div class="header">
-    <span class="badge">기리공작소 · WePress v1.0.5</span>
+    <span class="badge">기리공작소 · WePress v1.0.6</span>
     <h1>WePress (위프레스) 학교 신문 제작 플랫폼 사용 설명서</h1>
     <p style="margin:0; color:#d6d3d1; font-size:14px;">교사와 학생이 함께 취재·설문·지면 편집·검토 및 발간까지 진행하는 협업 웹앱 가이드</p>
   </div>
@@ -3814,7 +3870,7 @@ function UserGuideModal({ onClose, showToast }) {
     </ul>
   </div>
 
-  <div class="footer">기리공작소 · WePress (위프레스) v1.0.5 사용자 가이드</div>
+  <div class="footer">기리공작소 · WePress (위프레스) v1.0.6 사용자 가이드</div>
 </body>
 </html>`;
 
@@ -3822,7 +3878,7 @@ function UserGuideModal({ onClose, showToast }) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'WePress_위프레스_사용설명서_v1.0.5.html';
+    link.download = 'WePress_위프레스_사용설명서_v1.0.6.html';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -3845,7 +3901,7 @@ function UserGuideModal({ onClose, showToast }) {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-extrabold px-2 py-0.5 rounded bg-stone-800 text-amber-300 border border-stone-700">
-                  기리공작소 · v1.0.5
+                  기리공작소 · v1.0.6
                 </span>
                 <span className="text-xs text-stone-400">처음 오신 분들을 위한 안내서</span>
               </div>
