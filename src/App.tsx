@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import {createBackup, validateBackup, mergeBackup, downloadEditable, downloadNewspaperImage, requestDriveToken, saveDriveBackup, listDriveBackups, loadDriveBackup} from './lib/wepressStorage';
 import {LIVE_API_ENABLED, requestWePress} from './lib/wepressApi';
+import {getFirebaseConnection, startTeacherFirebaseSetup} from './lib/firebaseProvisioning';
 import {draftKey, loadStudentDraft, saveStudentDraft, clearStudentDraft, approximateRequestLength, compressArticleImage, downloadStudentDraft, parseStudentBackup, ARTICLE_REQUEST_MAX_CHARS} from './lib/studentDraft';
 
 // ============================================================================
@@ -1535,6 +1536,79 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
 // 5. 교사 작업실: 신문 목록, 코드 관리, 학생 직접 배정, 실시간 검토·메모·Drive 저장
 // ============================================================================
 
+function TeacherFirebaseSetup({ session, showToast }) {
+  const [open,setOpen] = useState(false);
+  const [projectId,setProjectId] = useState('');
+  const [busy,setBusy] = useState(false);
+  const [progress,setProgress] = useState('');
+  const [connection,setConnection] = useState(()=>getFirebaseConnection(session.userId));
+  const createFirebase = async () => {
+    if(!window.confirm('교사 본인의 Google Cloud 프로젝트를 생성합니다. 기존 Cloudflare 신문 데이터는 변경되지 않습니다. Google에서 추가적인 프로젝트 관리 권한을 요청할 수 있습니다. 계속할까요?'))return;
+    setBusy(true);
+    try {
+      const item=await startTeacherFirebaseSetup({
+        clientId:GOOGLE_CLIENT_ID,ownerSub:session.userId,projectId,
+        displayName:'WePress - '+(session.schoolName||'교사 신문사'),
+        onProgress:setProgress
+      });
+      setConnection(item);
+      showToast('Firebase 프로젝트가 생성됐습니다. 학생 사용을 위한 보안 설정이 남아 있습니다.','success');
+    } catch(e) {
+      showToast('Firebase 생성 단계 확인: '+(e.message||'Google API 요청에 실패했습니다.'),'error');
+      setProgress('일부 단계만 완료됐을 수 있습니다. 입력한 프로젝트 ID를 Google Cloud에서 확인하세요.');
+    } finally {setBusy(false);}
+  };
+  return (
+    <section className="rounded-2xl border border-indigo-200 bg-indigo-50/60 p-4 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="font-extrabold text-sm text-indigo-950">교사 개인 Firebase · 전환 준비</div>
+          <p className="text-xs text-indigo-800 mt-1 break-keep">
+            공통 Cloudflare는 나이스 검색을 맡고, 향후 교사별 Firebase로 기사·신문 데이터를 분리합니다.
+          </p>
+        </div>
+        <button type="button" onClick={()=>setOpen(v=>!v)}
+          className="rounded-xl px-4 py-2 bg-white border border-indigo-200 text-indigo-900 font-bold text-xs">
+          {open?'설정 닫기':'내 Firebase 설정'}
+        </button>
+      </div>
+      {connection && (
+        <div className="rounded-lg bg-white border border-indigo-200 p-3 text-xs text-indigo-950 break-all">
+          <div className="font-bold">현재 브라우저에 등록된 프로젝트: {connection.projectId}</div>
+          <div className="mt-1 text-amber-800 font-semibold">프로젝트 생성 기록만 보관됨 · 실시간 신문 데이터는 아직 Cloudflare D1을 사용합니다.</div>
+        </div>
+      )}
+      {open && (
+        <div className="rounded-xl border border-indigo-200 bg-white p-4 space-y-3">
+          <h3 className="font-bold text-sm">1. WePress에서 바로 Firebase 프로젝트 만들기</h3>
+          <p className="text-xs text-slate-600 leading-relaxed break-keep">
+            별도 가입 절차 없이 현재 Google 계정으로 프로젝트 생성 API를 실행합니다.
+            Google에서 클라우드 관리 권한 동의가 추가로 필요하며, 프로젝트 생성 제한이나 조직 계정 정책에 따라 거절될 수 있습니다.
+            요청 전 관리 API가 Google OAuth 클라이언트에서 허용돼야 합니다.
+          </p>
+          <label className="block text-xs font-bold text-slate-700">새 프로젝트 ID (Google 전체에서 중복 불가)</label>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input type="text" maxLength={30} value={projectId} onChange={e=>setProjectId(e.target.value)}
+              placeholder="예: wepress-teacher-12345"
+              className="flex-1 min-w-0 rounded-lg border border-slate-300 p-2.5 text-sm font-mono" />
+            <button type="button" disabled={busy || !projectId.trim()} onClick={createFirebase}
+              className="rounded-lg bg-indigo-800 hover:bg-indigo-900 text-white px-4 py-2.5 text-xs font-extrabold disabled:opacity-50">
+              {busy?'Google 프로젝트 생성 중…':'내 프로젝트 생성·연결'}
+            </button>
+          </div>
+          {progress && <p role="status" className="text-xs text-indigo-800">{progress}</p>}
+          <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 leading-relaxed">
+            <strong>중요:</strong> 이 기능은 프로젝트 생성 API 시험 기능입니다. 자동 생성 후에도
+            Firestore 데이터베이스·인증·보안 규칙을 안전하게 구성하고 기존 D1 데이터를 이전·검증하기 전에는
+            학생 협업에 사용하지 않습니다. 생성된 프로젝트는 비용·서비스 약관이 적용될 수 있습니다.
+            연결 정보는 현재 브라우저에만 저장됩니다.
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function TeacherWorkspace({ session, db, setDb, showToast }) {
   const [selectedNewspaperId, setSelectedNewspaperId] = useState(null);
   const [addCount, setAddCount] = useState(1);
@@ -1701,6 +1775,7 @@ function TeacherWorkspace({ session, db, setDb, showToast }) {
 
   return (
     <div className="max-w-7xl w-full mx-auto px-4 py-8 space-y-8">
+      <TeacherFirebaseSetup session={session} showToast={showToast} />
       {/* 상단 요약 및 추가 코드 발급 바 */}
       <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div>
