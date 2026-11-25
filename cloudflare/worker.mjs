@@ -35,7 +35,7 @@ async function jsonBody(request) {
   const type = request.headers.get('content-type') || '';
   if(!type.includes('application/json')) throw fail('JSON 요청이 필요합니다.');
   const body=await request.text();
-  if(body.length>1_000_000)throw fail('요청 데이터가 너무 큽니다.',413);
+  if(body.length>3_000_000)throw fail('요청 데이터가 너무 큽니다.',413);
   return parse(body,{});
 }
 async function teacher(request,env,credentialOverride=null) {
@@ -138,6 +138,19 @@ async function createPapers(env,owner,input) {
   }
   return {newspapers:created};
 }
+async function articlesFor(env,npId,onlyAuthorId=null){
+  const rows=onlyAuthorId
+    ? (await env.DB.prepare('SELECT payload_json FROM newspaper_articles WHERE newspaper_id=? AND author_student_id=?').bind(npId,onlyAuthorId).all()).results
+    : (await env.DB.prepare('SELECT payload_json FROM newspaper_articles WHERE newspaper_id=?').bind(npId).all()).results;
+  return rows.map(x=>parse(x.payload_json,{}));
+}
+async function teacherArticles(env,papers){
+  const out=[];
+  for(const paper of papers){
+    if(paper.status!=='WRITING')out.push(...await articlesFor(env,paper.id));
+  }
+  return out;
+}
 async function teacherState(env,owner){
   const records=(await env.DB.prepare('SELECT * FROM newspapers WHERE teacher_sub=? ORDER BY created_at,id')
     .bind(owner.sub).all()).results;
@@ -156,7 +169,7 @@ async function teacherState(env,owner){
       });
     }
   }
-  return {newspapers:papers,students};
+  return {newspapers:papers,students,articles:await teacherArticles(env,papers)};
 }
 async function joinStudent(env,input) {
   const school=String(input.schoolId||'');
@@ -182,9 +195,12 @@ async function studentState(env,person){
     }else record.members=await members(env,paper.id);
     papers.push(record);
   }
+  const allArticles=person.newspaper_id ? await articlesFor(env,person.newspaper_id) : [];
+  const joined=nps.find(p=>p.id===person.newspaper_id);
+  const accessible=joined?.status==='WRITING' ? allArticles.filter(a=>a.authorId===person.id) : allArticles;
   return {student:{id:person.id,schoolId:person.school_id,name:person.name,grade:person.grade,classNum:person.class_num,
     newspaperId:person.newspaper_id,assignedNewspaperId:person.assigned_newspaper_id},
-    newspapers:papers};
+    newspapers:papers,articles:accessible};
 }
 async function recordEvent(env,np,kind,message){
   await env.DB.prepare('INSERT INTO publication_events(newspaper_id,school_id,kind,message) VALUES(?,?,?,?)')
@@ -254,6 +270,122 @@ async function main(request,env){
     await env.DB.prepare("UPDATE newspapers SET status='REVIEW' WHERE id=?").bind(np.id).run();
     await recordEvent(env,np,'REQUEST','학생 편집장이 교사에게 발간을 요청했습니다.');
     return {status:'REVIEW'};
+  }
+  if(request.method==='POST'&&p==='/api/v1/student/article'){
+    const person=await student(request,env),body=await jsonBody(request);
+    const np=await env.DB.prepare('SELECT * FROM newspapers WHERE id=?').bind(person.newspaper_id).first();
+    if(!np||!['WRITING','EDITING','REVISION'].includes(np.status))throw fail('현재 원고를 수정할 수 없습니다.',409);
+    if(!await env.DB.prepare('SELECT 1 FROM newspaper_members WHERE newspaper_id=? AND student_id=?')
+      .bind(np.id,person.id).first())throw fail('신문사 소속 학생이 아닙니다.',403);
+    const article=body.article;
+    if(!article||typeof article.title!=='string'||typeof article.content!=='string'||article.title.length>200||
+      article.content.length>12000||article.authorId!==person.id||article.newspaperId!==np.id)throw fail('원고 내용이 올바르지 않습니다.');
+    const old=await env.DB.prepare('SELECT author_student_id FROM newspaper_articles WHERE id=?').bind(article.id).first();
+    if(old&&old.author_student_id!==person.id)throw fail('다른 학생의 기사입니다.',403);
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO newspaper_articles(id,newspaper_id,author_student_id,payload_json) VALUES(?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET payload_json=excluded.payload_json,updated_at=CURRENT_TIMESTAMP`)
+        .bind(article.id,np.id,person.id,JSON.stringify(article)),
+      env.DB.prepare('UPDATE newspapers SET version=version+1 WHERE id=?').bind(np.id)
+    ]);
+    return {ok:true};
+  }
+  if(request.method==='POST'&&p==='/api/v1/student/stage'){
+    const person=await student(request,env);
+    const np=await env.DB.prepare('SELECT * FROM newspapers WHERE id=?').bind(person.newspaper_id).first();
+    if(!np||np.status!=='WRITING')throw fail('현재 단계는 변경할 수 없습니다.',409);
+    const editor=await env.DB.prepare('SELECT 1 FROM newspaper_members WHERE newspaper_id=? AND student_id=? AND is_editor=1')
+      .bind(np.id,person.id).first();
+    if(!editor)throw fail('편집장만 지면 편집을 시작할 수 있습니다.',403);
+    await env.DB.prepare("UPDATE newspapers SET status='EDITING' WHERE id=?").bind(np.id).run();
+    await recordEvent(env,np,'EDITING','신문사가 지면 편집 단계로 전환되었습니다.');
+    return {status:'EDITING'};
+  }
+  if(request.method==='POST'&&p==='/api/v1/student/layout'){
+    const person=await student(request,env),body=await jsonBody(request);
+    const np=await env.DB.prepare('SELECT * FROM newspapers WHERE id=?').bind(person.newspaper_id).first();
+    if(!np||!['EDITING','REVISION'].includes(np.status))throw fail('현재 지면을 편집할 수 없습니다.',409);
+    const editor=await env.DB.prepare('SELECT 1 FROM newspaper_members WHERE newspaper_id=? AND student_id=? AND is_editor=1')
+      .bind(np.id,person.id).first();
+    if(!editor)throw fail('편집장만 지면을 바꿀 수 있습니다.',403);
+    if(!Array.isArray(body.layoutItems)||body.layoutItems.length>60)throw fail('지면 편집 정보가 올바르지 않습니다.');
+    const layoutItems=body.layoutItems.map(l=>({
+      id:String(l.id).slice(0,90),articleId:String(l.articleId).slice(0,90),
+      x:Math.max(0,Math.min(2000,Number(l.x)||0)),y:Math.max(0,Math.min(3000,Number(l.y)||0)),
+      width:Math.max(40,Math.min(2000,Number(l.width)||0)),height:Math.max(40,Math.min(3000,Number(l.height)||0))
+    }));
+    const record=paperRecord(np);
+    record.layoutItems=layoutItems;
+    for(const key of ['styleId','paperId','fontColor','title','publishDate','participants'])
+      if(typeof body[key]==='string' && body[key].length<200)record[key]=body[key];
+    await env.DB.prepare('UPDATE newspapers SET payload_json=?,version=version+1 WHERE id=?')
+      .bind(JSON.stringify(record),np.id).run();
+    return {ok:true};
+  }
+  if(request.method==='POST'&&p==='/api/v1/student/transfer-editor'){
+    const person=await student(request,env),body=await jsonBody(request);
+    const np=await env.DB.prepare('SELECT * FROM newspapers WHERE id=?').bind(person.newspaper_id).first();
+    if(!np||np.status==='PUBLISHED'||np.status==='REVIEW')throw fail('편집장을 변경할 수 없는 단계입니다.',409);
+    const self=await env.DB.prepare('SELECT 1 FROM newspaper_members WHERE newspaper_id=? AND student_id=? AND is_editor=1')
+      .bind(np.id,person.id).first();
+    const next=await env.DB.prepare('SELECT 1 FROM newspaper_members WHERE newspaper_id=? AND student_id=?')
+      .bind(np.id,body.nextEditorId).first();
+    if(!self||!next)throw fail('편집장만 모둠원에게 권한을 이양할 수 있습니다.',403);
+    await env.DB.batch([
+      env.DB.prepare('UPDATE newspaper_members SET is_editor=0 WHERE newspaper_id=?').bind(np.id),
+      env.DB.prepare('UPDATE newspaper_members SET is_editor=1 WHERE newspaper_id=? AND student_id=?')
+        .bind(np.id,body.nextEditorId)
+    ]);
+    const record=paperRecord(np);record.editorId=body.nextEditorId;record.lastEditorId=body.nextEditorId;
+    await env.DB.prepare('UPDATE newspapers SET payload_json=? WHERE id=?').bind(JSON.stringify(record),np.id).run();
+    return {ok:true};
+  }
+  if(request.method==='POST'&&p==='/api/v1/teacher/stage'){
+    const owner=await teacher(request,env),body=await jsonBody(request);
+    const np=await requireNewspaperTeacher(env,owner,body.newspaperId);
+    if(np.status!=='WRITING')throw fail('기사 작성 단계에서만 전환할 수 있습니다.',409);
+    await env.DB.prepare("UPDATE newspapers SET status='EDITING' WHERE id=?").bind(np.id).run();
+    return {status:'EDITING'};
+  }
+  if(request.method==='POST'&&p==='/api/v1/teacher/revision'){
+    const owner=await teacher(request,env),body=await jsonBody(request);
+    const np=await requireNewspaperTeacher(env,owner,body.newspaperId);
+    if(np.status!=='REVIEW')throw fail('발간 요청이 도착했을 때 수정 요청할 수 있습니다.',409);
+    const text=String(body.content||'').trim();if(!text||text.length>2000)throw fail('메모를 2000자 이내로 입력해주세요.');
+    const rec=paperRecord(np);rec.memos=[...(rec.memos||[]),{
+      id:id('MEMO'),teacherName:rec.teacherName,content:text,
+      targetX:Number(body.targetX)||0,targetY:Number(body.targetY)||0,status:'ACTIVE'}];
+    await env.DB.prepare("UPDATE newspapers SET status='REVISION',payload_json=? WHERE id=?")
+      .bind(JSON.stringify(rec),np.id).run();
+    await recordEvent(env,np,'REVISION','선생님이 신문사에 지면 수정 요청을 보냈습니다.');
+    return {status:'REVISION',memos:rec.memos};
+  }
+  if(request.method==='POST'&&p==='/api/v1/teacher/edit-article'){
+    const owner=await teacher(request,env),body=await jsonBody(request);
+    const np=await requireNewspaperTeacher(env,owner,body.newspaperId);
+    if(!['EDITING','REVIEW','REVISION','PUBLISHED'].includes(np.status))throw fail('현재 기사를 수정할 수 없습니다.',409);
+    if(!['title','content','subtitle'].includes(body.field))throw fail('수정할 수 없는 원고 항목입니다.');
+    const current=await env.DB.prepare('SELECT * FROM newspaper_articles WHERE id=? AND newspaper_id=?')
+      .bind(body.articleId,np.id).first();
+    if(!current)throw fail('기사가 없습니다.',404);
+    const item=parse(current.payload_json,{});
+    const value=String(body.value||'');
+    if(value.length>(body.field==='content'?12000:200))throw fail('너무 긴 원고 내용입니다.');
+    item[body.field]=value;
+    await env.DB.prepare('UPDATE newspaper_articles SET payload_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?')
+      .bind(JSON.stringify(item),body.articleId).run();
+    return {ok:true};
+  }
+  if(request.method==='POST'&&p==='/api/v1/teacher/edit-layout'){
+    const owner=await teacher(request,env),body=await jsonBody(request);
+    const np=await requireNewspaperTeacher(env,owner,body.newspaperId);
+    if(!['EDITING','REVIEW','REVISION','PUBLISHED'].includes(np.status))throw fail('지면을 수정할 수 없습니다.',409);
+    if(!['x','y','width','height'].includes(body.field))throw fail('수정할 수 없는 지면 정보입니다.');
+    const rec=paperRecord(np);
+    rec.layoutItems=(rec.layoutItems||[]).map(x=>x.articleId===body.articleId
+      ? {...x,[body.field]:Math.max(0,Math.min(3000,Number(body.value)||0))}:x);
+    await env.DB.prepare('UPDATE newspapers SET payload_json=? WHERE id=?').bind(JSON.stringify(rec),np.id).run();
+    return {ok:true};
   }
   if(request.method==='POST'&&p==='/api/v1/teacher/final-publish'){
     const owner=await teacher(request,env),body=await jsonBody(request),np=await requireNewspaperTeacher(env,owner,body.newspaperId);
