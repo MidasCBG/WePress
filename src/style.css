@@ -1,0 +1,16 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+:root{font-family:'Pretendard Variable',Pretendard,'Noto Sans KR',ui-sans-serif,system-ui,sans-serif;font-synthesis:none}
+html{font-size:clamp(14px,0.6vw + 10px,18px)}
+body{margin:0;min-width:320px}
+@layer utilities{
+  .text-xs{font-size:clamp(11px,0.78vw + 3px,14px)}
+  .text-sm{font-size:clamp(12px,0.88vw + 3px,16px)}
+  .text-base{font-size:clamp(14px,1.02vw + 3px,19px)}
+  .text-lg{font-size:clamp(16px,1.22vw + 3px,22px)}
+  .text-xl{font-size:clamp(18px,1.48vw + 3px,27px)}
+  .text-2xl{font-size:clamp(21px,1.9vw + 3px,34px)}
+  .text-3xl{font-size:clamp(25px,2.3vw + 3px,42px)}
+}
+@media(max-width:640px){input,textarea,select{font-size:max(16px,1rem)}}
