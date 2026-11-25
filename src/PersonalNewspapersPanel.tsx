@@ -5,6 +5,7 @@ import {
   type PersonalNewspaper, type ClassFolder,
 } from './lib/personalFirestore';
 import { getFirebaseConnection } from './lib/firebaseProvisioning';
+import {createStudentInvitation,makeInvitationLink} from './lib/personalInvitations';
 
 /**
  * Transitional teacher-only personal data view.
@@ -29,6 +30,7 @@ export default function PersonalNewspapersPanel({
   const [selectedFolder,setSelectedFolder]=useState('');
   const [count,setCount]=useState('2');
   const [busy,setBusy]=useState(false);
+  const [inviteBusy,setInviteBusy]=useState<string|null>(null);
   const pendingRef=useRef<string|null>(null);
   const connect=useCallback(async()=>{
     const connection=getFirebaseConnection(session.userId);
@@ -51,6 +53,23 @@ export default function PersonalNewspapersPanel({
       setReady(false);
       showToast('개인 저장 공간 확인 실패: '+e.message,'error');
     }finally{setBusy(false);}
+  };
+  const invite=async(paper:PersonalNewspaper)=>{
+    if(inviteBusy)return;
+    setInviteBusy(paper.id);
+    try{
+      const ctx=await connect();
+      const connection=getFirebaseConnection(session.userId);
+      if(!connection)throw Error('프로젝트 연결 정보를 찾지 못했습니다.');
+      const id=await createStudentInvitation(ctx,paper.id,24);
+      const link=makeInvitationLink(connection,ctx.uid,id);
+      try{await navigator.clipboard.writeText(link);
+        showToast('일회용 학생 초대 링크를 복사했습니다. 24시간 동안 사용할 수 있습니다.','success');
+      }catch{
+        window.prompt('학생에게 전달할 일회용 초대 링크를 복사해 주세요.',link);
+      }
+    }catch(e:any){showToast('초대 링크 발급 실패: '+e.message,'error');}
+    finally{setInviteBusy(null);}
   };
   const create=async()=>{
     if(busy)return;
@@ -90,7 +109,7 @@ export default function PersonalNewspapersPanel({
       </div>
       <p className="text-xs text-slate-600 leading-relaxed">
         개인 Firestore에 저장된 신문사 수량을 확인합니다. 현재는 학생 입장과 기사 공동 작성에 연결되지 않은
-        교사 전용 보관함입니다. 기존 신문사 관리 화면과 별도로 동작합니다.
+        교사 전용 보관함입니다. 신문사별 일회용 초대 링크로 학생이 자신만의 기사를 저장할 수 있습니다. 기존 신문 제작실과 별개로 동작합니다.
       </p>
       <div className="flex flex-wrap gap-2 items-center">
         <button type="button" disabled={busy} onClick={refresh}
@@ -120,9 +139,14 @@ export default function PersonalNewspapersPanel({
           <ShieldCheck className="w-4 h-4"/> 선택한 학급 보관함 {papers.filter(p=>p.classFolderId===selectedFolder).length}개 · 이 학교 전체 {papers.length}개
         </p>
         <div className="flex flex-wrap gap-2">
-          {papers.filter(p=>p.classFolderId===selectedFolder).map(p=><span key={p.id} className="px-3 py-1.5 text-xs rounded-lg bg-indigo-50 border border-indigo-100 text-indigo-900">
-            {p.title}
-          </span>)}
+          {papers.filter(p=>p.classFolderId===selectedFolder).map(p=><div key={p.id}
+            className="flex flex-wrap items-center gap-2 px-3 py-1.5 text-xs rounded-lg bg-indigo-50 border border-indigo-100 text-indigo-900">
+            <span>{p.title}</span>
+            <button type="button" disabled={!!inviteBusy} onClick={()=>invite(p)}
+              className="rounded-lg bg-white border border-indigo-200 px-2 py-1 text-xs font-bold disabled:opacity-40">
+              {inviteBusy===p.id?'발급 중…':'학생 일회용 초대 링크'}
+            </button>
+          </div>)}
           {!papers.some(p=>p.classFolderId===selectedFolder)&&<span className="text-xs text-slate-500">선택한 학급 보관함에 아직 신문사가 없습니다.</span>}
         </div>
       </div>}
