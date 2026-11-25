@@ -152,6 +152,8 @@ test('one-use anonymous invitation only grants own article in one newspaper',asy
   await assertSucceeds(getDoc(doc(student,...teacherRoot,'newspapers',paperId)));
   await assertFails(getDoc(doc(student,...teacherRoot,'newspapers','another-paper')));
   const article=doc(student,...teacherRoot,'newspapers',paperId,'articles','student-invited');
+  const empty=await assertSucceeds(getDoc(article));
+  assert.equal(empty.exists(),false);
   await assertSucceeds(setDoc(article,{
     authorUid:'student-invited',title:'Hello class',content:'My own article',
     submitted:false,updatedAt:serverTimestamp()
@@ -168,6 +170,8 @@ test('one-use anonymous invitation only grants own article in one newspaper',asy
     active:true,expiresAt
   }));
   await assertFails(getDoc(doc(other,...teacherRoot,'newspapers',paperId)));
+  await updateDoc(paper,{status:'PUBLISHED'});
+  await assertFails(updateDoc(article,{title:'Unauthorized after publication',updatedAt:serverTimestamp()}));
   await updateDoc(doc(ownerDb,...teacherRoot,'studentAccess','student-invited'),{active:false});
   await assertFails(getDoc(doc(student,...teacherRoot,'newspapers',paperId)));
 });
