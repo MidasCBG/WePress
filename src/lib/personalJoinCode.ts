@@ -29,3 +29,16 @@ export async function confirmStudentNewspaperCode(
     throw error;
   }
 }
+
+/** Classroom confirmation is a routing guard, not proof of student identity.
+ * Students must still claim an authorized one-use invitation before this check.
+ */
+export function matchesInvitedClass(
+  expected:{grade:number;classNum:number}|null|undefined,
+  grade:unknown,classNum:unknown
+):boolean{
+  return !!expected && Number.isInteger(expected.grade) &&
+    Number.isInteger(expected.classNum) &&
+    Number.isInteger(Number(grade)) && Number.isInteger(Number(classNum)) &&
+    Number(grade)===expected.grade && Number(classNum)===expected.classNum;
+}
