@@ -694,6 +694,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
   const filteredSchools = activeQuery.length >= 2 ? remoteSchools : [];
 
   const handleSchoolSearchKeyDown = (e) => {
+    if (e.key === 'Escape') { setSchoolDropdownOpen(false); return; }
     if (e.key === 'Enter') {
       e.preventDefault();
       const trimmed = schoolQuery.trim();
@@ -943,6 +944,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
                   }}
                   onFocus={() => { if (schoolQuery.trim().length >= 2 && !selectedSchool) setSchoolDropdownOpen(true); }}
                   onKeyDown={handleSchoolSearchKeyDown}
+                  onBlur={() => setSchoolDropdownOpen(false)}
                   placeholder="예: 학교 이름 두 글자 이상 입력"
                   className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-stone-900"
                   aria-expanded={schoolDropdownOpen && schoolQuery.trim().length >= 2}
