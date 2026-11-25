@@ -2,7 +2,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { collection, doc, getDoc, getDocs, setDoc, updateDoc, Timestamp, serverTimestamp } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, setDoc, updateDoc, onSnapshot, Timestamp, serverTimestamp } from 'firebase/firestore';
 import { ownerPinnedRules, isDefaultDenyRules } from '../src/lib/firebaseFirestoreSetup';
 import { assertNewspaperCount, createPersonalNewspapers, savePersonalArticle, listPersonalArticles, savePersonalLayout, validateClassFolder } from '../src/lib/personalFirestore';
 import {initialLayout,loadEditorialSnapshot,saveEditorialLayout,publishEditorial,validateLayout,correctEditorialArticle,requestArticleRevision} from '../src/lib/personalEditorial';
@@ -1025,4 +1025,98 @@ test('actual A4 print preflight detects clipped masthead and newspaper articles'
   assert.match(printOverflowMessage(report),/1개 기사/);
   assert.deepEqual(inspectRenderedNewspaper(null),{mastheadOverflow:false,articleIds:[]});
   assert.equal(printOverflowMessage({mastheadOverflow:false,articleIds:[]}), '');
+});
+
+test('two independent student clients see editor status and only the committed layout',async()=>{
+  const teacher=env.authenticatedContext('teacher-uid-a',
+    {firebase:{sign_in_provider:'google.com'}}).firestore();
+  const editorDb=env.authenticatedContext('stage2-editor',
+    {firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const peerDbA=env.authenticatedContext('stage2-peer-a',
+    {firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const peerDbB=env.authenticatedContext('stage2-peer-b',
+    {firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const teacherCtx={uid:'teacher-uid-a',projectId,db:teacher,
+    user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(teacherCtx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',teacherName:'Teacher',
+    teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  const root=['teachers','teacher-uid-a'] as const;
+  const expiry=Timestamp.fromMillis(Date.now()+86400000);
+  for(const uid of ['stage2-editor','stage2-peer-a','stage2-peer-b']){
+    await setDoc(doc(teacher,...root,'studentAccess',uid),{
+      invitationId:uid+'-invite',newspaperId:paper.id,
+      active:true,expiresAt:expiry
+    });
+    await setDoc(doc(teacher,...root,'newspapers',paper.id,'articles',uid),{
+      authorUid:uid,title:'Article '+uid,content:'기사 내용 '+uid,
+      submitted:true,updatedAt:serverTimestamp()
+    });
+  }
+  const original=await loadEditorialSnapshot(teacherCtx,paper.id);
+  let slots=createNewspaperSlots(4);
+  slots=assignArticle(slots,'stage2-editor','slot-1');
+  slots=assignArticle(slots,'stage2-peer-a','slot-2');
+  slots=assignArticle(slots,'stage2-peer-b','slot-3');
+  await saveEditorialLayout(teacherCtx,paper.id,slotArticles(slots),
+    original.version,defaultDesign('함께 만드는 신문'),slots);
+  const saved=await loadEditorialSnapshot(teacherCtx,paper.id);
+  const preview=buildSharedPreview(saved.articles,saved.items,
+    saved.design,saved.slots,saved.version);
+  await updateDoc(doc(teacher,...root,'publicPapers',paper.id),{
+    sharePreview:true,editorPreview:preview
+  });
+  const editor={uid:'stage2-editor',db:editorDb,paperId:paper.id,
+    link:{teacherUid:'teacher-uid-a'}} as any;
+  await electSelfAsEditor(editor);
+
+  const subscribers=[peerDbA,peerDbB].map(db=>{
+    let assignment:any=null;
+    let committed:any=null;
+    const errors:string[]=[];
+    const stopAssignment=onSnapshot(doc(db,...root,'editorAssignments',paper.id),
+      snap=>{assignment=snap.exists()?snap.data():null;},
+      err=>errors.push('assignment: '+err.message));
+    const stopCommitted=onSnapshot(doc(db,...root,'editorViews',paper.id),
+      snap=>{committed=snap.exists()?snap.data():null;},
+      err=>errors.push('layout: '+err.message));
+    return {
+      read:()=>({assignment,committed,errors}),
+      close:()=>{stopAssignment();stopCommitted();}
+    };
+  });
+  const until=async(predicate:()=>boolean)=>{
+    const deadline=Date.now()+12000;
+    while(Date.now()<deadline){
+      if(predicate())return;
+      await new Promise(resolve=>setTimeout(resolve,50));
+    }
+    throw Error('Two-client realtime subscription did not converge');
+  };
+  try{
+    await until(()=>subscribers.every(s=>s.read().assignment?.editorUid==='stage2-editor'));
+    assert.ok(subscribers.every(s=>s.read().committed===null));
+    await beginEditorSession(editor);
+    await until(()=>subscribers.every(s=>editingIsActive(s.read().assignment)));
+    // No layout write occurs as the editor drags/resizes only on the local device.
+    assert.ok(subscribers.every(s=>s.read().committed===null));
+    const newDesign={...saved.design,masthead:{
+      ...saved.design.masthead,tagline:'학생 편집장이 공유한 신문'
+    }};
+    const swapped=assignArticle(slots,'stage2-editor','slot-2');
+    await commitEditorDesign(editor,preview,swapped,newDesign,saved.version,0);
+    await until(()=>subscribers.every(s=>s.read().committed?.revision===1 &&
+      !editingIsActive(s.read().assignment)));
+    for(const subscriber of subscribers){
+      const state=subscriber.read();
+      assert.deepEqual(state.errors,[]);
+      const visible=normalizeSharedView(preview,state.committed);
+      assert.equal(visible.slots?.[0].articleId,'stage2-peer-a');
+      assert.equal(visible.masthead.tagline,'학생 편집장이 공유한 신문');
+      assert.equal(state.committed.revision,1);
+    }
+  }finally{
+    subscribers.forEach(subscriber=>subscriber.close());
+  }
 });
