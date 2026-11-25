@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FolderKanban, RefreshCw, Plus, ShieldCheck } from 'lucide-react';
 import {
   connectTeacherFirestore, listPersonalNewspapers, createPersonalNewspapers, listClassFolders,
+  verifyPersonalNewspaperJoin,
   type PersonalNewspaper, type ClassFolder,
 } from './lib/personalFirestore';
 import { getFirebaseConnection } from './lib/firebaseProvisioning';
@@ -32,6 +33,8 @@ export default function PersonalNewspapersPanel({
   const [count,setCount]=useState('2');
   const [busy,setBusy]=useState(false);
   const [inviteBusy,setInviteBusy]=useState<string|null>(null);
+  const [joinCheckBusy,setJoinCheckBusy]=useState<string|null>(null);
+  const [joinCheckResult,setJoinCheckResult]=useState<Record<string,string>>({});
   const [reviewPaper,setReviewPaper]=useState<PersonalNewspaper|null>(null);
   const pendingRef=useRef<string|null>(null);
   const connect=useCallback(async()=>{
@@ -59,6 +62,20 @@ export default function PersonalNewspapersPanel({
   useEffect(()=>{
     if(getFirebaseConnection(session.userId)?.status==='READY')void refresh();
   },[refresh,session.userId]);
+  const verifyJoin=async(paper:PersonalNewspaper)=>{
+    if(joinCheckBusy)return;
+    setJoinCheckBusy(paper.id);
+    try{
+      const ctx=await connect();
+      const status=await verifyPersonalNewspaperJoin(ctx,paper);
+      const result=`입장 준비 확인: ${status.year}학년도 ${status.grade}학년 ${status.classNum}반 · 코드 ${status.code}`;
+      setJoinCheckResult(previous=>({...previous,[paper.id]:result}));
+      showToast(result+' (학생 계정 실제 접속 확인은 별도)','success');
+    }catch(e:any){
+      setJoinCheckResult(previous=>({...previous,[paper.id]:'점검 실패: '+e.message}));
+      showToast('신문사 입장 설정 점검 실패: '+e.message,'error');
+    }finally{setJoinCheckBusy(null);}
+  };
   const invite=async(paper:PersonalNewspaper)=>{
     if(inviteBusy)return;
     setInviteBusy(paper.id);
@@ -160,6 +177,11 @@ export default function PersonalNewspapersPanel({
               className="rounded-lg bg-white border border-indigo-200 px-2 py-1 text-xs font-bold">
               원고 검토·발간
             </button>
+            <button type="button" disabled={!!joinCheckBusy} onClick={()=>void verifyJoin(p)}
+              className="rounded-lg bg-white border border-indigo-200 px-2 py-1 text-xs font-bold disabled:opacity-40">
+              {joinCheckBusy===p.id?'점검 중…':'입장 설정 점검'}
+            </button>
+            {joinCheckResult[p.id]&&<span role="status" className="text-[11px] text-indigo-900">{joinCheckResult[p.id]}</span>}
             <button type="button" disabled={!!inviteBusy} onClick={()=>invite(p)}
               className="rounded-lg bg-white border border-indigo-200 px-2 py-1 text-xs font-bold disabled:opacity-40">
               {inviteBusy===p.id?'발급 중…':'학생 일회용 초대 링크'}
