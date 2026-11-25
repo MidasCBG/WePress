@@ -37,9 +37,25 @@ export function validateBackup(input: any, schoolId: string) {
 }
 
 export function mergeBackup(db: any, backup: any, newspaperId: string) {
-  const edit = {...backup.newspaper, id:newspaperId};
-  const articles = backup.articles.map((item: any) => ({...item, newspaperId}));
-  const surveys = backup.surveys.map((item: any) => ({...item, newspaperId}));
+  const original=db.newspapers.find((n:any)=>n.id===newspaperId);
+  if(!original)throw Error('현재 신문사를 찾지 못했습니다.');
+  // Import ONLY editable content. Never overwrite membership, access codes, school, owner or publication decisions.
+  const articleIdMap=new Map<string,string>();
+  for(const a of backup.articles) articleIdMap.set(a.id, 'ART-'+crypto.randomUUID());
+  const edit = {
+    ...original,
+    styleId:backup.newspaper.styleId,
+    paperId:backup.newspaper.paperId,
+    fontColor:backup.newspaper.fontColor,
+    publishDate:backup.newspaper.publishDate,
+    layoutItems:backup.newspaper.layoutItems.map((i:any)=>({
+      ...i,id:'LAY-'+crypto.randomUUID(),articleId:articleIdMap.get(i.articleId)||i.articleId
+    }))
+  };
+  const articles = backup.articles.map((item: any) => ({
+    ...item,id:articleIdMap.get(item.id),newspaperId
+  }));
+  const surveys = []; // Do not import student survey identities or responses into a different class.
   return {
     ...db,
     newspapers: db.newspapers.map((n: any) => n.id === newspaperId ? edit : n),
@@ -135,7 +151,7 @@ export async function saveDriveBackup(backup:any, token:string) {
 
 export async function listDriveBackups(token:string) {
   const q="mimeType = 'application/json' and trashed = false and appProperties has { key='wepress' and value='editable' }";
-  const url='https://www.googleapis.com/drive/v3/files?q='+encodeURIComponent(q)+'&fields='+encodeURIComponent('nextPageToken,files(id,name,createdTime)')+'&page_size=100';
+  const url='https://www.googleapis.com/drive/v3/files?q='+encodeURIComponent(q)+'&fields='+encodeURIComponent('nextPageToken,files(id,name,createdTime)')+'&pageSize=100';
   const r=await driveRequest(url,token);
   return (await r.json()).files || [];
 }
