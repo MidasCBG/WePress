@@ -531,8 +531,13 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     }`}</style>
     {data&&<div id="wepress-personal-print" aria-hidden="true" className="text-stone-950">
       <header className="border-b-4 border-stone-800 pb-3 mb-5">
-        <h1 className="font-serif font-black text-3xl text-center">{data.title}</h1>
-        <p className="text-center text-xs mt-2">WePress · 원고 모음 인쇄본 · {new Date().toLocaleDateString('ko-KR')}</p>
+        <div className="flex items-center justify-center gap-3">
+          {data.design.masthead.logoDataUrl&&<img src={data.design.masthead.logoDataUrl} alt="신문 마크"
+            style={{width:'18mm',height:'18mm',objectFit:'contain'}}/>}
+          <h1 className="font-serif font-black text-3xl text-center">{data.design.masthead.paperTitle||data.title}</h1>
+        </div>
+        <p className="text-center text-xs mt-2">발간일 {data.design.masthead.date||new Date().toLocaleDateString('ko-KR')}
+          {data.design.masthead.publishers&&' · 발간 '+data.design.masthead.publishers}</p>
       </header>
       <div className="paper-articles">
         {printArticles.map(a=><article key={a.id} className="paper-story">
