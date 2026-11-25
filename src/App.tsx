@@ -14,6 +14,7 @@ import {storeConnectionInDrive, restoreConnectionFromDrive} from './lib/firebase
 import {connectTeacherFirestore, listPersonalNewspapers, verifyPersonalFirestoreWrites} from './lib/personalFirestore';
 import {preparePersonalFirestore} from './lib/firebaseFirestoreSetup';
 import PersonalClassFolders, {StorageTip} from './PersonalClassFolders';
+import PersonalNewspapersPanel from './PersonalNewspapersPanel';
 import {draftKey, loadStudentDraft, saveStudentDraft, clearStudentDraft, approximateRequestLength, compressArticleImage, downloadStudentDraft, parseStudentBackup, ARTICLE_REQUEST_MAX_CHARS} from './lib/studentDraft';
 
 // ============================================================================
@@ -1977,6 +1978,7 @@ function TeacherWorkspace({ session, db, setDb, showToast }) {
   return (
     <div className="max-w-7xl w-full mx-auto px-4 py-8 space-y-8">
       <TeacherFirebaseSetup session={session} showToast={showToast} />
+      <PersonalNewspapersPanel session={session} showToast={showToast} />
       {/* 상단 요약 및 추가 코드 발급 바 */}
       <div className="bg-white rounded-3xl border border-slate-200 p-6 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div>
