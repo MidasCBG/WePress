@@ -1,0 +1,118 @@
+import React, { useCallback, useRef, useState } from 'react';
+import { FolderKanban, RefreshCw, Plus, ShieldCheck } from 'lucide-react';
+import {
+  connectTeacherFirestore, listPersonalNewspapers, createPersonalNewspapers,
+  type PersonalNewspaper,
+} from './lib/personalFirestore';
+import { getFirebaseConnection } from './lib/firebaseProvisioning';
+
+/**
+ * Transitional teacher-only personal data view.
+ *
+ * Never expose codes to students until the separate, authenticated student
+ * invitation gateway is deployed. This panel must not replace the existing
+ * classroom joining flow or imply collaboration is active.
+ */
+export default function PersonalNewspapersPanel({
+  session,showToast,
+}:{
+  session:{
+    userId:string;googleCredential?:string;googleEmail?:string;
+    schoolId:string;name:string;teacherType:string;grade?:number|null;
+    classNum?:number|null;grades?:number[];subjects?:string[];
+  };
+  showToast:(message:string,kind:string)=>void;
+}){
+  const [ready,setReady]=useState(false);
+  const [papers,setPapers]=useState<PersonalNewspaper[]>([]);
+  const [count,setCount]=useState('2');
+  const [busy,setBusy]=useState(false);
+  const pendingRef=useRef<string|null>(null);
+  const connect=useCallback(async()=>{
+    const connection=getFirebaseConnection(session.userId);
+    if(!connection||connection.status!=='READY')
+      throw Error('개인 데이터베이스의 보안 설정을 먼저 완료해 주세요.');
+    if(!session.googleCredential)
+      throw Error('교사 Google 로그인이 필요합니다.');
+    return connectTeacherFirestore(connection,session.googleCredential,session.googleEmail);
+  },[session.userId,session.googleCredential,session.googleEmail]);
+  const refresh=async()=>{
+    setBusy(true);
+    try{
+      const ctx=await connect();
+      setPapers((await listPersonalNewspapers(ctx)).filter(x=>x.schoolId===session.schoolId));
+      setReady(true);
+    }catch(e:any){
+      setReady(false);
+      showToast('개인 저장 공간 확인 실패: '+e.message,'error');
+    }finally{setBusy(false);}
+  };
+  const create=async()=>{
+    if(busy)return;
+    const number=Number(count);
+    if(!Number.isInteger(number)||number<1||number>20){
+      showToast('추가할 신문사 수는 1~20 사이의 정수여야 합니다.','error');return;
+    }
+    if(!window.confirm('개인 Firestore에 신문사 '+number+'개를 새로 만듭니다. 기존 학생 접속 서비스에는 아직 공개되지 않습니다. 계속할까요?'))return;
+    setBusy(true);
+    const requestId=pendingRef.current||crypto.randomUUID();
+    pendingRef.current=requestId;
+    try{
+      const ctx=await connect();
+      const created=await createPersonalNewspapers(ctx,{
+        schoolId:session.schoolId,teacherName:session.name,
+        teacherType:session.teacherType,grade:session.grade,
+        classNum:session.classNum,grades:session.grades,subjects:session.subjects,
+      },number,requestId);
+      if(created.length!==number)throw Error('요청 수량과 응답 결과가 다릅니다.');
+      setPapers((await listPersonalNewspapers(ctx)).filter(x=>x.schoolId===session.schoolId));
+      pendingRef.current=null;
+      setReady(true);
+      showToast('개인 저장 공간에 '+number+'개 생성 확인 완료','success');
+    }catch(e:any){
+      // Keep the request identifier for retry, so a network timeout cannot
+      // create duplicate documents when the earlier request did commit.
+      showToast('저장 실패 또는 결과 확인 필요: '+e.message+' (재시도 시 같은 요청 ID 유지)','error');
+    }finally{setBusy(false);}
+  };
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
+      <div className="flex items-center gap-2">
+        <FolderKanban className="w-5 h-5 text-indigo-700"/>
+        <h3 className="font-extrabold text-sm text-slate-900">개인 저장 공간의 신문사</h3>
+        <span className="text-[10px] bg-amber-100 text-amber-900 px-2 py-1 rounded-full">교사 전용</span>
+      </div>
+      <p className="text-xs text-slate-600 leading-relaxed">
+        개인 Firestore에 저장된 신문사 수량을 확인합니다. 현재는 학생 입장과 기사 공동 작성에 연결되지 않은
+        교사 전용 보관함입니다. 기존 신문사 관리 화면과 별도로 동작합니다.
+      </p>
+      <div className="flex flex-wrap gap-2 items-center">
+        <button type="button" disabled={busy} onClick={refresh}
+          className="inline-flex gap-1 items-center rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold disabled:opacity-40">
+          <RefreshCw className="w-4 h-4"/> 개인 신문사 목록 확인
+        </button>
+        <label className="text-xs text-slate-700 font-bold">
+          추가 수
+          <input type="number" min="1" max="20" value={count}
+            onChange={e=>{setCount(e.target.value);pendingRef.current=null;}}
+            className="ml-2 w-16 border border-slate-300 rounded-lg px-2 py-2"/>
+        </label>
+        <button type="button" disabled={busy} onClick={create}
+          className="inline-flex gap-1 items-center rounded-lg bg-indigo-800 text-white px-3 py-2 text-xs font-bold disabled:opacity-40">
+          <Plus className="w-4 h-4"/> 개인 보관함에 추가
+        </button>
+      </div>
+      {ready&&<div aria-live="polite" className="space-y-2">
+        <p className="flex gap-2 items-center text-xs font-bold text-emerald-900">
+          <ShieldCheck className="w-4 h-4"/> 이 학교에 저장된 개인 신문사 {papers.length}개
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {papers.map(p=><span key={p.id} className="px-3 py-1.5 text-xs rounded-lg bg-indigo-50 border border-indigo-100 text-indigo-900">
+            {p.title}
+          </span>)}
+          {!papers.length&&<span className="text-xs text-slate-500">아직 생성된 신문사가 없습니다.</span>}
+        </div>
+      </div>}
+    </section>
+  );
+}
