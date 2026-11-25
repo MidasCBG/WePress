@@ -1,10 +1,11 @@
-import React,{useEffect,useState} from 'react';
-import { BookOpen, CheckCircle2, LogIn, Save } from 'lucide-react';
+import React,{useEffect,useRef,useState} from 'react';
+import { BookOpen, CheckCircle2, Download, LogIn, RefreshCcw, Save, Upload } from 'lucide-react';
 import {doc,onSnapshot} from 'firebase/firestore';
 import {
   claimPersonalInvitation,getMyPersonalArticle,saveMyPersonalArticle,
-  type StudentPersonalContext
+  type StudentPersonalContext, type MyPersonalArticle
 } from './lib/personalStudent';
+import {draftKey,loadStudentDraft,saveStudentDraft,clearStudentDraft,downloadStudentDraft,parseStudentBackup} from './lib/studentDraft';
 
 export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
   const [ctx,setCtx]=useState<StudentPersonalContext|null>(null);
@@ -18,6 +19,13 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
   const [loading,setLoading]=useState(true);
   const [published,setPublished]=useState(false);
   const [revoked,setRevoked]=useState(false);
+  const [revision,setRevision]=useState<string|null>(null);
+  const [hydrated,setHydrated]=useState(false);
+  const [dirty,setDirty]=useState(false);
+  const [localRecovery,setLocalRecovery]=useState<any|null>(null);
+  const [saveMessage,setSaveMessage]=useState('');
+  const importRef=useRef<HTMLInputElement|null>(null);
+  const localKey=ctx?draftKey(ctx.link.projectId,ctx.paperId,ctx.uid):'';
   useEffect(()=>{
     let disposed=false;
     (async()=>{
@@ -31,6 +39,12 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
         setContent(article?.content||'');
         setSubmitted(article?.submitted||false);
         setTeacherFeedback(article?.teacherFeedback||'');
+        setRevision(article?.revisionToken||null);
+        const key=draftKey(result.link.projectId,result.paperId,result.uid);
+        const local=loadStudentDraft(key);
+        if(local && (local.title!==article?.title || local.subtitle!==article?.subtitle || local.content!==article?.content))
+          setLocalRecovery(local);
+        setHydrated(true);
       }catch(e:any){if(!disposed)setError(e?.message||'학생 접속에 실패했습니다.');}
       finally{if(!disposed)setLoading(false);}
     })();
@@ -57,12 +71,50 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
     });
     return ()=>{unsubscribePaper();unsubscribeAccess();unsubscribeArticle();};
   },[ctx]);
+  useEffect(()=>{
+    if(!hydrated||!ctx||!dirty)return;
+    const draft={schoolId:ctx.link.projectId,newspaperId:ctx.paperId,title,subtitle,content};
+    if(!saveStudentDraft(localKey,draft))setSaveMessage('기기에 임시 보관할 수 없습니다. 작업본 파일을 내려받아 주세요.');
+  },[title,subtitle,content,dirty,hydrated,ctx,localKey]);
+  const markDirty=()=>{setDirty(true);setSaveMessage('저장하지 않은 변경 내용이 있습니다.');};
+  const restoreLatest=async()=>{
+    if(!ctx)return;
+    if(dirty&&!window.confirm('아직 제출하지 않은 변경 내용을 버리고 서버의 최신 원고를 불러올까요? 작업본 파일로 백업할 수도 있습니다.'))return;
+    setBusy(true);
+    try{
+      const latest=await getMyPersonalArticle(ctx);
+      setTitle(latest?.title||'');setSubtitle(latest?.subtitle||'');setContent(latest?.content||'');
+      setSubmitted(latest?.submitted||false);
+      setTeacherFeedback(latest?.teacherFeedback||'');setRevision(latest?.revisionToken||null);
+      setDirty(false);setLocalRecovery(null);clearStudentDraft(localKey);
+      setSaveMessage('서버 최신 원고를 불러왔습니다.');setError('');
+    }catch(e:any){setError(e?.message||'다시 불러오지 못했습니다.');}
+    finally{setBusy(false);}
+  };
+  const exportDraft=()=>{
+    if(!ctx)return;
+    downloadStudentDraft({schoolId:ctx.link.projectId,newspaperId:ctx.paperId,title,subtitle,content});
+  };
+  const importDraft=async(file:File|null)=>{
+    if(!ctx||!file)return;
+    try{
+      const parsed=await parseStudentBackup(file,ctx.link.projectId);
+      if(parsed.newspaperId!==ctx.paperId)throw Error('다른 신문사의 원고 작업본입니다.');
+      if(!window.confirm('현재 편집 중인 내용을 파일 작업본으로 바꾸시겠습니까?'))return;
+      setTitle(parsed.title);setSubtitle(parsed.subtitle||'');setContent(parsed.content);
+      setDirty(true);setLocalRecovery(null);setSaveMessage('작업본을 불러왔습니다. 서버에 저장해 주세요.');
+    }catch(e:any){setError(e?.message||'작업본을 불러오지 못했습니다.');}
+    finally{if(importRef.current)importRef.current.value='';}
+  };
   const save=async(final:boolean)=>{
     if(!ctx||busy||published||revoked)return;
     setBusy(true);setError('');
     try{
-      await saveMyPersonalArticle(ctx,{title,subtitle,content,submitted:final});
-      setSubmitted(final);
+      const savedRevision=await saveMyPersonalArticle(ctx,{title,subtitle,content,submitted:final},revision);
+      setRevision(savedRevision);
+      setSubmitted(final);setDirty(false);setLocalRecovery(null);
+      clearStudentDraft(localKey);
+      setSaveMessage(final?'기사 제출이 저장되었습니다.':'원고가 개인 저장 공간에 저장되었습니다.');
     }catch(e:any){setError(e?.message||'저장에 실패했습니다.');}
     finally{setBusy(false);}
   };
@@ -90,32 +142,60 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
             <p className="text-sm text-amber-900 whitespace-pre-wrap break-words">{teacherFeedback}</p>
             {!submitted&&!published&&!revoked&&<p className="text-xs text-amber-800">원고를 수정한 뒤 다시 [기사 제출]을 누르세요.</p>}
           </div>}
+          {localRecovery&&!published&&!revoked&&<div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 space-y-2">
+            <p className="text-xs font-semibold text-indigo-950">이 기기에 저장된 미완료 작업본이 있습니다.</p>
+            <div className="flex gap-2"><button type="button" onClick={()=>{
+              setTitle(localRecovery.title||'');setSubtitle(localRecovery.subtitle||'');setContent(localRecovery.content||'');
+              setDirty(true);setLocalRecovery(null);
+            }} className="rounded-lg bg-indigo-900 text-white px-3 py-2 text-xs">기기 작업본 복원</button>
+            <button type="button" onClick={()=>{setLocalRecovery(null);clearStudentDraft(localKey);}}
+              className="rounded-lg border px-3 py-2 text-xs">사용하지 않기</button></div>
+          </div>}
           <label className="block text-sm font-bold text-slate-800">기사 제목
-            <input value={title} disabled={published||revoked} onChange={e=>setTitle(e.target.value)} maxLength={200}
+            <input value={title} disabled={published||revoked||busy} onChange={e=>{setTitle(e.target.value);markDirty();}} maxLength={200}
               className="mt-1 block w-full rounded-xl border border-slate-300 p-3 text-base" placeholder="기사 제목을 입력하세요"/>
           </label>
           <label className="block text-sm font-bold text-slate-800">부제목 (선택)
-            <input value={subtitle} disabled={published||revoked} onChange={e=>setSubtitle(e.target.value)}
+            <input value={subtitle} disabled={published||revoked||busy} onChange={e=>{setSubtitle(e.target.value);markDirty();}}
               maxLength={250} className="mt-1 block w-full rounded-xl border border-slate-300 p-3 text-sm"
               placeholder="기사를 짧게 소개하는 부제목"/>
           </label>
           <label className="block text-sm font-bold text-slate-800">기사 본문
-            <textarea value={content} disabled={published||revoked} onChange={e=>setContent(e.target.value)} rows={13}
+            <textarea value={content} disabled={published||revoked||busy} onChange={e=>{setContent(e.target.value);markDirty();}} rows={13}
               className="mt-1 block w-full rounded-xl border border-slate-300 p-3 text-sm leading-relaxed"
               placeholder="자신의 기사를 작성하세요"/>
           </label>
           <div className="flex flex-wrap gap-2 items-center">
-            <button type="button" disabled={busy||!title.trim()||published||revoked}
+            <button type="button" disabled={busy||!title.trim()||published||revoked||!hydrated}
               onClick={()=>save(false)}
               className="inline-flex items-center gap-2 rounded-xl border border-indigo-300 bg-white text-indigo-900 px-5 py-2.5 text-sm font-bold disabled:opacity-40">
               <Save className="w-4 h-4"/> 임시 저장
             </button>
-            <button type="button" disabled={busy||!title.trim()||published||revoked}
+            <button type="button" disabled={busy||!title.trim()||published||revoked||!hydrated}
               onClick={()=>save(true)}
               className="inline-flex items-center gap-2 rounded-xl bg-indigo-900 text-white px-5 py-2.5 text-sm font-bold disabled:opacity-40">
               <LogIn className="w-4 h-4"/> 기사 제출
             </button>
             {submitted&&<span className="text-xs font-bold text-emerald-700">기사 제출 기록 있음</span>}
+          </div>
+          <div className="rounded-lg bg-slate-50 p-3 space-y-2">
+            <p role="status" className="text-xs text-slate-700">{saveMessage||'기사를 작성하면 기기에 임시 작업본을 보관합니다. 서버 저장은 버튼으로 확정됩니다.'}</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={busy} onClick={restoreLatest}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-xs flex items-center gap-1 disabled:opacity-40">
+                <RefreshCcw className="w-4 h-4"/> 서버 최신 원고
+              </button>
+              <button type="button" onClick={exportDraft}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-xs flex items-center gap-1">
+                <Download className="w-4 h-4"/> 작업본 다운로드
+              </button>
+              <button type="button" disabled={busy||published||revoked} onClick={()=>importRef.current?.click()}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-xs flex items-center gap-1 disabled:opacity-40">
+                <Upload className="w-4 h-4"/> 작업본 불러오기
+              </button>
+              <input ref={importRef} type="file" accept=".json,application/json" className="hidden"
+                onChange={e=>void importDraft(e.target.files?.[0]||null)}/>
+            </div>
           </div>
           <p className="text-xs text-slate-500">이 기자 화면은 개인 Firestore에 글을 저장합니다. 초대 링크를 사용한 브라우저의 익명 인증 계정에 연결되며, 다른 브라우저에서는 이어쓰기를 보장하지 않습니다. 사진·지면 공동 편집은 아직 연결되지 않았습니다.</p>
         </>}
