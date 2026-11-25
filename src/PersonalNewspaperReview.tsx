@@ -11,7 +11,6 @@ import {type NewspaperSlot,createNewspaperSlots,migrateToSlots,slotArticles,assi
 import {snapLayout,placeArticle,removeArticle,fontSizeForArticle,estimateOverflow} from './lib/personalMagneticLayout';
 import {buildSharedPreview} from './lib/personalSharedPreview';
 import {type EditorAssignment,type EditorCommittedDesign,normalizeSharedView,editingIsActive} from './lib/personalEditorWorkspace';
-import {setPersonalStudentEditor,readEditorProposal,applyEditorProposal,dismissEditorProposal,type EditorProposal} from './lib/personalEditorDelegation';
 import {listTeacherArticlePhotos} from './lib/personalPhotos';
 import {
   loadEditorialSnapshot,saveEditorialLayout,publishEditorial,initialLayout,correctEditorialArticle,requestArticleRevision,
@@ -36,7 +35,6 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const [shareBusy,setShareBusy]=useState(false);
   const [busy,setBusy]=useState(false);
   const [sessions,setSessions]=useState<Array<{uid:string;active:boolean;role:string}>>([]);
-  const [editorProposal,setEditorProposal]=useState<EditorProposal|null>(null);
   const [studentEditor,setStudentEditor]=useState<EditorAssignment|null>(null);
   const [studentDesign,setStudentDesign]=useState<EditorCommittedDesign|null>(null);
   const [invitations,setInvitations]=useState<TeacherInvitationRecord[]>([]);
@@ -57,17 +55,16 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     setBusy(true);setError('');
     try{
       const ctx=await connect();
-      const [snapshot,access,invitationList,photoList,publicDoc,proposal]=await Promise.all([
+      const [snapshot,access,invitationList,photoList,publicDoc]=await Promise.all([
         loadEditorialSnapshot(ctx,paper.id),
         getDocs(collection(ctx.db,'teachers',ctx.uid,'studentAccess')),
         listStudentInvitations(ctx,paper.id),
         listTeacherArticlePhotos(ctx,paper.id),
         getDoc(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paper.id)),
-        readEditorProposal(ctx,paper.id),
       ]);
       setData(snapshot);setItems(snapshot.items);setDesign(snapshot.design);setRemoteUpdate(false);
       setSlots(snapshot.slots);setSlotCount(snapshot.slots.length||Math.max(2,snapshot.items.length));
-      setInvitations(invitationList);setEditorProposal(proposal);
+      setInvitations(invitationList);
       setSharing(publicDoc.data()?.sharePreview===true);
       setPhotos(Object.fromEntries(photoList.map(photo=>[photo.articleId,photo.dataUrl])));
       setEditingId(null);setFeedbackId(null);
@@ -101,18 +98,6 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       }
     })();
     return ()=>{stopped=true;unsubscribe.forEach(stop=>stop());};
-  },[connect,paper.id]);
-
-  useEffect(()=>{
-    let stop:undefined|(()=>void);
-    let disposed=false;
-    void connect().then(ctx=>{
-      if(disposed)return;
-      stop=onSnapshot(doc(ctx.db,'teachers',ctx.uid,'editorProposals',paper.id),snapshot=>{
-        setEditorProposal(snapshot.exists()?snapshot.data() as EditorProposal:null);
-      });
-    }).catch(()=>{});
-    return ()=>{disposed=true;stop?.();};
   },[connect,paper.id]);
 
   useEffect(()=>{
@@ -152,7 +137,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   };
 
   const toggleShare=async()=>{
-    if(!data||!design||shareBusy||remoteUpdate)return;
+    if(!data||!design||shareBusy||remoteUpdate||changed)return;
     setShareBusy(true);setError('');
     try{
       const ctx=await connect();
@@ -167,23 +152,6 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     }catch(e:any){setError(e.message||'공유 설정에 실패했습니다.');}
     finally{setShareBusy(false);}
   };
-  useEffect(()=>{
-    if(!sharing||!data||!design||remoteUpdate||data.status==='PUBLISHED')return;
-    const timeout=window.setTimeout(async()=>{
-      try{
-        const ctx=await connect();
-        const ref=doc(ctx.db,'teachers',ctx.uid,'publicPapers',paper.id);
-        const active=await getDoc(ref);
-        if(!active.exists()||active.data().sharePreview!==true)return;
-        await updateDoc(ref,{
-          editorPreview:buildSharedPreview(data.articles,items,design,slots,data.version),
-          previewUpdatedAt:serverTimestamp()
-        });
-      }catch{/* Connection and permission errors are presented by the main save. */}
-    },1600);
-    return ()=>window.clearTimeout(timeout);
-  },[sharing,data,items,slots,design,remoteUpdate,connect,paper.id]);
-
   const toggle=(id:string)=>{
     try{
       const next=slots.some(slot=>slot.articleId===id)
@@ -234,6 +202,14 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
           .filter(([id])=>items.some(item=>item.articleId===id)))}:data.design;
       if(!slots.length)throw Error('신문 지면 영역 수를 먼저 설정해 주세요.');
       const version=await saveEditorialLayout(ctx,paper.id,items,data.version,cleanDesign,slots);
+      if(sharing){
+        try{
+          await updateDoc(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paper.id),{
+            editorPreview:buildSharedPreview(data.articles,items,cleanDesign,slots,version),
+            previewUpdatedAt:serverTimestamp()
+          });
+        }catch{setError('신문 지면은 저장됐으나 친구들 미리보기 갱신에 실패했습니다. 공유를 확인해 주세요.');}
+      }
       setDesign(cleanDesign);
       setData({...data,items,slots,design:cleanDesign,status:'EDITING',version});
       showToast('신문 지면 배치가 개인 Firestore에 저장되었습니다.','success');
@@ -297,32 +273,6 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     }catch(e:any){setError(e?.message||'초대 취소에 실패했습니다.');}
     finally{setBusy(false);}
   };
-  const changeEditor=async(uid:string,enabled:boolean)=>{
-    if(!window.confirm(enabled?'이 학생을 신문 편집장으로 지정하시겠습니까?':'이 학생의 편집장 권한을 해제하시겠습니까?'))return;
-    setBusy(true);setError('');
-    try{
-      const ctx=await connect();
-      await setPersonalStudentEditor(ctx,paper.id,uid,enabled);
-      setSessions(previous=>previous.map(item=>item.uid===uid?
-        {...item,role:enabled?'EDITOR':'WRITER'}:item));
-      showToast(enabled?'신문 편집장을 지정했습니다.':'편집장 권한을 해제했습니다.','success');
-    }catch(e:any){setError(e?.message||'편집장 권한을 변경하지 못했습니다.');}
-    finally{setBusy(false);}
-  };
-  const reviewEditorProposal=async(accept:boolean)=>{
-    if(!data||!editorProposal||busy)return;
-    if(!window.confirm(accept?'편집장의 지면 교환 제안을 적용하시겠습니까?':'편집장의 지면 제안을 삭제하시겠습니까?'))return;
-    setBusy(true);setError('');
-    try{
-      const ctx=await connect();
-      if(accept)await applyEditorProposal(ctx,paper.id,data.version);
-      else await dismissEditorProposal(ctx,paper.id);
-      setEditorProposal(null);
-      showToast(accept?'편집장 제안을 신문 지면에 반영했습니다.':'편집장 제안을 삭제했습니다.','success');
-      await refresh();
-    }catch(e:any){setError(e?.message||'편집장 제안을 처리하지 못했습니다.');}
-    finally{setBusy(false);}
-  };
   const revoke=async(uid:string)=>{
     if(!window.confirm('이 학생의 신문사 접근을 종료하시겠습니까? 작성한 원고는 보존됩니다.'))return;
     setBusy(true);setError('');
@@ -357,7 +307,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         <button type="button" disabled={busy} onClick={()=>void refresh()} className="rounded-lg border px-3 py-2 text-xs font-bold flex items-center gap-1">
           <RefreshCcw className="w-4 h-4"/> 새로고침
         </button>
-        <button type="button" disabled={!data||busy||shareBusy||remoteUpdate}
+        <button type="button" disabled={!data||busy||shareBusy||remoteUpdate||changed}
           onClick={()=>void toggleShare()}
           className={'rounded-lg border px-3 py-2 text-xs font-bold '+
             (sharing?'border-emerald-300 bg-emerald-50 text-emerald-900':'border-indigo-200')}>
@@ -371,7 +321,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       </div>
     </div>
     {error&&<p role="alert" className="p-3 text-xs rounded-lg bg-red-50 text-red-800">{error} 필요하면 새로고침 후 다시 확인해 주세요.</p>}
-    {sharing&&<p className="rounded-lg bg-emerald-50 text-emerald-900 p-3 text-xs">초대받은 학생에게 현재 지면의 제목·배치·기사 본문 미리보기가 실시간으로 공유됩니다. 개인정보와 교사용 메모는 공유하지 않습니다. 변경 사항은 약 1~2초 뒤 반영되며, 최종 저장은 [배치 저장]을 눌러야 완료됩니다.</p>}
+    {sharing&&<p className="rounded-lg bg-emerald-50 text-emerald-900 p-3 text-xs">초대받은 학생에게 현재 지면의 제목·배치·기사 본문 미리보기가 실시간으로 공유됩니다. 개인정보와 교사용 메모는 공유하지 않습니다. 교사는 [배치 저장]을 누른 후 최신 지면을 공유하고, 학생 편집장은 [저장 및 공유]를 누를 때 한 번에 갱신합니다.</p>}
     {remoteUpdate&&<div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 border border-amber-200 p-3">
       <p className="text-xs font-semibold text-amber-900">신문사 또는 학생 원고가 다른 화면에서 변경되었습니다. 작업을 저장하기 전 최신 자료를 확인하세요.</p>
       <button type="button" disabled={busy} onClick={()=>{
