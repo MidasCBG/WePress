@@ -891,6 +891,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
   const [studentGrade, setStudentGrade] = useState('');
   const [studentClass, setStudentClass] = useState('');
   const [recoveryCodeInput,setRecoveryCodeInput] = useState('');
+  const [personalInviteUrl,setPersonalInviteUrl]=useState('');
 
   const activeQuery = (submittedQuery || schoolQuery).trim();
   const filteredSchools = activeQuery.length >= 2 ? remoteSchools : [];
@@ -1388,75 +1389,34 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
               </div>
             </form>
           ) : (
-            <form onSubmit={handleStudentJoinClass} className="space-y-4 pt-2 border-t border-slate-100">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">학년</label>
-                  <select
-                    value={studentGrade}
-                    onChange={(e) => setStudentGrade(e.target.value ? Number(e.target.value) : '')}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm bg-white"
-                  >
-                    <option value="">학년 선택</option>
-                    {[1, 2, 3, 4, 5, 6].map((g) => (
-                      <option key={g} value={g}>{g}학년</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">학급</label>
-                  <select
-                    value={studentClass}
-                    onChange={(e) => setStudentClass(e.target.value ? Number(e.target.value) : '')}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm bg-white"
-                  >
-                    <option value="">학급 선택</option>
-                    {[1, 2, 3, 4, 5, 6, 7, 8].map((c) => (
-                      <option key={c} value={c}>{c}반</option>
-                    ))}
-                  </select>
-                </div>
+            <form className="space-y-4 pt-2 border-t border-slate-100" onSubmit={e=>{
+              e.preventDefault();
+              try{
+                const url=new URL(personalInviteUrl.trim());
+                if(url.origin!==location.origin||url.pathname!==location.pathname||
+                  !/^#join=[A-Za-z0-9_-]{16,2000}$/.test(url.hash))
+                  throw Error('WePress에서 발급한 개인 초대 링크를 입력해 주세요.');
+                location.assign(url.href);
+              }catch(error){
+                showToast(error?.message||'올바른 개인 초대 링크를 입력해 주세요.','error');
+              }
+            }}>
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-4 space-y-2">
+                <h3 className="font-extrabold text-indigo-950">학생 신문사 입장</h3>
+                <p className="text-sm text-indigo-900 break-keep">
+                  선생님이 전달한 개인 초대 링크로 접속한 뒤 학교·학년·반과 신문사 4자리 코드를 확인합니다.
+                  이전 시험용 기사나 이어하기 코드는 이 새 신문사로 이전하지 않습니다.
+                </p>
               </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">학생 이름</label>
-                <input
-                  type="text"
-                  value={userName}
-                  onChange={(e) => setUserName(e.target.value)}
-                  placeholder="본인 이름을 입력하세요 (예: 김가람)"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-                />
-              </div>
-
-              <div className="bg-slate-50 p-3 rounded-xl text-xs text-slate-600">
-                학생은 Google 로그인 없이 학급에 접속합니다. 처음 접속하면 개인별 이어하기 코드가 발급됩니다. 다음 수업에서는 이 코드를 입력해 이전 원고를 불러올 수 있습니다.
-              </div>
-
-              {LIVE_API_ENABLED && (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 space-y-2">
-                  <label className="block text-xs font-extrabold text-emerald-900" htmlFor="student-recovery-code">
-                    기존 작업 이어하기 코드 (처음 접속할 때는 비워두세요)
-                  </label>
-                  <input id="student-recovery-code" type="text"
-                    value={recoveryCodeInput} onChange={e=>setRecoveryCodeInput(e.target.value)}
-                    maxLength={32} autoComplete="off" spellCheck={false}
-                    placeholder="이전에 발급받은 24자리 코드"
-                    className="w-full min-w-0 font-mono text-sm p-2.5 rounded-lg border border-emerald-200 bg-white uppercase tracking-wider" />
-                  <p className="text-[11px] text-emerald-800 break-keep">
-                    이어하기 코드를 입력하면 학생 이름·학년·학급을 다시 입력할 필요가 없습니다. 코드는 다른 사람에게 알려주지 마세요.
-                  </p>
-                </div>
-              )}
-
-              <button
-                type="submit"
-                className="w-full py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm shadow-sm flex items-center justify-center gap-2"
-              >
-                우리 반에 접속하기
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </form>
+              <label className="block text-xs font-bold text-slate-700">선생님이 발급한 개인 초대 링크
+                <input type="url" value={personalInviteUrl} onChange={e=>setPersonalInviteUrl(e.target.value)}
+                  placeholder="https://midascbg.github.io/WePress/#join=..."
+                  required autoComplete="off" spellCheck={false}
+                  className="block mt-2 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm"/>
+              </label>
+              <p className="text-xs text-slate-500">초대 링크는 개인별로 발급됩니다. 4자리 신문사 코드만으로 학생 신원을 확인하거나 다른 교사의 신문사에 입장할 수 없습니다.</p>
+              <button type="submit" className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm py-3">개인 신문사 입장하기</button>
+            </form>     </form>
           )}
         </div>
       </div>
