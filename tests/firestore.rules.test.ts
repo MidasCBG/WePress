@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import { collection, doc, getDoc, getDocs, setDoc } from 'firebase/firestore';
 import { ownerPinnedRules } from '../src/lib/firebaseFirestoreSetup';
-import { assertNewspaperCount, createPersonalNewspapers, validateClassFolder } from '../src/lib/personalFirestore';
+import { assertNewspaperCount, createPersonalNewspapers, savePersonalArticle, listPersonalArticles, savePersonalLayout, validateClassFolder } from '../src/lib/personalFirestore';
 
 const projectId='demo-wepress-owner-security';
 let env:any;
@@ -87,4 +87,29 @@ test('atomic creation writes exactly two papers and request replay writes zero',
   const next=await createPersonalNewspapers(ctx,draft,9,crypto.randomUUID());
   assert.equal(next.length,9);
   assert.equal((await getDocs(papersRef)).size,11);
+});
+
+test('teacher can save article and layout while another teacher cannot read them',async()=>{
+  const db=env.authenticatedContext('teacher-uid-a',{
+    firebase:{sign_in_provider:'google.com'}
+  }).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(ctx,{
+    schoolId:'test-school',teacherName:'Teacher',
+    teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  await savePersonalArticle(ctx,{
+    id:'article-1',newspaperId:paper.id,authorId:'student-1',
+    authorName:'Test student',title:'Our class',content:'Hello',submitted:true
+  });
+  const articles=await listPersonalArticles(ctx,paper.id);
+  assert.equal(articles.length,1);
+  assert.equal(articles[0].content,'Hello');
+  await savePersonalLayout(ctx,paper.id,[{articleId:'article-1',x:0,y:0}],[],'EDITING');
+  const paperDoc=await getDoc(doc(db,'teachers','teacher-uid-a','newspapers',paper.id));
+  assert.equal(paperDoc.data()?.status,'EDITING');
+  const other=env.authenticatedContext('teacher-uid-b',{
+    firebase:{sign_in_provider:'google.com'}
+  }).firestore();
+  await assertFails(getDoc(doc(other,'teachers','teacher-uid-a','newspapers',paper.id,'articles','article-1')));
 });
