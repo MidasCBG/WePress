@@ -8,6 +8,7 @@ import {
   type Firestore,
 } from 'firebase/firestore';
 import type { TeacherFirestore } from './personalFirestore';
+import {hitTestOverlap} from './personalPageGeometry';
 
 export type NewspaperStatus='WRITING'|'EDITING'|'REVIEW'|'REVISION'|'PUBLISHED';
 export type PaperLayoutItem={
@@ -35,7 +36,7 @@ function articleTimestampToken(value:unknown):string|null{
 export function validateLayout(items:PaperLayoutItem[],ids:Set<string>):PaperLayoutItem[]{
   if(!Array.isArray(items)||items.length>60)throw Error('배치할 기사는 최대 60개입니다.');
   const unique=new Set<string>();
-  return items.map(item=>{
+  const validated=items.map(item=>{
     if(!item||typeof item.articleId!=='string'||!ids.has(item.articleId) ||
       unique.has(item.articleId))throw Error('기사 배치 목록에 잘못된 기사 또는 중복 기사가 있습니다.');
     unique.add(item.articleId);
@@ -48,6 +49,13 @@ export function validateLayout(items:PaperLayoutItem[],ids:Set<string>):PaperLay
     return {articleId:item.articleId,
       x:item.x,y:item.y,width:item.width,height:item.height};
   });
+  for(let i=0;i<validated.length;i++){
+    for(let j=i+1;j<validated.length;j++){
+      if(hitTestOverlap(validated[i],validated[j]))
+        throw Error('지면에서 기사 영역이 서로 겹칩니다. 배치를 조정해 주세요.');
+    }
+  }
+  return validated;
 }
 
 function newspaperRef(ctx:TeacherFirestore,paperId:string){
