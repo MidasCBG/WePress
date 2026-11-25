@@ -461,7 +461,7 @@ export default function App() {
               <HelpCircle className="w-4 h-4" />
               <span className="hidden sm:inline">사용법 도움말</span>
             </button>
-              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.1.0">
+              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.1.1">
                 <img
                   src="https://midascbg.github.io/pe-class/giri.png"
                   onError={(event) => { event.currentTarget.src = 'https://raw.githubusercontent.com/MidasCBG/pe-class/main/giri.png'; }}
@@ -470,7 +470,7 @@ export default function App() {
                 />
                 <div className="flex flex-col gap-0.5 leading-none whitespace-nowrap">
                   <span className="text-[11px] font-black text-stone-800">기리공작소</span>
-                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.1.0</span>
+                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.1.1</span>
                 </div>
               </div>
           </div>
@@ -643,6 +643,9 @@ const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
 
 function GoogleAccountSignIn({ onAuthenticated, onError }) {
   const buttonRef = useRef(null);
+  // Keep the Google Identity Services instance stable even when parent form/toast changes.
+  const callbackRef = useRef({ onAuthenticated, onError });
+  callbackRef.current = { onAuthenticated, onError };
   useEffect(() => {
     if (!GOOGLE_CLIENT_ID || !buttonRef.current) return;
     let disposed = false;
@@ -673,9 +676,9 @@ function GoogleAccountSignIn({ onAuthenticated, onError }) {
                 !payload.sub || !payload.email || payload.email_verified !== true) {
               throw Error('Google 인증 응답을 확인하지 못했습니다.');
             }
-            onAuthenticated({ sub: payload.sub, email: payload.email, name: payload.name || payload.email, credential: response.credential });
+            callbackRef.current.onAuthenticated({ sub: payload.sub, email: payload.email, name: payload.name || payload.email, credential: response.credential });
           } catch (error) {
-            onError(error?.message || 'Google 로그인 처리에 실패했습니다.');
+            callbackRef.current.onError(error?.message || 'Google 로그인 처리에 실패했습니다.');
           }
         }
       });
@@ -689,7 +692,7 @@ function GoogleAccountSignIn({ onAuthenticated, onError }) {
     }
     initialize();
     return () => { disposed = true; window.clearTimeout(retryTimer); };
-  }, [onAuthenticated, onError]);
+  }, []);
 
   if (!GOOGLE_CLIENT_ID) {
     return (
@@ -744,7 +747,17 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
   const [selectedGrades, setSelectedGrades] = useState([]);
   const [selectedSubjects, setSelectedSubjects] = useState([]);
   const [googleUser, setGoogleUser] = useState(null);
-  const googleAuthed = Boolean(googleUser);
+  const googleAuthed = Boolean(
+    googleUser?.credential &&
+    googleUser?.sub &&
+    googleUser?.email &&
+    (() => {
+      try {
+        const data = JSON.parse(atob(googleUser.credential.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));
+        return data.aud === GOOGLE_CLIENT_ID && data.exp * 1000 > Date.now();
+      } catch { return false; }
+    })()
+  );
   const [newspaperCount, setNewspaperCount] = useState(2);
 
   // 학생 전용 설정 상태 (학년·학급 기본 미선택)
@@ -1315,10 +1328,17 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
                     onError={(message) => showToast(message, 'error')}
                   />
                 )}
+                {!googleAuthed && (
+                  <p role="status" className="text-xs text-slate-600 break-keep max-w-[220px]">
+                    Google 버튼에 계정 이름이 보이는 것은 로그인 완료가 아닙니다. 버튼을 눌러 인증을 완료하면 신문사 생성이 활성화됩니다.
+                  </p>
+                )}
 
                 <button
                   type="submit"
-                  className="px-6 py-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-amber-300 font-bold text-sm shadow-sm flex items-center justify-center gap-2"
+                  disabled={!googleAuthed}
+                  title={!googleAuthed ? 'Google 계정 로그인 완료 후 신문사를 생성할 수 있습니다.' : '신문사 생성 및 코드 발급'}
+                  className="px-6 py-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-amber-300 font-bold text-sm shadow-sm flex items-center justify-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed"
                 >
                   신문 생성 및 코드 발급
                   <ChevronRight className="w-4 h-4" />
@@ -4061,7 +4081,7 @@ function UserGuideModal({ onClose, showToast }) {
 <html lang="ko">
 <head>
 <meta charset="UTF-8" />
-<title>WePress (위프레스) 사용법 안내서 v1.1.0 - 기리공작소</title>
+<title>WePress (위프레스) 사용법 안내서 v1.1.1 - 기리공작소</title>
 <style>
   body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; line-height: 1.7; color: #1e293b; max-width: 860px; margin: 40px auto; padding: 0 24px; background: #f8fafc; }
   .header { background: #1c1917; color: #fff; padding: 28px 32px; border-radius: 16px; margin-bottom: 28px; }
@@ -4080,7 +4100,7 @@ function UserGuideModal({ onClose, showToast }) {
 </head>
 <body>
   <div class="header">
-    <span class="badge">기리공작소 · WePress v1.1.0</span>
+    <span class="badge">기리공작소 · WePress v1.1.1</span>
     <h1>WePress (위프레스) 학교 신문 제작 플랫폼 사용 설명서</h1>
     <p style="margin:0; color:#d6d3d1; font-size:14px;">교사·학생 화면과 신문 제작 흐름을 확인하는 시연 버전 안내서</p>
   </div>
@@ -4126,7 +4146,7 @@ function UserGuideModal({ onClose, showToast }) {
   </div>
 
   <div class="card" style="background:#fffbeb;border-color:#fcd34d;"><strong>현재 기능 상태:</strong> 나이스 학교 검색과 Google 계정 선택은 실제 외부 서비스로 연결됩니다. 교사 검토 화면에서는 PNG/PDF 지면 및 편집 가능한 JSON을 내보내거나 JSON을 다시 열 수 있습니다. Google Drive에는 편집본을 저장·불러올 수 있으나 Drive API 활성화와 접근 권한 승인이 필요합니다. 여러 기기 간 신문사 공유 및 최종 발간 알림은 Cloudflare D1 서버를 구성하고 연결한 뒤에만 작동합니다.</div>
-  <div class="footer">기리공작소 · WePress (위프레스) v1.1.0 사용자 가이드</div>
+  <div class="footer">기리공작소 · WePress (위프레스) v1.1.1 사용자 가이드</div>
 </body>
 </html>`;
 
@@ -4134,7 +4154,7 @@ function UserGuideModal({ onClose, showToast }) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'WePress_위프레스_사용설명서_v1.1.0.html';
+    link.download = 'WePress_위프레스_사용설명서_v1.1.1.html';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -4157,7 +4177,7 @@ function UserGuideModal({ onClose, showToast }) {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-extrabold px-2 py-0.5 rounded bg-stone-800 text-amber-300 border border-stone-700">
-                  기리공작소 · v1.1.0
+                  기리공작소 · v1.1.1
                 </span>
                 <span className="text-xs text-stone-400">처음 오신 분들을 위한 안내서</span>
               </div>
