@@ -1,7 +1,7 @@
 import {doc,getDoc,runTransaction,setDoc,serverTimestamp} from 'firebase/firestore';
 import type {TeacherFirestore} from './personalFirestore';
 import type {StudentPersonalContext} from './personalStudent';
-import {loadEditorialSnapshot,saveEditorialLayout} from './personalEditorial';
+import {validateLayout} from './personalEditorial';
 import {type NewspaperSlot,slotArticles,validateSlots} from './personalSlots';
 
 export type EditorProposal={
@@ -66,21 +66,41 @@ export async function readEditorProposal(ctx:TeacherFirestore,paperId:string):
 export async function applyEditorProposal(ctx:TeacherFirestore,paperId:string,
   expectedVersion:number):Promise<number>{
   const proposalRef=editorProposalRef(ctx.db,ctx.uid,paperId);
-  const snapshot=await loadEditorialSnapshot(ctx,paperId);
-  if(snapshot.version!==expectedVersion)throw Error('지면이 변경되어 편집장 제안을 다시 검토해야 합니다.');
-  const proposal=await getDoc(proposalRef);
-  if(!proposal.exists())throw Error('검토할 편집장 제안이 없습니다.');
-  const data=proposal.data() as EditorProposal;
-  const accessRef=doc(ctx.db,'teachers',ctx.uid,'studentAccess',data.editorUid);
-  const access=await getDoc(accessRef);
-  if(!access.exists()||access.data().role!=='EDITOR'||
-     access.data().newspaperId!==paperId||access.data().active!==true)
-    throw Error('편집장 권한이 종료되어 제안을 적용할 수 없습니다.');
-  const updated=swapEditorSlots(snapshot.slots,data.fromSlot,data.toSlot);
-  validateSlots(updated,new Set(snapshot.articles.filter(a=>a.submitted).map(a=>a.id)));
-  const version=await saveEditorialLayout(ctx,paperId,slotArticles(updated),expectedVersion,snapshot.design,updated);
-  // An accepted proposal remains visible until removed by the teacher.
-  return version;
+  const paperRef=doc(ctx.db,'teachers',ctx.uid,'newspapers',paperId);
+  const publicRef=doc(ctx.db,'teachers',ctx.uid,'publicPapers',paperId);
+  return runTransaction(ctx.db,async tx=>{
+    const [paper,proposal]=await Promise.all([tx.get(paperRef),tx.get(proposalRef)]);
+    if(!paper.exists()||!proposal.exists())throw Error('신문사 또는 편집장 제안을 찾을 수 없습니다.');
+    const record=paper.data(),proposalData=proposal.data() as EditorProposal;
+    const version=Number(record.version||1);
+    if(version!==expectedVersion)throw Error('지면이 변경되어 편집장 제안을 다시 검토해야 합니다.');
+    if(record.status==='PUBLISHED')throw Error('발간된 신문은 수정할 수 없습니다.');
+    const accessRef=doc(ctx.db,'teachers',ctx.uid,'studentAccess',proposalData.editorUid);
+    const access=await tx.get(accessRef);
+    if(!access.exists()||access.data().role!=='EDITOR'||access.data().newspaperId!==paperId||
+       access.data().active!==true||access.data().expiresAt?.toMillis?.()<=Date.now())
+      throw Error('편집장 권한이 종료되어 제안을 적용할 수 없습니다.');
+    if(!Array.isArray(record.slotLayouts)||record.slotLayouts.length===0)
+      throw Error('고정 지면 영역을 먼저 설정해야 합니다.');
+    const updated=swapEditorSlots(record.slotLayouts,proposalData.fromSlot,proposalData.toSlot);
+    const placements=slotArticles(updated);
+    const articleRefs=placements.map(item=>doc(ctx.db,'teachers',ctx.uid,'newspapers',
+      paperId,'articles',item.articleId));
+    const articleDocs=await Promise.all(articleRefs.map(ref=>tx.get(ref)));
+    const allowed=new Set<string>();
+    articleDocs.forEach((article,index)=>{
+      if(article.exists()&&article.data().submitted===true)
+        allowed.add(placements[index].articleId);
+    });
+    const cleanSlots=validateSlots(updated,allowed);
+    const cleanLayout=validateLayout(placements,allowed);
+    tx.update(paperRef,{slotLayouts:cleanSlots,layoutItems:cleanLayout,
+      status:'EDITING',version:version+1,updatedAt:serverTimestamp()});
+    tx.set(publicRef,{status:'EDITING',title:String(record.title||'신문사'),
+      updatedAt:serverTimestamp()},{merge:true});
+    tx.delete(proposalRef);
+    return version+1;
+  });
 }
 
 export async function dismissEditorProposal(ctx:TeacherFirestore,paperId:string){
