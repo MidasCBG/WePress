@@ -407,7 +407,7 @@ export default function App() {
 
           {/* 브랜드 얼굴 마크 및 버전, 시연 전환, 사용법 도움말 */}
           <div className="flex flex-wrap items-center gap-2"> 
-            <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.0.3">
+            <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.0.4">
               <img
                 src="https://midascbg.github.io/pe-class/giri.png"
                 onError={(event) => { event.currentTarget.src = 'https://raw.githubusercontent.com/MidasCBG/pe-class/main/giri.png'; }}
@@ -416,7 +416,7 @@ export default function App() {
               />
               <div className="flex flex-col gap-0.5 leading-none whitespace-nowrap">
                 <span className="text-[11px] font-black text-stone-800">기리공작소</span>
-                <span className="text-[10px] font-mono font-bold text-slate-500">v1.0.3</span>
+                <span className="text-[10px] font-mono font-bold text-slate-500">v1.0.4</span>
               </div>
             </div>
             <div className="hidden xl:flex flex-wrap items-center gap-1 bg-amber-50/80 border border-amber-200/80 px-2 py-1 rounded-lg text-xs break-keep">
@@ -645,23 +645,30 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
   const [schoolQuery, setSchoolQuery] = useState('');
   const [remoteSchools, setRemoteSchools] = useState([]);
   const [schoolSearchState, setSchoolSearchState] = useState('idle');
+  const [schoolSearchError, setSchoolSearchError] = useState('');
   useEffect(() => {
     const query = schoolQuery.trim();
-    if (query.length < 2) { setRemoteSchools([]); setSchoolSearchState('idle'); return; }
+    setRemoteSchools([]);
+    setSchoolSearchError('');
+    if (query.length < 2) { setSchoolSearchState('idle'); return; }
+    setSchoolSearchState('loading');
     const controller = new AbortController();
     const timer = setTimeout(async () => {
-      setSchoolSearchState('loading');
       try {
-        const response = await fetch(SCHOOL_API_BASE + '/api/schools?name=' + encodeURIComponent(query), {signal: controller.signal});
-        if (!response.ok) throw Error('학교 검색 요청 실패');
+        const response = await fetch(SCHOOL_API_BASE + '/api/schools?name=' + encodeURIComponent(query), { signal: controller.signal });
+        if (!response.ok) throw new Error('학교 검색 서버 응답 오류 (' + response.status + ')');
         const data = await response.json();
-        if (!Array.isArray(data.schools)) throw Error('학교 검색 결과가 올바르지 않습니다');
+        if (!Array.isArray(data.schools)) throw new Error(data.error || '학교 검색 결과 형식이 올바르지 않습니다');
+        if (controller.signal.aborted) return;
         setRemoteSchools(data.schools);
         setSchoolSearchState('ready');
       } catch(error) {
-        if(error?.name !== 'AbortError') { setRemoteSchools([]); setSchoolSearchState('error'); }
+        if (controller.signal.aborted || error?.name === 'AbortError') return;
+        setRemoteSchools([]);
+        setSchoolSearchError(error?.message || '연결 상태를 확인해 주세요.');
+        setSchoolSearchState('error');
       }
-    }, 250);
+    }, 300);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [schoolQuery]);
   const [submittedQuery, setSubmittedQuery] = useState('');
@@ -694,11 +701,14 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
         return;
       }
       setSubmittedQuery(trimmed);
-      const matches = remoteSchools;
-      if (schoolSearchState === 'ready' && matches.length === 1) {
-        setSelectedSchool(matches[0]);
-      } else if (matches.length === 0) {
-        showToast(`'${trimmed}'이(가) 포함된 학교를 찾지 못했습니다.`, 'info');
+      if (schoolSearchState === 'loading') {
+        showToast('학교 정보를 검색 중입니다. 결과가 표시되면 학교를 선택해 주세요.', 'info');
+      } else if (schoolSearchState === 'error') {
+        showToast('학교 검색 서버에 연결할 수 없습니다. 아래 오류 안내를 확인해 주세요.', 'error');
+      } else if (schoolSearchState === 'ready' && remoteSchools.length === 1) {
+        setSelectedSchool(remoteSchools[0]);
+      } else if (schoolSearchState === 'ready' && remoteSchools.length === 0) {
+        showToast(`'${trimmed}' 검색 결과가 없습니다. 학교 이름을 더 입력해 주세요.`, 'info');
       }
     }
   };
@@ -941,6 +951,13 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
                     return;
                   }
                   setSubmittedQuery(trimmed);
+                  if (schoolSearchState === 'loading') {
+                    showToast('학교 정보를 검색 중입니다. 잠시 뒤 결과를 선택해 주세요.', 'info');
+                  } else if (schoolSearchState === 'error') {
+                    showToast('학교 검색 서버 연결에 실패했습니다. 오류 안내를 확인해 주세요.', 'error');
+                  } else if (schoolSearchState === 'ready' && remoteSchools.length === 1) {
+                    setSelectedSchool(remoteSchools[0]);
+                  }
                 }}
                 className="px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold shrink-0"
               >
@@ -949,7 +966,13 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
             </div>
 
             {activeQuery.length >= 2 ? (
-              filteredSchools.length > 0 ? (
+              schoolSearchState === 'loading' ? (
+                <p role="status" className="text-xs text-slate-600 pt-1">나이스에서 학교 정보를 검색하고 있습니다…</p>
+              ) : schoolSearchState === 'error' ? (
+                <p role="alert" className="text-xs text-red-700 pt-1 break-keep">
+                  학교 검색 서버 연결 오류: {schoolSearchError}. Cloudflare Worker의 배포 상태와 NEIS_API_KEY 등록 여부를 확인해 주세요.
+                </p>
+              ) : filteredSchools.length > 0 ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 max-h-48 overflow-y-auto">
                   {filteredSchools.map((sch) => {
                     const active = selectedSchool?.id === sch.id;
@@ -977,7 +1000,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
                 </div>
               ) : (
                 <p className="text-xs text-slate-500 pt-1">
-                  검색 결과가 없습니다. 다른 두 글자 키워드(예: 서울, 한빛, 경기, 초등)로 검색해보세요.
+                  검색 결과가 없습니다. 학교명을 더 구체적으로 입력하거나 다른 키워드로 검색해 보세요.
                 </p>
               )
             ) : selectedSchool ? (
@@ -3725,7 +3748,7 @@ function UserGuideModal({ onClose, showToast }) {
 <html lang="ko">
 <head>
 <meta charset="UTF-8" />
-<title>WePress (위프레스) 사용법 안내서 v1.0.3 - 기리공작소</title>
+<title>WePress (위프레스) 사용법 안내서 v1.0.4 - 기리공작소</title>
 <style>
   body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; line-height: 1.7; color: #1e293b; max-width: 860px; margin: 40px auto; padding: 0 24px; background: #f8fafc; }
   .header { background: #1c1917; color: #fff; padding: 28px 32px; border-radius: 16px; margin-bottom: 28px; }
@@ -3744,7 +3767,7 @@ function UserGuideModal({ onClose, showToast }) {
 </head>
 <body>
   <div class="header">
-    <span class="badge">기리공작소 · WePress v1.0.3</span>
+    <span class="badge">기리공작소 · WePress v1.0.4</span>
     <h1>WePress (위프레스) 학교 신문 제작 플랫폼 사용 설명서</h1>
     <p style="margin:0; color:#d6d3d1; font-size:14px;">교사와 학생이 함께 취재·설문·지면 편집·검토 및 발간까지 진행하는 협업 웹앱 가이드</p>
   </div>
@@ -3789,7 +3812,7 @@ function UserGuideModal({ onClose, showToast }) {
     </ul>
   </div>
 
-  <div class="footer">기리공작소 · WePress (위프레스) v1.0.3 사용자 가이드</div>
+  <div class="footer">기리공작소 · WePress (위프레스) v1.0.4 사용자 가이드</div>
 </body>
 </html>`;
 
@@ -3797,7 +3820,7 @@ function UserGuideModal({ onClose, showToast }) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'WePress_위프레스_사용설명서_v1.0.3.html';
+    link.download = 'WePress_위프레스_사용설명서_v1.0.4.html';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -3820,7 +3843,7 @@ function UserGuideModal({ onClose, showToast }) {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-extrabold px-2 py-0.5 rounded bg-stone-800 text-amber-300 border border-stone-700">
-                  기리공작소 · v1.0.3
+                  기리공작소 · v1.0.4
                 </span>
                 <span className="text-xs text-stone-400">처음 오신 분들을 위한 안내서</span>
               </div>
