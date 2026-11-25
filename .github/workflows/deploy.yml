@@ -42,6 +42,11 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+      # Allow the Pages artifact metadata to become visible before deploy-pages queries it.
+      # Do not re-run failed jobs on the same run when duplicate github-pages artifacts exist;
+      # start a fresh workflow run instead.
+      - name: Wait for Pages artifact indexing
+        run: sleep 15
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
