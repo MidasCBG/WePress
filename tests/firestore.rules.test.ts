@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import { collection, doc, getDoc, getDocs, setDoc, updateDoc, Timestamp, serverTimestamp } from 'firebase/firestore';
-import { ownerPinnedRules } from '../src/lib/firebaseFirestoreSetup';
+import { ownerPinnedRules, isDefaultDenyRules } from '../src/lib/firebaseFirestoreSetup';
 import { assertNewspaperCount, createPersonalNewspapers, savePersonalArticle, listPersonalArticles, savePersonalLayout, validateClassFolder } from '../src/lib/personalFirestore';
 import {initialLayout,loadEditorialSnapshot,saveEditorialLayout,publishEditorial,validateLayout,correctEditorialArticle,requestArticleRevision} from '../src/lib/personalEditorial';
 
@@ -285,4 +285,26 @@ test('teacher feedback appears only on invited author article, revision blocks p
   const savedVersion=await saveEditorialLayout(ctx,paper.id,layout,v);
   await publishEditorial(ctx,paper.id,savedVersion);
   await assertFails(updateDoc(article,{content:'Too late',updatedAt:serverTimestamp()}));
+});
+
+test('automatic rules replacement allows only a strict deny-all default',()=>{
+  assert.equal(isDefaultDenyRules(`rules_version = '2';
+    service cloud.firestore {
+      match /databases/{database}/documents {
+        match /{document=**} { allow read, write: if false; }
+      }
+    }`),true);
+  assert.equal(isDefaultDenyRules(`rules_version = '2';
+    service cloud.firestore {
+      match /databases/{database}/documents {
+        match /{document=**} { allow read, write: if true; }
+      }
+    }`),false);
+  assert.equal(isDefaultDenyRules(`rules_version = '2';
+    service cloud.firestore {
+      match /databases/{database}/documents {
+        match /{document=**} { allow read, write: if false; }
+        match /public/{docId} { allow read: if true; }
+      }
+    }`),false);
 });
