@@ -3583,7 +3583,7 @@ function UserGuideModal({ onClose, showToast }) {
           <strong className="text-emerald-700 font-extrabold">클립보드 붙여넣기(Ctrl+V)</strong>를 할 수 있습니다.
           <br />• <strong className="text-amber-700 font-bold">[설문 만들기]:</strong>{' '}
           <span className="text-stone-900 font-bold">학교 전체 · 지정 학년 · 지정 학급</span>을 대상으로 설문을 보냅니다.
-          <br />• <strong className="text-indigo-700 font-bold">하단 실시간 알림:</strong> 대상 학생 화면 하단에{' '}
+          <br />• <strong className="text-indigo-700 font-bold">하단 설문 알림:</strong> 대상 학생 화면 하단에{' '}
           <span className="italic text-slate-700">“김가람 학생이 ~에 관한 설문을 요청했습니다”</span> 바가 뜨며, 응답 후{' '}
           <span className="text-emerald-700 font-bold">[기사에 삽입]</span>을 누르면 막대그래프가 본문에 바로 들어갑니다.
         </>
@@ -3767,8 +3767,8 @@ function UserGuideModal({ onClose, showToast }) {
     <h2>2. 기사 작성, 자료 조사용 설문 & 그래프 삽입</h2>
     <ul>
       <li>학생은 기사 작성실에서 <span class="hl-green">외부 이미지 파일 추가</span> 및 <span class="hl-green">클립보드 이미지 붙여넣기(Ctrl+V)</span>를 사용할 수 있습니다.</li>
-      <li><span class="hl-amber">[설문 만들기]</span>를 눌러 <strong>학교 전체 · 지정 학년 · 지정 학급</strong>을 대상으로 설문을 발송하면, 대상 학생 화면 하단에 실시간 알림 바가 표시됩니다.</li>
-      <li>응답이 모이면 <span class="hl-amber">[기사에 삽입]</span> 버튼을 눌러 막대그래프를 기사 본문에 바로 삽입할 수 있습니다.</li>
+      <li><span class="hl-amber">[설문 만들기]</span>를 눌러 <strong>학교 전체 · 지정 학년 · 지정 학급</strong>을 대상으로 설문을 발송하면, 현재 실행 중인 화면의 대상 학생에게 설문 알림 바가 나타납니다. 다른 기기에는 자동으로 전달되지 않습니다.</li>
+      <li>현재 화면에 응답이 모이면 <span class="hl-amber">[기사에 삽입]</span> 버튼을 눌러 막대그래프를 기사 본문에 넣을 수 있습니다. 다른 기기 간 자동 공유는 지원되지 않습니다.</li>
     </ul>
   </div>
 
