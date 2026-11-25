@@ -389,6 +389,45 @@ async function main(request,env){
     await env.DB.prepare('UPDATE newspapers SET payload_json=? WHERE id=?').bind(JSON.stringify(rec),np.id).run();
     return {ok:true};
   }
+  if(request.method==='POST'&&p==='/api/v1/teacher/import-backup'){
+    const owner=await teacher(request,env),body=await jsonBody(request);
+    const np=await requireNewspaperTeacher(env,owner,body.newspaperId);
+    if(np.status==='WRITING')throw fail('기사 작성 단계에는 교사 편집본을 덮어쓸 수 없습니다.',409);
+    const b=body.backup;
+    if(!b||b.format!=='wepress-editable'||b.formatVersion!==1||b.schoolId!==np.school_id||
+      !b.newspaper||!Array.isArray(b.newspaper.layoutItems)||!Array.isArray(b.articles)||
+      b.articles.length>60)throw fail('이 학교에서 생성한 올바른 편집본이 아닙니다.');
+    const idMap=new Map(b.articles.map(a=>[a.id,id('ART')]));
+    const old=paperRecord(np);
+    const restored={
+      ...old,
+      styleId:typeof b.newspaper.styleId==='string'?b.newspaper.styleId:old.styleId,
+      paperId:typeof b.newspaper.paperId==='string'?b.newspaper.paperId:old.paperId,
+      fontColor:typeof b.newspaper.fontColor==='string'?b.newspaper.fontColor:old.fontColor,
+      publishDate:typeof b.newspaper.publishDate==='string'?b.newspaper.publishDate:old.publishDate,
+      layoutItems:b.newspaper.layoutItems.filter(x=>idMap.has(x.articleId)).map(x=>({
+        id:id('LAY'),articleId:idMap.get(x.articleId),x:Number(x.x)||0,y:Number(x.y)||0,
+        width:Number(x.width)||300,height:Number(x.height)||250
+      }))
+    };
+    const imported=b.articles.map(a=>({
+      ...a,id:idMap.get(a.id),newspaperId:np.id,
+      title:String(a.title||'').slice(0,200),
+      content:String(a.content||'').slice(0,12000),
+      authorId:null,
+      authorName:String(a.authorName||'보관 원고').slice(0,60),
+      importedExample:true
+    }));
+    const statements=[
+      env.DB.prepare('DELETE FROM newspaper_articles WHERE newspaper_id=?').bind(np.id),
+      env.DB.prepare('UPDATE newspapers SET payload_json=?,version=version+1 WHERE id=?').bind(JSON.stringify(restored),np.id),
+      ...imported.map(a=>env.DB.prepare('INSERT INTO newspaper_articles(id,newspaper_id,author_student_id,payload_json) VALUES(?,?,NULL,?)')
+        .bind(a.id,np.id,JSON.stringify(a)))
+    ];
+    await env.DB.batch(statements);
+    await recordEvent(env,np,'RESTORE','선생님이 편집 가능한 보관본을 다시 열었습니다.');
+    return {newspaper:{...restored,version:np.version+1},articles:imported};
+  }
   if(request.method==='POST'&&p==='/api/v1/teacher/final-publish'){
     const owner=await teacher(request,env),body=await jsonBody(request),np=await requireNewspaperTeacher(env,owner,body.newspaperId);
     if(np.status!=='REVIEW')throw fail('학생 발간 요청 후에만 교사가 발간할 수 있습니다.',409);
