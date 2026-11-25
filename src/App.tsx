@@ -406,19 +406,7 @@ export default function App() {
           </div>
 
           {/* 브랜드 얼굴 마크 및 버전, 시연 전환, 사용법 도움말 */}
-          <div className="flex flex-wrap items-center gap-2"> 
-            <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.0.4">
-              <img
-                src="https://midascbg.github.io/pe-class/giri.png"
-                onError={(event) => { event.currentTarget.src = 'https://raw.githubusercontent.com/MidasCBG/pe-class/main/giri.png'; }}
-                alt="기리공작소 얼굴 마크"
-                className="block w-7 h-7 shrink-0 object-contain rounded-full"
-              />
-              <div className="flex flex-col gap-0.5 leading-none whitespace-nowrap">
-                <span className="text-[11px] font-black text-stone-800">기리공작소</span>
-                <span className="text-[10px] font-mono font-bold text-slate-500">v1.0.4</span>
-              </div>
-            </div>
+          <div className="flex flex-wrap items-center justify-end gap-2 ml-auto"> 
             <div className="hidden xl:flex flex-wrap items-center gap-1 bg-amber-50/80 border border-amber-200/80 px-2 py-1 rounded-lg text-xs break-keep">
               <span className="text-amber-800 font-semibold mr-1 whitespace-nowrap shrink-0">시연 전환:</span>
               <button
@@ -483,6 +471,18 @@ export default function App() {
               <HelpCircle className="w-4 h-4" />
               <span className="hidden sm:inline">사용법 도움말</span>
             </button>
+              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.0.5">
+                <img
+                  src="https://midascbg.github.io/pe-class/giri.png"
+                  onError={(event) => { event.currentTarget.src = 'https://raw.githubusercontent.com/MidasCBG/pe-class/main/giri.png'; }}
+                  alt="기리공작소 얼굴 마크"
+                  className="block w-7 h-7 shrink-0 object-contain rounded-full"
+                />
+                <div className="flex flex-col gap-0.5 leading-none whitespace-nowrap">
+                  <span className="text-[11px] font-black text-stone-800">기리공작소</span>
+                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.0.5</span>
+                </div>
+              </div>
           </div>
         </div>
       </header>
@@ -673,6 +673,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
   }, [schoolQuery]);
   const [submittedQuery, setSubmittedQuery] = useState('');
   const [selectedSchool, setSelectedSchool] = useState(null);
+  const [schoolDropdownOpen, setSchoolDropdownOpen] = useState(false);
   const [role, setRole] = useState('STUDENT'); // 기본 선택: 'STUDENT' | 'TEACHER'
   const [userName, setUserName] = useState('');
 
@@ -707,6 +708,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
         showToast('학교 검색 서버에 연결할 수 없습니다. 아래 오류 안내를 확인해 주세요.', 'error');
       } else if (schoolSearchState === 'ready' && remoteSchools.length === 1) {
         setSelectedSchool(remoteSchools[0]);
+        setSchoolDropdownOpen(false);
       } else if (schoolSearchState === 'ready' && remoteSchools.length === 0) {
         showToast(`'${trimmed}' 검색 결과가 없습니다. 학교 이름을 더 입력해 주세요.`, 'info');
       }
@@ -936,11 +938,56 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
                   onChange={(e) => {
                     setSchoolQuery(e.target.value);
                     setSubmittedQuery('');
+                    setSelectedSchool(null);
+                    setSchoolDropdownOpen(true);
                   }}
+                  onFocus={() => { if (schoolQuery.trim().length >= 2 && !selectedSchool) setSchoolDropdownOpen(true); }}
                   onKeyDown={handleSchoolSearchKeyDown}
                   placeholder="예: 학교 이름 두 글자 이상 입력"
                   className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-stone-900"
+                  aria-expanded={schoolDropdownOpen && schoolQuery.trim().length >= 2}
+                  aria-controls="wepress-school-search-results"
+                  role="combobox"
+                  aria-autocomplete="list"
                 />
+                {schoolDropdownOpen && schoolQuery.trim().length >= 2 && (
+                  <div
+                    id="wepress-school-search-results"
+                    role="listbox"
+                    aria-label="학교 검색 결과"
+                    className="absolute z-50 left-0 right-0 top-full mt-1 max-h-60 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl"
+                  >
+                    {schoolSearchState === 'loading' ? (
+                      <p role="status" className="px-4 py-3 text-xs text-slate-600">나이스 학교 정보를 검색하는 중입니다…</p>
+                    ) : schoolSearchState === 'error' ? (
+                      <p role="alert" className="px-4 py-3 text-xs text-red-700 break-keep">
+                        학교 검색 서버 연결 오류: {schoolSearchError}
+                      </p>
+                    ) : filteredSchools.length > 0 ? (
+                      filteredSchools.map((sch) => (
+                        <button
+                          role="option"
+                          aria-selected={selectedSchool?.id === sch.id}
+                          type="button"
+                          key={sch.id}
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => {
+                            setSelectedSchool(sch);
+                            setSchoolQuery(sch.name);
+                            setSubmittedQuery('');
+                            setSchoolDropdownOpen(false);
+                          }}
+                          className="w-full text-left px-4 py-2.5 hover:bg-amber-50 focus:bg-amber-50 focus:outline-none border-b border-slate-100 last:border-0"
+                        >
+                          <span className="block text-sm font-bold text-slate-900 break-keep">{sch.name}</span>
+                          <span className="block text-[11px] text-slate-500 break-keep">{sch.region}</span>
+                        </button>
+                      ))
+                    ) : (
+                      <p className="px-4 py-3 text-xs text-slate-600 break-keep">검색 결과가 없습니다. 학교 이름을 더 구체적으로 입력해 주세요.</p>
+                    )}
+                  </div>
+                )}
               </div>
               <button
                 type="button"
@@ -965,53 +1012,6 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
               </button>
             </div>
 
-            {activeQuery.length >= 2 ? (
-              schoolSearchState === 'loading' ? (
-                <p role="status" className="text-xs text-slate-600 pt-1">나이스에서 학교 정보를 검색하고 있습니다…</p>
-              ) : schoolSearchState === 'error' ? (
-                <p role="alert" className="text-xs text-red-700 pt-1 break-keep">
-                  학교 검색 서버 연결 오류: {schoolSearchError}. Cloudflare Worker의 배포 상태와 NEIS_API_KEY 등록 여부를 확인해 주세요.
-                </p>
-              ) : filteredSchools.length > 0 ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 max-h-48 overflow-y-auto">
-                  {filteredSchools.map((sch) => {
-                    const active = selectedSchool?.id === sch.id;
-                    return (
-                      <button
-                        type="button"
-                        key={sch.id}
-                        onClick={() => setSelectedSchool(sch)}
-                        className={`p-3 rounded-xl border text-left transition-all flex items-center justify-between ${
-                          active
-                            ? 'border-stone-900 bg-stone-900 text-white shadow-xs'
-                            : 'border-slate-200 hover:border-slate-300 bg-slate-50/60'
-                        }`}
-                      >
-                        <div>
-                          <div className="text-sm font-bold">{sch.name}</div>
-                          <div className={`text-[11px] ${active ? 'text-stone-300' : 'text-slate-500'}`}>
-                            {sch.region}
-                          </div>
-                        </div>
-                        {active && <Check className="w-4 h-4 text-amber-400 shrink-0" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <p className="text-xs text-slate-500 pt-1">
-                  검색 결과가 없습니다. 학교명을 더 구체적으로 입력하거나 다른 키워드로 검색해 보세요.
-                </p>
-              )
-            ) : selectedSchool ? (
-              <div className="p-3 rounded-xl border border-stone-900 bg-stone-900 text-white flex items-center justify-between">
-                <div>
-                  <div className="text-sm font-bold">{selectedSchool.name}</div>
-                  <div className="text-[11px] text-stone-300">{selectedSchool.region}</div>
-                </div>
-                <Check className="w-4 h-4 text-amber-400" />
-              </div>
-            ) : null}
           </div>
 
           {/* 2단계: 역할 선택 (기본: 학생) */}
@@ -3748,7 +3748,7 @@ function UserGuideModal({ onClose, showToast }) {
 <html lang="ko">
 <head>
 <meta charset="UTF-8" />
-<title>WePress (위프레스) 사용법 안내서 v1.0.4 - 기리공작소</title>
+<title>WePress (위프레스) 사용법 안내서 v1.0.5 - 기리공작소</title>
 <style>
   body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; line-height: 1.7; color: #1e293b; max-width: 860px; margin: 40px auto; padding: 0 24px; background: #f8fafc; }
   .header { background: #1c1917; color: #fff; padding: 28px 32px; border-radius: 16px; margin-bottom: 28px; }
@@ -3767,7 +3767,7 @@ function UserGuideModal({ onClose, showToast }) {
 </head>
 <body>
   <div class="header">
-    <span class="badge">기리공작소 · WePress v1.0.4</span>
+    <span class="badge">기리공작소 · WePress v1.0.5</span>
     <h1>WePress (위프레스) 학교 신문 제작 플랫폼 사용 설명서</h1>
     <p style="margin:0; color:#d6d3d1; font-size:14px;">교사와 학생이 함께 취재·설문·지면 편집·검토 및 발간까지 진행하는 협업 웹앱 가이드</p>
   </div>
@@ -3812,7 +3812,7 @@ function UserGuideModal({ onClose, showToast }) {
     </ul>
   </div>
 
-  <div class="footer">기리공작소 · WePress (위프레스) v1.0.4 사용자 가이드</div>
+  <div class="footer">기리공작소 · WePress (위프레스) v1.0.5 사용자 가이드</div>
 </body>
 </html>`;
 
@@ -3820,7 +3820,7 @@ function UserGuideModal({ onClose, showToast }) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'WePress_위프레스_사용설명서_v1.0.4.html';
+    link.download = 'WePress_위프레스_사용설명서_v1.0.5.html';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -3843,7 +3843,7 @@ function UserGuideModal({ onClose, showToast }) {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-extrabold px-2 py-0.5 rounded bg-stone-800 text-amber-300 border border-stone-700">
-                  기리공작소 · v1.0.4
+                  기리공작소 · v1.0.5
                 </span>
                 <span className="text-xs text-stone-400">처음 오신 분들을 위한 안내서</span>
               </div>
