@@ -25,6 +25,7 @@ export default function PersonalPrintablePage({data,photos}:{
     </header>
     <div className="wepress-print-area">
       {model.stories.map(story=><article key={story.slotId}
+        data-print-article-id={story.id}
         className="wepress-print-tile"
         style={{left:story.x+'%',top:story.y+'%',
           width:story.width+'%',height:story.height+'%',
