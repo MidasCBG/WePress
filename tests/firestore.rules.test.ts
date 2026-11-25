@@ -875,6 +875,9 @@ test('student editor uses one final save to publish design and end editing statu
     defaultDesign('우리 반 신문'),slots);
   const fresh=await loadEditorialSnapshot(tc,paper.id);
   const publicPreview=buildSharedPreview(fresh.articles,fresh.items,fresh.design,fresh.slots,fresh.version);
+  await updateDoc(doc(teacher,...root,'publicPapers',paper.id),{
+    sharePreview:true,editorPreview:publicPreview
+  });
   const editor={uid:'manual-editor',db:studentDb,paperId:paper.id,link:{teacherUid:'teacher-uid-a'}} as any;
   await electSelfAsEditor(editor);
   await beginEditorSession(editor);
