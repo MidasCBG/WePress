@@ -6,6 +6,7 @@ import {
   type StudentPersonalContext, type MyPersonalArticle
 } from './lib/personalStudent';
 import {draftKey,loadStudentDraft,saveStudentDraft,clearStudentDraft,downloadStudentDraft,parseStudentBackup} from './lib/studentDraft';
+import InvitedStudentSurveys from './InvitedStudentSurveys';
 
 export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
   const [ctx,setCtx]=useState<StudentPersonalContext|null>(null);
@@ -197,6 +198,7 @@ export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
                 onChange={e=>void importDraft(e.target.files?.[0]||null)}/>
             </div>
           </div>
+          <InvitedStudentSurveys ctx={ctx} disabled={busy||published||revoked}/>
           <p className="text-xs text-slate-500">이 기자 화면은 개인 Firestore에 글을 저장합니다. 초대 링크를 사용한 브라우저의 익명 인증 계정에 연결되며, 다른 브라우저에서는 이어쓰기를 보장하지 않습니다. 사진·지면 공동 편집은 아직 연결되지 않았습니다.</p>
         </>}
       </div>
