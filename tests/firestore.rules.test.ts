@@ -453,9 +453,19 @@ test('personal surveys only expose question and own answer, not classmates respo
   await assertFails(setDoc(doc(student,...root,'newspapers',paper.id,'surveys',surveyId,'responses','another-person'),{
     choice:0,answeredAt:serverTimestamp()
   }));
+  // A second approved student must still not read the first student's answer.
+  const second=env.authenticatedContext('survey-student-2',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  await setDoc(doc(owner,...root,'studentAccess','survey-student-2'),{
+    invitationId:'second-survey-invite',newspaperId:paper.id,
+    active:true,expiresAt:accessExpiresAt
+  });
+  const secondCtx={uid:'survey-student-2',paperId:paper.id,db:second,
+    link:{teacherUid:'teacher-uid-a'}} as any;
+  await assertFails(getDoc(doc(second,...root,'newspapers',paper.id,'surveys',
+    surveyId,'responses','survey-student')));
   await setSurveyActive(ctx,paper.id,surveyId,false);
-  await assert.rejects(()=>submitMySurveyAnswer(
-    {...studentCtx,uid:'another-student'},surveyId,2));
+  await assert.rejects(()=>submitMySurveyAnswer(secondCtx,surveyId,2));
+  assert.equal((await listTeacherSurveyResults(ctx,paper.id))[0].total,1);
 });
 
 test('survey validation rejects duplicate and out-of-range options, school publication blocks answers',async()=>{
