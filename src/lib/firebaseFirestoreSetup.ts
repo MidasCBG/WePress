@@ -83,7 +83,7 @@ service cloud.firestore {
         match /articles/{articleId} {
           allow get: if teacher() || (
             hasPaperAccess(paperId) && articleId == request.auth.uid
-            && resource.data.authorUid == request.auth.uid
+            && (resource == null || resource.data.authorUid == request.auth.uid)
           );
           allow list, delete: if teacher();
           allow create: if teacher() || (
