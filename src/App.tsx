@@ -5,7 +5,7 @@ import {
   FileText, BarChart3, Image as ImageIcon, Plus, Trash2, ArrowRightLeft,
   Check, X, Edit3, Eye, Lock, Unlock, RefreshCw, School, GraduationCap,
   ChevronRight, Bell, Move, Maximize2, StickyNote, FolderDown, LogOut,
-  HelpCircle, UserRound, Layers, CheckSquare
+  HelpCircle, Layers, CheckSquare
 } from 'lucide-react';
 
 // ============================================================================
@@ -349,11 +349,11 @@ export default function App() {
                 {/* 기리공작소 마크 & 버전 배지 */}
                 <div className="flex items-center gap-1.5 mb-0.5">
                   <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-1.5 py-0.2 rounded bg-stone-800 text-amber-300 tracking-tight">
-                    <UserRound className="w-2.5 h-2.5" />
+                    <img src="https://midascbg.github.io/pe-class/giri.png" alt="" className="w-3.5 h-3.5 object-contain rounded-full" />
                     기리공작소
                   </span>
                   <span className="text-[10px] font-mono font-bold px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 border border-slate-200">
-                    v1.0.0
+                    v1.0.1
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">
@@ -3722,7 +3722,7 @@ function UserGuideModal({ onClose, showToast }) {
 <html lang="ko">
 <head>
 <meta charset="UTF-8" />
-<title>WePress (위프레스) 사용법 안내서 v1.0.0 - 기리공작소</title>
+<title>WePress (위프레스) 사용법 안내서 v1.0.1 - 기리공작소</title>
 <style>
   body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; line-height: 1.7; color: #1e293b; max-width: 860px; margin: 40px auto; padding: 0 24px; background: #f8fafc; }
   .header { background: #1c1917; color: #fff; padding: 28px 32px; border-radius: 16px; margin-bottom: 28px; }
@@ -3741,7 +3741,7 @@ function UserGuideModal({ onClose, showToast }) {
 </head>
 <body>
   <div class="header">
-    <span class="badge">기리공작소 · WePress v1.0.0</span>
+    <span class="badge">기리공작소 · WePress v1.0.1</span>
     <h1>WePress (위프레스) 학교 신문 제작 플랫폼 사용 설명서</h1>
     <p style="margin:0; color:#d6d3d1; font-size:14px;">교사와 학생이 함께 취재·설문·지면 편집·검토 및 발간까지 진행하는 협업 웹앱 가이드</p>
   </div>
@@ -3786,7 +3786,7 @@ function UserGuideModal({ onClose, showToast }) {
     </ul>
   </div>
 
-  <div class="footer">기리공작소 · WePress (위프레스) v1.0.0 사용자 가이드</div>
+  <div class="footer">기리공작소 · WePress (위프레스) v1.0.1 사용자 가이드</div>
 </body>
 </html>`;
 
@@ -3794,7 +3794,7 @@ function UserGuideModal({ onClose, showToast }) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'WePress_위프레스_사용설명서_v1.0.0.html';
+    link.download = 'WePress_위프레스_사용설명서_v1.0.1.html';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -3817,7 +3817,7 @@ function UserGuideModal({ onClose, showToast }) {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-extrabold px-2 py-0.5 rounded bg-stone-800 text-amber-300 border border-stone-700">
-                  기리공작소 · v1.0.0
+                  기리공작소 · v1.0.1
                 </span>
                 <span className="text-xs text-stone-400">처음 오신 분들을 위한 안내서</span>
               </div>
