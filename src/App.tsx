@@ -486,7 +486,7 @@ export default function App() {
               <HelpCircle className="w-4 h-4" />
               <span className="hidden sm:inline">사용법 도움말</span>
             </button>
-              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.2.2">
+              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.2.3">
                 <img
                   src="https://midascbg.github.io/pe-class/giri.png"
                   onError={(event) => { event.currentTarget.src = 'https://raw.githubusercontent.com/MidasCBG/pe-class/main/giri.png'; }}
@@ -495,7 +495,7 @@ export default function App() {
                 />
                 <div className="flex flex-col gap-0.5 leading-none whitespace-nowrap">
                   <span className="text-[11px] font-black text-stone-800">기리공작소</span>
-                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.2.2</span>
+                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.2.3</span>
                 </div>
               </div>
           </div>
@@ -4564,6 +4564,49 @@ function UserGuideModal({ onClose, showToast }) {
         </svg>
       ),
     },
+    // PART 05: 개인 저장 공간과 학년도·학급 보관함
+    {
+      id: 'PART5',
+      badge: 'PART 05 · 개인 저장 공간',
+      title: '5. 내 저장 공간 한 번 연결하고 학년도·학급별 관리하기',
+      accent: 'text-indigo-700',
+      badgeBg: 'bg-indigo-100 text-indigo-800',
+      summary: (
+        <>
+          <strong>Google 계정</strong>은 교사를 확인합니다. <strong>Firebase 프로젝트</strong>는
+          교사 개인의 저장 공간으로, 전 세계에서 중복되지 않는 ID를 처음 한 번만 만듭니다.
+          해마다 새 프로젝트를 만들 필요가 없으며 Google 정책상 생성 수에 제한이 있을 수 있습니다.
+          <br/>• <strong>Firestore:</strong> 프로젝트 안에서 학년도·학급 분류와 신문사·기사·편집 정보를 저장하는 데이터베이스입니다.
+          <br/>• <strong>학급 보관함:</strong> [내 저장 공간] → [학년도·학급 보관함]에서 학년도·학년·반을 입력해 추가합니다.
+          예: 2027학년도 → 6학년 3반. 이것은 컴퓨터 폴더가 아니라 데이터베이스 내 분류 정보입니다.
+          <br/>• <strong>Google Drive:</strong> 다른 기기에서 프로젝트 연결 정보를 복원하고 완성본·백업 파일을 보관하는 역할입니다.
+          <br/>• <strong>Google Cloud:</strong> Firebase가 사용하는 프로젝트·서버 기반이며 별도 두 번째 저장 폴더가 아닙니다.
+          <br/>• <strong>연결 순서:</strong> 최초 Google 권한 승인 → 개인 프로젝트 생성 또는 연결 →
+          Firestore·Google 인증·보안 규칙 설정 → 연결 점검 → 학급 보관함 추가. 실제 신문과 기사 자동 배정은 후속 저장 전환이 필요합니다.
+          <br/>• <strong>도움말:</strong> 설정 이름 옆 물음표에 마우스를 올리거나 키보드로 초점을 이동하면 간단한 역할 설명이 나옵니다.
+        </>
+      ),
+      visual: (
+        <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-xs space-y-2">
+          <div className="rounded-lg bg-indigo-900 text-white p-3 font-extrabold text-center">교사 개인 프로젝트 · 하나만 연결</div>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="bg-white border rounded-lg p-3">
+              <div className="font-bold text-indigo-800">Firestore</div>
+              <div className="mt-2">2026 → 6학년 2반</div>
+              <div>2027 → 6학년 3반</div>
+              <div className="mt-2 text-slate-500">학급·기사 분류</div>
+            </div>
+            <div className="bg-white border rounded-lg p-3">
+              <div className="font-bold text-emerald-800">Google Drive</div>
+              <div className="mt-2">연결 정보 복원</div>
+              <div>편집본·PDF 백업</div>
+              <div className="mt-2 text-slate-500">파일 보관</div>
+            </div>
+          </div>
+          <div className="text-slate-600">Firebase는 Google Cloud 기반 서비스입니다. 학급 보관함을 추가해도 프로젝트 수는 늘어나지 않습니다.</div>
+        </div>
+      ),
+    },
   ];
 
   const visibleParts =
@@ -4575,7 +4618,7 @@ function UserGuideModal({ onClose, showToast }) {
 <html lang="ko">
 <head>
 <meta charset="UTF-8" />
-<title>WePress (위프레스) 사용법 안내서 v1.2.2 - 기리공작소</title>
+<title>WePress (위프레스) 사용법 안내서 v1.2.3 - 기리공작소</title>
 <style>
   body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; line-height: 1.7; color: #1e293b; max-width: 860px; margin: 40px auto; padding: 0 24px; background: #f8fafc; }
   .header { background: #1c1917; color: #fff; padding: 28px 32px; border-radius: 16px; margin-bottom: 28px; }
@@ -4594,7 +4637,7 @@ function UserGuideModal({ onClose, showToast }) {
 </head>
 <body>
   <div class="header">
-    <span class="badge">기리공작소 · WePress v1.2.2</span>
+    <span class="badge">기리공작소 · WePress v1.2.3</span>
     <h1>WePress (위프레스) 학교 신문 제작 플랫폼 사용 설명서</h1>
     <p style="margin:0; color:#d6d3d1; font-size:14px;">교사·학생 화면과 신문 제작 흐름을 확인하는 시연 버전 안내서</p>
   </div>
@@ -4640,7 +4683,20 @@ function UserGuideModal({ onClose, showToast }) {
   </div>
 
   <div class="card" style="background:#fffbeb;border-color:#fcd34d;"><strong>현재 기능 상태:</strong> 기사 입력 시 약 3초 후 서버 및 브라우저 임시저장을 시도합니다. 학생별 24자리 이어하기 코드로 다음 수업에 기존 작업을 다시 열 수 있습니다. 원고 작업본(JSON) 내보내기·불러오기와 사진 950KB 이하 자동 최적화를 지원합니다. 나이스 학교 검색과 Google 계정 선택은 실제 외부 서비스로 연결됩니다. 교사 검토 화면에서는 PNG/PDF 지면 및 편집 가능한 JSON을 내보내거나 JSON을 다시 열 수 있습니다. Google Drive에는 편집본을 저장·불러올 수 있으나 Drive API 활성화와 접근 권한 승인이 필요합니다. 여러 기기 간 협업 기능을 사용하려면 교사 프로젝트의 데이터 저장 및 접근 권한 설정을 확인하세요.</div>
-  <div class="footer">기리공작소 · WePress (위프레스) v1.2.2 사용자 가이드</div>
+  <div class="card">
+    <span class="part-tag">PART 05 · 개인 저장 공간</span>
+    <h2>5. Firebase 프로젝트 하나로 학년도·학급별 관리하기</h2>
+    <ul>
+      <li><strong>Google 계정:</strong> 교사를 확인하고 프로젝트 연결 권한을 승인하는 계정입니다. 별도 Firebase 회원가입은 필요하지 않습니다.</li>
+      <li><strong>Firebase 프로젝트:</strong> 교사 개인 저장 공간의 최상위 단위입니다. 프로젝트 ID는 전 세계에서 고유해야 하며 생성 후 바꿀 수 없습니다. 매년 새로 만들지 말고 하나를 사용하도록 권장합니다.</li>
+      <li><strong>Firestore:</strong> 신문사, 기사, 편집 상태, 학급 분류 정보를 저장하기 위한 데이터베이스입니다. Google 인증과 보안 규칙 설정이 필요합니다.</li>
+      <li><strong>학년도·학급 보관함:</strong> 교사 설정의 [내 저장 공간] → [학년도·학급 보관함]에서 연도·학년·반을 입력해 생성합니다. 2026학년도/6학년 2반, 2027학년도/6학년 3반처럼 구분되며 새로운 Firebase 프로젝트가 생성되는 것은 아닙니다. 실제 폴더가 아닌 Firestore 분류 문서입니다.</li>
+      <li><strong>Google Drive:</strong> Firebase 연결 설정을 다른 기기에서 복원하고 작업본·PDF 같은 파일을 보관합니다. Google Cloud는 Firebase의 기반 서비스이며 별도의 두 번째 개인 파일 폴더가 아닙니다.</li>
+      <li><strong>작업 순서:</strong> Google 로그인 → 개인 프로젝트 하나 생성 또는 연결 → Firestore·Google 인증·보안 규칙 활성화 → 연결 확인 → 학년도·학급 보관함 추가. 설정 항목 옆 물음표에 마우스를 올리거나 키보드로 초점을 맞추면 간단한 설명을 볼 수 있습니다.</li>
+      <li><strong>현재 구현 범위:</strong> 학급 보관함의 생성·목록 확인은 개인 Firestore에 저장되지만 기존 운영 신문사·기사와의 자동 연결은 아직 진행 중입니다. 실제 학생 자료 운영 전에 보안 검증을 마쳐야 합니다.</li>
+    </ul>
+  </div>
+  <div class="footer">기리공작소 · WePress (위프레스) v1.2.3 사용자 가이드</div>
 </body>
 </html>`;
 
@@ -4648,7 +4704,7 @@ function UserGuideModal({ onClose, showToast }) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'WePress_위프레스_사용설명서_v1.2.2.html';
+    link.download = 'WePress_위프레스_사용설명서_v1.2.3.html';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -4671,7 +4727,7 @@ function UserGuideModal({ onClose, showToast }) {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-extrabold px-2 py-0.5 rounded bg-stone-800 text-amber-300 border border-stone-700">
-                  기리공작소 · v1.2.2
+                  기리공작소 · v1.2.3
                 </span>
                 <span className="text-xs text-stone-400">처음 오신 분들을 위한 안내서</span>
               </div>
@@ -4713,6 +4769,7 @@ function UserGuideModal({ onClose, showToast }) {
             { id: 'PART2', label: '2. 기사 작성·설문' },
             { id: 'PART3', label: '3. 지면 편집' },
             { id: 'PART4', label: '4. 확정·검토·저장' },
+            { id: 'PART5', label: '5. 내 저장 공간' },
           ].map((tab) => (
             <button
               key={tab.id}
