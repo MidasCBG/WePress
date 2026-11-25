@@ -484,7 +484,7 @@ export default function App() {
               <HelpCircle className="w-4 h-4" />
               <span className="hidden sm:inline">사용법 도움말</span>
             </button>
-              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.2.1">
+              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.2.2">
                 <img
                   src="https://midascbg.github.io/pe-class/giri.png"
                   onError={(event) => { event.currentTarget.src = 'https://raw.githubusercontent.com/MidasCBG/pe-class/main/giri.png'; }}
@@ -493,7 +493,7 @@ export default function App() {
                 />
                 <div className="flex flex-col gap-0.5 leading-none whitespace-nowrap">
                   <span className="text-[11px] font-black text-stone-800">기리공작소</span>
-                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.2.1</span>
+                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.2.2</span>
                 </div>
               </div>
           </div>
@@ -1784,11 +1784,11 @@ function TeacherWorkspace({ session, db, setDb, showToast }) {
         const data=await requestWePress('teacher/newspapers',{method:'POST',body:{
           googleCredential:session.googleCredential,schoolId:session.schoolId,
           teacherName:session.name,teacherType:session.teacherType,grade:session.grade,
-          classNum:session.classNum,grades:session.grades,count:Number(addCount)
+          classNum:session.classNum,grades:session.grades,count:requestedCount
         }});
-        setDb(prev=>({...prev,newspapers:[...prev.newspapers,...data.newspapers]}));
         const fresh=data.newspapers||[];
         if(fresh.length!==requestedCount)throw Error('발급 결과 수가 요청과 다릅니다. 목록을 확인해 주세요.');
+        setDb(prev=>({...prev,newspapers:[...prev.newspapers,...fresh.filter(p=>!prev.newspapers.some(x=>x.id===p.id))]}));
         showToast(fresh.length+'개 신문사를 추가 발급했습니다.','success');
         return;
       }
@@ -4538,7 +4538,7 @@ function UserGuideModal({ onClose, showToast }) {
 <html lang="ko">
 <head>
 <meta charset="UTF-8" />
-<title>WePress (위프레스) 사용법 안내서 v1.2.1 - 기리공작소</title>
+<title>WePress (위프레스) 사용법 안내서 v1.2.2 - 기리공작소</title>
 <style>
   body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; line-height: 1.7; color: #1e293b; max-width: 860px; margin: 40px auto; padding: 0 24px; background: #f8fafc; }
   .header { background: #1c1917; color: #fff; padding: 28px 32px; border-radius: 16px; margin-bottom: 28px; }
@@ -4557,7 +4557,7 @@ function UserGuideModal({ onClose, showToast }) {
 </head>
 <body>
   <div class="header">
-    <span class="badge">기리공작소 · WePress v1.2.1</span>
+    <span class="badge">기리공작소 · WePress v1.2.2</span>
     <h1>WePress (위프레스) 학교 신문 제작 플랫폼 사용 설명서</h1>
     <p style="margin:0; color:#d6d3d1; font-size:14px;">교사·학생 화면과 신문 제작 흐름을 확인하는 시연 버전 안내서</p>
   </div>
@@ -4603,7 +4603,7 @@ function UserGuideModal({ onClose, showToast }) {
   </div>
 
   <div class="card" style="background:#fffbeb;border-color:#fcd34d;"><strong>현재 기능 상태:</strong> 기사 입력 시 약 3초 후 서버 및 브라우저 임시저장을 시도합니다. 학생별 24자리 이어하기 코드로 다음 수업에 기존 작업을 다시 열 수 있습니다. 원고 작업본(JSON) 내보내기·불러오기와 사진 950KB 이하 자동 최적화를 지원합니다. 나이스 학교 검색과 Google 계정 선택은 실제 외부 서비스로 연결됩니다. 교사 검토 화면에서는 PNG/PDF 지면 및 편집 가능한 JSON을 내보내거나 JSON을 다시 열 수 있습니다. Google Drive에는 편집본을 저장·불러올 수 있으나 Drive API 활성화와 접근 권한 승인이 필요합니다. 여러 기기 간 협업 기능을 사용하려면 교사 프로젝트의 데이터 저장 및 접근 권한 설정을 확인하세요.</div>
-  <div class="footer">기리공작소 · WePress (위프레스) v1.2.1 사용자 가이드</div>
+  <div class="footer">기리공작소 · WePress (위프레스) v1.2.2 사용자 가이드</div>
 </body>
 </html>`;
 
@@ -4611,7 +4611,7 @@ function UserGuideModal({ onClose, showToast }) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'WePress_위프레스_사용설명서_v1.2.1.html';
+    link.download = 'WePress_위프레스_사용설명서_v1.2.2.html';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -4634,7 +4634,7 @@ function UserGuideModal({ onClose, showToast }) {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-extrabold px-2 py-0.5 rounded bg-stone-800 text-amber-300 border border-stone-700">
-                  기리공작소 · v1.2.1
+                  기리공작소 · v1.2.2
                 </span>
                 <span className="text-xs text-stone-400">처음 오신 분들을 위한 안내서</span>
               </div>
