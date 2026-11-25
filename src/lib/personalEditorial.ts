@@ -114,7 +114,7 @@ export async function saveEditorialLayout(
       if(entry.exists() && entry.data().submitted===true)ids.add(items[index].articleId);
     });
     const valid=validateLayout(items,ids);
-    const safeDesign=design?validateDesign(design,ids):current.design||defaultDesign(String(current.title||'신문사'));
+    const safeDesign=design?validateDesign({...design,fonts:Object.fromEntries(Object.entries(design.fonts).filter(([id])=>ids.has(id)))},ids):current.design||defaultDesign(String(current.title||'신문사'));
     tx.update(ref,{layoutItems:valid,design:safeDesign,status:'EDITING',version:version+1,
       updatedAt:serverTimestamp()});
     tx.set(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paperId),{
