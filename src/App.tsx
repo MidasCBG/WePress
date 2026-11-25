@@ -7,6 +7,7 @@ import {
   ChevronRight, Bell, Move, Maximize2, StickyNote, FolderDown, LogOut,
   HelpCircle, Layers, CheckSquare
 } from 'lucide-react';
+import {createBackup, validateBackup, mergeBackup, downloadEditable, downloadNewspaperImage, requestDriveToken, saveDriveBackup, listDriveBackups, loadDriveBackup} from './lib/wepressStorage';
 
 // ============================================================================
 // 1. 초기 모의 데이터 및 디자인 상수 (요구사항 명세서 기반)
@@ -391,7 +392,7 @@ export default function App() {
               <HelpCircle className="w-4 h-4" />
               <span className="hidden sm:inline">사용법 도움말</span>
             </button>
-              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.0.11">
+              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.1.0">
                 <img
                   src="https://midascbg.github.io/pe-class/giri.png"
                   onError={(event) => { event.currentTarget.src = 'https://raw.githubusercontent.com/MidasCBG/pe-class/main/giri.png'; }}
@@ -400,7 +401,7 @@ export default function App() {
                 />
                 <div className="flex flex-col gap-0.5 leading-none whitespace-nowrap">
                   <span className="text-[11px] font-black text-stone-800">기리공작소</span>
-                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.0.11</span>
+                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.1.0</span>
                 </div>
               </div>
           </div>
@@ -1612,6 +1613,77 @@ function TeacherNewspaperReviewView({ newspaper, db, setDb, onBack, showToast })
   const [memoDraft, setMemoDraft] = useState('');
   const [pinPos, setPinPos] = useState({ x: 320, y: 240 });
   const canvasRef = useRef(null);
+  const editableInputRef = useRef(null);
+  const [driveFiles, setDriveFiles] = useState([]);
+  const [driveToken, setDriveToken] = useState('');
+  const [showDriveList, setShowDriveList] = useState(false);
+  const [selectedArticleId, setSelectedArticleId] = useState(null);
+  const reviewArticles = db.articles.filter((a) => a.newspaperId === newspaper.id);
+
+  const saveEditFile = () => {
+    try {
+      downloadEditable(createBackup(newspaper, db));
+      showToast('편집 가능한 WePress JSON 파일을 다운로드했습니다.', 'success');
+    } catch(e) { showToast(e.message, 'error'); }
+  };
+  const saveImage = async (format) => {
+    try {
+      await downloadNewspaperImage(canvasRef.current, newspaper.title, format);
+      showToast(format.toUpperCase() + ' 파일을 다운로드했습니다.', 'success');
+    } catch(e) { showToast('파일 생성 실패: ' + e.message, 'error'); }
+  };
+  const restoreEditable = async (file) => {
+    if (!file) return;
+    try {
+      if(file.size > 15_000_000) throw Error('15MB 이하 파일만 열 수 있습니다.');
+      const parsed = validateBackup(JSON.parse(await file.text()), newspaper.schoolId);
+      if (!window.confirm('현재 신문사의 편집 내용과 기사를 백업 파일의 내용으로 바꾸시겠습니까?')) return;
+      setDb((prev) => mergeBackup(prev, parsed, newspaper.id));
+      showToast('편집 가능한 프로젝트를 복원했습니다.', 'success');
+    } catch(e) { showToast('불러오기 실패: ' + e.message, 'error'); }
+    finally { if(editableInputRef.current) editableInputRef.current.value = ''; }
+  };
+  const saveToDrive = async () => {
+    try {
+      const token = await requestDriveToken();
+      await saveDriveBackup(createBackup(newspaper, db), token);
+      showToast('Google Drive에 편집 가능한 프로젝트 파일을 실제 저장했습니다.', 'success');
+    } catch(e) { showToast('Google Drive 저장 실패: ' + e.message, 'error'); }
+  };
+  const openDriveFiles = async () => {
+    try {
+      const token = await requestDriveToken();
+      const files = await listDriveBackups(token);
+      setDriveToken(token);
+      setDriveFiles(files);
+      setShowDriveList(true);
+    } catch(e) { showToast('Drive 목록 조회 실패: ' + e.message, 'error'); }
+  };
+  const restoreFromDrive = async (id) => {
+    try {
+      const parsed = validateBackup(await loadDriveBackup(id, driveToken), newspaper.schoolId);
+      if(!window.confirm('현재 신문사 데이터를 Google Drive 편집본으로 바꾸시겠습니까?')) return;
+      setDb((prev) => mergeBackup(prev, parsed, newspaper.id));
+      setShowDriveList(false);
+      showToast('Google Drive 편집본을 불러왔습니다.', 'success');
+    } catch(e) { showToast('Drive 불러오기 실패: ' + e.message,'error'); }
+  };
+  const teacherEditArticle = (articleId, field, value) => {
+    setDb((prev) => ({...prev,articles:prev.articles.map((a)=>a.id === articleId?{...a,[field]:value}:a)}));
+  };
+  const teacherEditLayout = (articleId, field, value) => {
+    setDb((prev) => ({...prev,newspapers:prev.newspapers.map((n)=>n.id===newspaper.id?{
+      ...n,layoutItems:n.layoutItems.map((l)=>l.articleId===articleId?{...l,[field]:Math.max(0,Number(value)||0)}:l)
+    }:n)}));
+  };
+  const publishFinal = () => {
+    if (newspaper.status !== 'REVIEW') { showToast('학생의 발간 요청이 도착한 후에 최종 발간할 수 있습니다.','error'); return; }
+    if(!window.confirm('이 지면을 교사가 최종 발간하시겠습니까?')) return;
+    setDb((prev)=>({...prev,newspapers:prev.newspapers.map((n)=>n.id === newspaper.id?{
+      ...n,status:'PUBLISHED',publishedAt:new Date().toISOString()
+    }:n)}));
+    showToast('교사 최종 발간 처리를 완료했습니다. 공유 서버가 연결되면 학생에게도 발간 상태가 전달됩니다.','success');
+  };
 
   // 기사 작성 단계에서는 교사에게 원고 열람 제한 (요구사항 2장 5항, 5장 표)
   if (newspaper.status === 'WRITING') {
@@ -1700,14 +1772,6 @@ function TeacherNewspaperReviewView({ newspaper, db, setDb, onBack, showToast })
     showToast('지면 위치와 연결된 포스트잇 메모를 달아 모둠에 수정 요청을 보냈습니다.', 'success');
   };
 
-  // 로컬 및 Google Drive 저장 시뮬레이션 (요구사항 7장)
-  const handleExport = (target) => {
-    showToast(
-      `[${newspaper.title}] 최종 지면이 ${target}에 저장되었습니다. (교사 메모 및 편집 도구 제외 출력)`,
-      'success'
-    );
-  };
-
   return (
     <div className="flex-1 flex flex-col bg-slate-100">
       {/* 상단 검토 툴바 */}
@@ -1721,29 +1785,37 @@ function TeacherNewspaperReviewView({ newspaper, db, setDb, onBack, showToast })
           </button>
           <div>
             <span className="text-xs font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded mr-2">
-              {newspaper.status === 'REVIEW' ? '발간 요청 도착 (교사 편집 권한)' : '실시간 지면 열람'}
+              {newspaper.status === 'REVIEW' ? '발간 요청 도착 (교사 검토 및 최종 수정)' : newspaper.status === 'PUBLISHED' ? '교사 최종 발간 완료' : '지면 미리보기'}
             </span>
             <span className="font-extrabold text-sm text-slate-900">{newspaper.title}</span>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => handleExport('로컬 PC (PDF/PNG)')}
-            className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold flex items-center gap-1.5"
-          >
-            <Download className="w-3.5 h-3.5" />
-            로컬 저장
-          </button>
-          <button
-            onClick={() => handleExport('Google Drive 내 드라이브')}
-            className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex items-center gap-1.5"
-          >
-            <FolderDown className="w-3.5 h-3.5" />
-            Google Drive 저장
-          </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => saveImage('png')} className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold">PNG 이미지 저장</button>
+          <button type="button" onClick={() => saveImage('pdf')} className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold">PDF 저장</button>
+          <button type="button" onClick={saveEditFile} className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold">편집본 저장 (.json)</button>
+          <button type="button" onClick={() => editableInputRef.current?.click()} className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold">편집본 불러오기</button>
+          <input ref={editableInputRef} type="file" accept=".json,application/json" className="hidden" onChange={(e) => restoreEditable(e.target.files?.[0])} />
+          <button type="button" onClick={saveToDrive} className="px-3 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold">Drive에 편집본 저장</button>
+          <button type="button" onClick={openDriveFiles} className="px-3 py-2 rounded-xl border border-emerald-700 text-emerald-800 bg-white text-xs font-bold">Drive 편집본 불러오기</button>
+          {newspaper.status === 'REVIEW' && (
+            <button type="button" onClick={publishFinal} className="px-3 py-2 rounded-xl bg-amber-400 text-stone-900 font-black text-xs">교사 최종 발간</button>
+          )}
+          {newspaper.status === 'PUBLISHED' && <span className="font-bold text-emerald-700 text-xs">최종 발간됨 ✓</span>}
         </div>
       </div>
+
+      {showDriveList && (
+        <div role="dialog" aria-label="Drive 편집본 불러오기" className="fixed inset-0 z-[90] flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-white rounded-2xl p-6 max-w-lg w-full max-h-[80vh] overflow-y-auto shadow-xl space-y-3">
+            <div className="flex justify-between items-center"><h3 className="text-lg font-bold">Google Drive 편집본</h3><button onClick={()=>setShowDriveList(false)} aria-label="닫기"><X /></button></div>
+            <p className="text-xs text-slate-500">WePress에서 직접 저장한 JSON 편집본만 표시됩니다.</p>
+            {driveFiles.length===0 && <p className="text-sm">저장된 편집본이 없습니다.</p>}
+            {driveFiles.map(file=><button type="button" key={file.id} onClick={()=>restoreFromDrive(file.id)} className="block w-full text-left rounded-lg border p-3 hover:bg-amber-50 text-sm">{file.name}</button>)}
+          </div>
+        </div>
+      )}
 
       {/* 중앙 지면 + 우측 교사 메모 작성 사이드바 */}
       <div className="flex-1 max-w-[1400px] w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -1821,6 +1893,24 @@ function TeacherNewspaperReviewView({ newspaper, db, setDb, onBack, showToast })
 
         {/* 우측 교사 메모 및 수정 요청 패널 */}
         <div className="lg:col-span-4 space-y-4">
+          <section className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
+            <h3 className="text-sm font-extrabold">교사 최종 수정 · 편집 가능한 원고</h3>
+            <p className="text-xs text-slate-500 break-keep">발간 요청 후에도 교사가 기사 내용을 고칠 수 있습니다. 수정 후 PNG/PDF 또는 편집본을 저장하세요.</p>
+            <select aria-label="수정할 기사" value={selectedArticleId || ''} onChange={(e)=>setSelectedArticleId(e.target.value)} className="w-full border rounded-lg p-2 text-sm">
+              <option value="">수정할 기사를 선택하세요</option>
+              {reviewArticles.map(a=><option key={a.id} value={a.id}>{a.title || '제목 없음'} ({a.authorName})</option>)}
+            </select>
+            {reviewArticles.filter(a=>a.id===selectedArticleId).map((article)=>{
+              const item = newspaper.layoutItems.find(l=>l.articleId===article.id);
+              return <div key={article.id} className="space-y-2">
+                <label className="block text-xs font-bold">기사 제목<input value={article.title||''} onChange={e=>teacherEditArticle(article.id,'title',e.target.value)} className="block w-full p-2 border rounded-lg mt-1" /></label>
+                <label className="block text-xs font-bold">기사 본문<textarea rows={7} value={article.content||''} onChange={e=>teacherEditArticle(article.id,'content',e.target.value)} className="block w-full p-2 border rounded-lg mt-1 resize-y" /></label>
+                {item && <div className="grid grid-cols-2 gap-2">
+                  {['x','y','width','height'].map(key=><label key={key} className="text-xs font-semibold">{({x:'가로 위치',y:'세로 위치',width:'너비',height:'높이'})[key]}<input type="number" min="0" value={item[key]} onChange={e=>teacherEditLayout(article.id,key,e.target.value)} className="mt-1 w-full border p-2 rounded-lg" /></label>)}
+                </div>}
+              </div>;
+            })}
+          </section>
           <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
             <h3 className="font-extrabold text-sm text-slate-900 flex items-center gap-2">
               <StickyNote className="w-4 h-4 text-amber-500" />
@@ -3728,7 +3818,7 @@ function UserGuideModal({ onClose, showToast }) {
 <html lang="ko">
 <head>
 <meta charset="UTF-8" />
-<title>WePress (위프레스) 사용법 안내서 v1.0.11 - 기리공작소</title>
+<title>WePress (위프레스) 사용법 안내서 v1.1.0 - 기리공작소</title>
 <style>
   body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; line-height: 1.7; color: #1e293b; max-width: 860px; margin: 40px auto; padding: 0 24px; background: #f8fafc; }
   .header { background: #1c1917; color: #fff; padding: 28px 32px; border-radius: 16px; margin-bottom: 28px; }
@@ -3747,7 +3837,7 @@ function UserGuideModal({ onClose, showToast }) {
 </head>
 <body>
   <div class="header">
-    <span class="badge">기리공작소 · WePress v1.0.11</span>
+    <span class="badge">기리공작소 · WePress v1.1.0</span>
     <h1>WePress (위프레스) 학교 신문 제작 플랫폼 사용 설명서</h1>
     <p style="margin:0; color:#d6d3d1; font-size:14px;">교사·학생 화면과 신문 제작 흐름을 확인하는 시연 버전 안내서</p>
   </div>
@@ -3793,7 +3883,7 @@ function UserGuideModal({ onClose, showToast }) {
   </div>
 
   <div class="card" style="background:#fffbeb;border-color:#fcd34d;"><strong>현재 기능 상태:</strong> 나이스 학교 검색 및 Google 계정 선택은 실제 외부 서비스와 연결됩니다(관리자 설정 필요). 반면 여러 기기 간 실시간 공동 작업·영구 저장·실제 파일 생성·Google Drive 업로드는 아직 구현되지 않은 시연 기능입니다. 실제 파일을 다운로드하지 않았는데 표시되는 완료 알림은 저장 성공이 아닙니다.</div>
-  <div class="footer">기리공작소 · WePress (위프레스) v1.0.11 사용자 가이드</div>
+  <div class="footer">기리공작소 · WePress (위프레스) v1.1.0 사용자 가이드</div>
 </body>
 </html>`;
 
@@ -3801,7 +3891,7 @@ function UserGuideModal({ onClose, showToast }) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'WePress_위프레스_사용설명서_v1.0.11.html';
+    link.download = 'WePress_위프레스_사용설명서_v1.1.0.html';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -3824,7 +3914,7 @@ function UserGuideModal({ onClose, showToast }) {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-extrabold px-2 py-0.5 rounded bg-stone-800 text-amber-300 border border-stone-700">
-                  기리공작소 · v1.0.11
+                  기리공작소 · v1.1.0
                 </span>
                 <span className="text-xs text-stone-400">처음 오신 분들을 위한 안내서</span>
               </div>
