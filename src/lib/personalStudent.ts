@@ -33,6 +33,9 @@ export async function claimPersonalInvitation(
   const link=parseInvitationLink(encoded);
   const app=studentApp(link);
   const auth=getAuth(app);
+  // Restore the persisted anonymous identity before attempting a new sign-in.
+  // Otherwise a refresh can create a new UID and make the claimed invite unusable.
+  await auth.authStateReady();
   const user=auth.currentUser?.isAnonymous?auth.currentUser
     :(await signInAnonymously(auth)).user;
   if(!user.isAnonymous)throw Error('학생 전용 익명 인증으로 입장해야 합니다.');
