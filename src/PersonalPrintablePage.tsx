@@ -51,7 +51,7 @@ export const personalPrintableCss=`
     width: 210mm; height: 297mm; box-sizing: border-box;
     position: relative; overflow: hidden; background: #fff;
     print-color-adjust: exact; -webkit-print-color-adjust: exact;
-    break-after: page; page-break-after: always;
+    break-inside: avoid; page-break-inside: avoid;
   }
   .wepress-print-masthead {
     position: absolute; left: 7mm; right: 7mm; top: 7mm; height: 64mm;
