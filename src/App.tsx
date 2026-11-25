@@ -4008,7 +4008,7 @@ function UserGuideModal({ onClose, showToast }) {
       badgeBg: 'bg-purple-100 text-purple-800',
       summary: (
         <>
-          <strong className="text-emerald-700 font-extrabold">모둠원 전원이 [내 지면 확정]</strong>을 누르면 편집장 상단의{' '
+          <strong className="text-emerald-700 font-extrabold">모둠원 전원이 [내 지면 확정]</strong>을 누르면 편집장 상단의{' '}
           <strong className="text-amber-700 font-extrabold">[발간 요청]</strong> 버튼이 활성화됩니다.
           <br />• <strong className="text-purple-700 font-bold">교사 검토 및 수정 요청:</strong> 발간 요청이 되면 학생 쓰기가 잠기고, 교사는{' '}
           <span className="text-amber-700 font-bold">지면 특정 위치를 클릭해 포스트잇 메모와 연결선</span>을 달아 수정 요청을 보낼 수 있습니다. 교사가 기사 제목·본문과 지면 위치·크기를 직접 수정한 뒤 [교사 최종 발간]을 실행하면 학생 화면에서도 발간 완료 상태를 확인합니다(공유 서버 연동 시).
