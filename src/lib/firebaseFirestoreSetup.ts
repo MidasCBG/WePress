@@ -9,16 +9,115 @@ export function ownerPinnedRules(uid: string): string {
   if (!/^[A-Za-z0-9:_-]{1,128}$/.test(uid)) throw Error('잘못된 Firebase 사용자 식별자입니다.');
   return `rules_version = '2';
 // WEPRESS_OWNER_UID:${uid}
+// WEPRESS_RULES_V2: invitation-scoped anonymous students
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isTeacherOwner() {
+    function teacher() {
       return request.auth != null
         && request.auth.uid == '${uid}'
         && request.auth.token.firebase.sign_in_provider == 'google.com';
     }
+    function anonymousStudent() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+    function studentRef() {
+      return /databases/$(database)/documents/teachers/${uid}/studentAccess/$(request.auth.uid);
+    }
+    function hasPaperAccess(paperId) {
+      return anonymousStudent()
+        && exists(studentRef())
+        && get(studentRef()).data.active == true
+        && get(studentRef()).data.newspaperId == paperId
+        && get(studentRef()).data.expiresAt > request.time;
+    }
+    function paperEditable(paperId) {
+      return get(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)).data.status
+        in ['WRITING', 'EDITING', 'REVISION'];
+    }
     match /teachers/${uid} {
-      allow read, write: if isTeacherOwner();
-      match /{document=**} { allow read, write: if isTeacherOwner(); }
+      allow read, write: if teacher();
+
+      match /invitations/{invitationId} {
+        allow get: if teacher() || (
+          anonymousStudent() && (
+            (resource.data.status == 'open' && resource.data.studentUid == null
+             && resource.data.expiresAt > request.time)
+            || resource.data.studentUid == request.auth.uid
+          )
+        );
+        allow list, create, delete: if teacher();
+        allow update: if teacher() || (
+          anonymousStudent()
+          && resource.data.status == 'open'
+          && resource.data.studentUid == null
+          && resource.data.expiresAt > request.time
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['studentUid', 'status'])
+          && request.resource.data.studentUid == request.auth.uid
+          && request.resource.data.status == 'claimed'
+        );
+      }
+
+      match /studentAccess/{studentUid} {
+        allow get: if teacher() || (anonymousStudent() && studentUid == request.auth.uid);
+        allow list: if teacher();
+        allow create: if teacher() || (
+          anonymousStudent()
+          && studentUid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['invitationId','newspaperId','expiresAt','active'])
+          && request.resource.data.active == true
+          && exists(/databases/$(database)/documents/teachers/${uid}/invitations/$(request.resource.data.invitationId))
+          && get(/databases/$(database)/documents/teachers/${uid}/invitations/$(request.resource.data.invitationId)).data.status == 'claimed'
+          && get(/databases/$(database)/documents/teachers/${uid}/invitations/$(request.resource.data.invitationId)).data.studentUid == request.auth.uid
+          && get(/databases/$(database)/documents/teachers/${uid}/invitations/$(request.resource.data.invitationId)).data.newspaperId == request.resource.data.newspaperId
+          && get(/databases/$(database)/documents/teachers/${uid}/invitations/$(request.resource.data.invitationId)).data.expiresAt == request.resource.data.expiresAt
+          && request.resource.data.expiresAt > request.time
+        );
+        allow update, delete: if teacher();
+      }
+
+      match /newspapers/{paperId} {
+        allow get: if teacher() || hasPaperAccess(paperId);
+        allow list, write: if teacher();
+
+        match /articles/{articleId} {
+          allow get: if teacher() || (
+            hasPaperAccess(paperId) && articleId == request.auth.uid
+            && resource.data.authorUid == request.auth.uid
+          );
+          allow list, delete: if teacher();
+          allow create: if teacher() || (
+            hasPaperAccess(paperId) && paperEditable(paperId)
+            && articleId == request.auth.uid
+            && request.resource.data.keys().hasOnly(['authorUid','title','content','submitted','updatedAt'])
+            && request.resource.data.authorUid == request.auth.uid
+            && request.resource.data.title is string
+            && request.resource.data.title.size() <= 200
+            && request.resource.data.content is string
+            && request.resource.data.content.size() <= 100000
+            && request.resource.data.submitted is bool
+            && request.resource.data.updatedAt == request.time
+          );
+          allow update: if teacher() || (
+            hasPaperAccess(paperId) && paperEditable(paperId)
+            && articleId == request.auth.uid
+            && resource.data.authorUid == request.auth.uid
+            && request.resource.data.authorUid == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['title','content','submitted','updatedAt'])
+            && request.resource.data.title is string
+            && request.resource.data.title.size() <= 200
+            && request.resource.data.content is string
+            && request.resource.data.content.size() <= 100000
+            && request.resource.data.submitted is bool
+            && request.resource.data.updatedAt == request.time
+          );
+        }
+      }
+
+      match /{document=**} {
+        allow read, write: if teacher();
+      }
     }
     match /{document=**} { allow read, write: if false; }
   }
