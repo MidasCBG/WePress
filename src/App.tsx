@@ -2826,7 +2826,13 @@ function StudentArticleWriter({ session, newspaper, db, setDb, isLocked, showToa
         setSaveStatus('서버 임시저장 완료');
       }catch(error){
         setSaveStatus('서버 저장 실패 · 기기 임시본 보관 중');
-      }finally{savingRef.current=false;}
+      }finally{
+        savingRef.current=false;
+        if(latestRef.current!==draft) {
+          setSaveStatus('최근 변경사항 저장 대기');
+          setDraftRevision(v=>v+1);
+        }
+      }
     },3000);
     return ()=>window.clearTimeout(timeout);
   },[title,subtitle,content,imageData,chartAttachment,draftRevision,dirty,isLocked,session.studentToken]);
