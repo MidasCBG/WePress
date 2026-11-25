@@ -12,18 +12,21 @@ export default function InvitedStudentSharedPreview({preview}:{preview:SharedPre
       <div className="absolute inset-x-0 top-0 px-[5%] pt-[4%] border-b-2"
         style={{height:'24%',textAlign:h.align,color:h.accent,borderColor:h.accent}}>
         {h.kicker&&<div className="tracking-widest text-[9px]">{h.kicker}</div>}
-        <h3 className="font-black leading-tight" style={{fontSize:Math.min(h.titleSize,32)+'px'}}>{h.paperTitle}</h3>
+        <div className="flex gap-2 items-center" style={{justifyContent:h.align==='center'?'center':h.align==='right'?'flex-end':'flex-start'}}>
+          {h.logoDataUrl&&<img src={h.logoDataUrl} alt="신문 마크" className="w-10 h-10 shrink-0 object-contain"/>}
+          <h3 className="font-black leading-tight" style={{fontSize:Math.min(h.titleSize,32)+'px'}}>{h.paperTitle}</h3>
+        </div>
         {h.tagline&&<p className="text-[10px]">{h.tagline}</p>}
         <p className="text-[9px] mt-2">{h.date&&'발간일 '+h.date}{h.publishers&&' · 발간 '+h.publishers}</p>
       </div>
       <div className="absolute left-[3%] right-[3%] top-[25%] bottom-[2%]">
-        {preview.items.map(item=>{
+        {(preview.slots?.length?preview.slots:preview.items).map(item=>{
           const article=preview.articles.find(a=>a.id===item.articleId);
-          return <div key={item.articleId} className="absolute overflow-hidden border border-stone-300 bg-white/90"
+          return <div key={'slotId' in item?item.slotId:item.articleId} className="absolute overflow-hidden border border-stone-300 bg-white/90"
             style={{left:item.x+'%',top:item.y+'%',width:item.width+'%',height:item.height+'%'}}>
-            <h4 className="font-bold border-b border-stone-200 bg-stone-100 p-1 text-[10px]">{article?.title||'기사'}</h4>
+            <h4 className="font-bold border-b border-stone-200 bg-stone-100 p-1 text-[10px]">{article?.title||'빈 기사 영역'}</h4>
             <div className="p-1 whitespace-pre-wrap break-words overflow-hidden"
-              style={{fontSize:Math.max(8,Math.min(18,preview.fonts[item.articleId]||11))+'px',lineHeight:1.35}}>
+              style={{fontSize:Math.max(8,Math.min(18,preview.fonts[item.articleId||'']||11))+'px',lineHeight:1.35}}>
               {article?.subtitle&&<p className="italic font-bold">{article.subtitle}</p>}
               {article?.content}
             </div>
