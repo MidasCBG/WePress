@@ -1,0 +1,11 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // PRE-PRODUCTION: Deny all until tenant-specific student membership,
+    // teacher authentication, editor permissions, and expulsion rules are
+    // implemented and verified with Firebase Emulator security tests.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
