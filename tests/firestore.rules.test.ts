@@ -2,9 +2,9 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, setDoc } from 'firebase/firestore';
 import { ownerPinnedRules } from '../src/lib/firebaseFirestoreSetup';
-import { assertNewspaperCount, validateClassFolder } from '../src/lib/personalFirestore';
+import { assertNewspaperCount, createPersonalNewspapers, validateClassFolder } from '../src/lib/personalFirestore';
 
 const projectId='demo-wepress-owner-security';
 let env:any;
@@ -62,4 +62,29 @@ test('newspaper quantity and class folder validation',()=>{
   for(const count of [0,-1,21,1.5,'two',null])assert.throws(()=>assertNewspaperCount(count));
   assert.equal(validateClassFolder(2027,6,3).id,'2027-g6-c3');
   assert.throws(()=>validateClassFolder(2027,7,1));
+});
+
+test('atomic creation writes exactly two papers and request replay writes zero',async()=>{
+  const db=env.authenticatedContext('teacher-uid-a',{
+    firebase:{sign_in_provider:'google.com'}
+  }).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db,user:{uid:'teacher-uid-a'}} as any;
+  const draft={
+    schoolId:'test-school', teacherName:'Teacher',
+    teacherType:'HOMEROOM',grade:6,classNum:3,
+  };
+  const requestId=crypto.randomUUID();
+  const created=await createPersonalNewspapers(ctx,draft,2,requestId);
+  assert.equal(created.length,2);
+  const papersRef=collection(db,'teachers','teacher-uid-a','newspapers');
+  const saved=await getDocs(papersRef);
+  assert.equal(saved.size,2);
+  const again=await createPersonalNewspapers(ctx,draft,2,requestId);
+  assert.deepEqual(again.map(x=>x.id),created.map(x=>x.id));
+  assert.equal((await getDocs(papersRef)).size,2);
+  await assert.rejects(()=>createPersonalNewspapers(ctx,draft,9,requestId));
+
+  const next=await createPersonalNewspapers(ctx,draft,9,crypto.randomUUID());
+  assert.equal(next.length,9);
+  assert.equal((await getDocs(papersRef)).size,11);
 });
