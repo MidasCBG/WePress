@@ -1,11 +1,12 @@
-import React,{useEffect,useState} from 'react';
+import React,{useCallback,useEffect,useState} from 'react';
 import {collection,doc,getDoc,getDocs,updateDoc} from 'firebase/firestore';
-import {CheckCircle2, RefreshCcw} from 'lucide-react';
-import {
- connectTeacherFirestore,listPersonalArticles,listPersonalNewspapers,savePersonalLayout,
- type PersonalArticle,type PersonalNewspaper
-} from './lib/personalFirestore';
+import {ArrowDown,ArrowUp,CheckCircle2,RefreshCcw,RotateCcw} from 'lucide-react';
+import {connectTeacherFirestore,type PersonalNewspaper} from './lib/personalFirestore';
 import {getFirebaseConnection} from './lib/firebaseProvisioning';
+import {
+  loadEditorialSnapshot,saveEditorialLayout,publishEditorial,initialLayout,
+  type EditorialSnapshot,type PaperLayoutItem,
+} from './lib/personalEditorial';
 
 export default function PersonalNewspaperReview({session,paper,showToast,onClose}:{
   session:{userId:string;googleCredential?:string;googleEmail?:string};
@@ -13,96 +14,178 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   showToast:(message:string,kind:string)=>void;
   onClose:()=>void;
 }){
-  const [articles,setArticles]=useState<PersonalArticle[]>([]);
-  const [status,setStatus]=useState(paper.status as string);
+  const [data,setData]=useState<EditorialSnapshot|null>(null);
+  const [items,setItems]=useState<PaperLayoutItem[]>([]);
   const [busy,setBusy]=useState(false);
-  const [studentSessions,setStudentSessions]=useState<Array<{uid:string;active:boolean}>>([]);
-  const connect=async()=>{
+  const [sessions,setSessions]=useState<Array<{uid:string;active:boolean}>>([]);
+  const [error,setError]=useState('');
+  const connect=useCallback(async()=>{
     const connection=getFirebaseConnection(session.userId);
     if(!connection||connection.status!=='READY'||!session.googleCredential)
-      throw Error('개인 저장 공간 보안 설정을 완료해야 합니다.');
+      throw Error('개인 저장 공간의 보안 설정을 완료해야 합니다.');
     return connectTeacherFirestore(connection,session.googleCredential,session.googleEmail);
-  };
-  const refresh=async()=>{
-    setBusy(true);
+  },[session.userId,session.googleCredential,session.googleEmail]);
+  const refresh=useCallback(async()=>{
+    setBusy(true);setError('');
     try{
       const ctx=await connect();
-      const paperDoc=await getDoc(doc(ctx.db,'teachers',ctx.uid,'newspapers',paper.id));
-      if(!paperDoc.exists())throw Error('신문사 자료가 없습니다.');
-      setStatus(paperDoc.data().status||'WRITING');
-      setArticles(await listPersonalArticles(ctx,paper.id));
-      const access=await getDocs(collection(ctx.db,'teachers',ctx.uid,'studentAccess'));
-      setStudentSessions(access.docs.filter(d=>d.data().newspaperId===paper.id)
+      const [snapshot,access]=await Promise.all([
+        loadEditorialSnapshot(ctx,paper.id),
+        getDocs(collection(ctx.db,'teachers',ctx.uid,'studentAccess')),
+      ]);
+      setData(snapshot);setItems(snapshot.items);
+      setSessions(access.docs.filter(d=>d.data().newspaperId===paper.id)
         .map(d=>({uid:d.id,active:d.data().active===true})));
-    }catch(e:any){showToast('기사 목록 확인 실패: '+e.message,'error');}
+    }catch(e:any){setError(e.message||'자료를 불러오지 못했습니다.');}
+    finally{setBusy(false);}
+  },[paper.id,connect]);
+  useEffect(()=>{void refresh();},[refresh]);
+  const updateOrder=(id:string,direction:-1|1)=>{
+    setItems(previous=>{
+      const order=previous.map(item=>item.articleId);
+      const index=order.indexOf(id);
+      if(index<0)return previous;
+      const next=index+direction;if(next<0||next>=order.length)return previous;
+      [order[index],order[next]]=[order[next],order[index]];
+      return generateOrder(order);
+    });
+  };
+  const generateOrder=(ids:string[]):PaperLayoutItem[]=>{
+    const rows=Math.max(1,Math.ceil(ids.length/2));
+    return ids.map((articleId,index)=>({
+      articleId,x:(index%2)*50,y:Math.floor(index/2)*(100/rows),
+      width:50,height:100/rows,
+    }));
+  };
+  const toggle=(id:string)=>{
+    setItems(previous=>{
+      const existing=previous.map(x=>x.articleId);
+      return generateOrder(existing.includes(id)?existing.filter(x=>x!==id):[...existing,id]);
+    });
+  };
+  const saveLayout=async()=>{
+    if(!data)return;
+    setBusy(true);setError('');
+    try{
+      const ctx=await connect();
+      const version=await saveEditorialLayout(ctx,paper.id,items,data.version);
+      setData({...data,items,status:'EDITING',version});
+      showToast('신문 지면 배치가 개인 Firestore에 저장되었습니다.','success');
+    }catch(e:any){setError(e.message||'저장하지 못했습니다.');}
     finally{setBusy(false);}
   };
-  useEffect(()=>{refresh();},[paper.id]);
+  const publish=async()=>{
+    if(!data)return;
+    if(!window.confirm('배치된 기사를 최종 발간하시겠습니까? 발간 후 학생 원고 수정이 차단됩니다.'))return;
+    setBusy(true);setError('');
+    try{
+      const ctx=await connect();
+      await publishEditorial(ctx,paper.id,data.version);
+      setData({...data,status:'PUBLISHED',version:data.version+1});
+      showToast('신문 발간이 완료되었으며 학생 원고 수정이 차단됩니다.','success');
+    }catch(e:any){setError(e.message||'발간에 실패했습니다.');}
+    finally{setBusy(false);}
+  };
   const revoke=async(uid:string)=>{
-    if(!window.confirm('이 학생의 개인 신문사 접근 권한을 종료하시겠습니까? 저장된 원고는 보존됩니다.'))return;
-    setBusy(true);
+    if(!window.confirm('이 학생의 신문사 접근을 종료하시겠습니까? 작성한 원고는 보존됩니다.'))return;
+    setBusy(true);setError('');
     try{
       const ctx=await connect();
       const ref=doc(ctx.db,'teachers',ctx.uid,'studentAccess',uid);
       const record=await getDoc(ref);
       if(!record.exists()||record.data().newspaperId!==paper.id)
-        throw Error('이 신문사에 속한 학생 세션이 아닙니다.');
+        throw Error('이 신문사에 속한 학생이 아닙니다.');
       await updateDoc(ref,{active:false});
-      setStudentSessions(prev=>prev.map(x=>x.uid===uid?{...x,active:false}:x));
-      showToast('학생의 개인 신문사 접속 권한을 종료했습니다.','success');
-    }catch(e:any){showToast('학생 접속 해제 실패: '+e.message,'error');}
+      setSessions(previous=>previous.map(v=>v.uid===uid?{...v,active:false}:v));
+      showToast('학생의 접근 권한을 해제했습니다.','success');
+    }catch(e:any){setError(e.message||'권한을 해제할 수 없습니다.');}
     finally{setBusy(false);}
   };
-  const publish=async()=>{
-    if(!window.confirm('기사를 검토했습니까? 최종 발간하면 학생이 원고를 수정할 수 없습니다. 계속할까요?'))return;
-    setBusy(true);
-    try{
-      const ctx=await connect();
-      const ref=doc(ctx.db,'teachers',ctx.uid,'newspapers',paper.id);
-      const current=await getDoc(ref);
-      if(!current.exists())throw Error('신문사 자료가 없습니다.');
-      const values=current.data();
-      if(values.status==='PUBLISHED')throw Error('이미 발간되었습니다.');
-      await savePersonalLayout(ctx,paper.id,values.layoutItems||[],values.memos||[],'PUBLISHED');
-      setStatus('PUBLISHED');
-      showToast('개인 저장 공간의 신문사 발간을 완료했습니다.','success');
-    }catch(e:any){showToast('최종 발간 실패: '+e.message,'error');}
-    finally{setBusy(false);}
-  };
-  return <section className="rounded-xl bg-white border border-indigo-200 p-4 space-y-3">
-    <div className="flex items-center justify-between gap-3">
+  const submitted=data?.articles.filter(a=>a.submitted)||[];
+  const changed=!!data&&JSON.stringify(items)!==JSON.stringify(data.items);
+  return <section className="rounded-xl bg-white border border-indigo-200 p-4 space-y-4">
+    <div className="flex flex-wrap items-center justify-between gap-2">
       <div>
-        <h4 className="font-extrabold text-sm text-indigo-900">{paper.title} · 기사 검토</h4>
-        <p className="text-xs text-slate-500">개인 저장 공간의 학생 원고와 발간 상태</p>
+        <h4 className="text-sm font-extrabold text-indigo-950">{paper.title} · 원고·지면 편집</h4>
+        <p className="text-xs text-slate-500">
+          상태 {data?.status==='PUBLISHED'?'발간 완료':data?.status||'조회 중'} · 원고 {data?.articles.length||0}개 · 제출 {submitted.length}개
+        </p>
       </div>
-      <button type="button" onClick={onClose} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs">닫기</button>
+      <div className="flex gap-2">
+        <button type="button" disabled={busy} onClick={()=>void refresh()} className="rounded-lg border px-3 py-2 text-xs font-bold flex items-center gap-1">
+          <RefreshCcw className="w-4 h-4"/> 새로고침
+        </button>
+        <button type="button" onClick={onClose} className="rounded-lg border px-3 py-2 text-xs">닫기</button>
+      </div>
     </div>
-    <p className="text-xs font-bold">신문 상태: {status==='PUBLISHED'?'발간 완료':status} · 기사 {articles.length}건</p>
-    <button type="button" onClick={refresh} disabled={busy}
-      className="inline-flex items-center gap-2 border border-slate-300 px-3 py-2 rounded-lg text-xs font-bold disabled:opacity-50">
-      <RefreshCcw className="w-4 h-4"/> 기사 새로고침
-    </button>
-    <div className="space-y-2 max-h-72 overflow-y-auto">
-      {articles.map(a=><article key={a.id} className="rounded-lg border border-slate-200 p-3">
-        <div className="text-xs font-bold text-stone-900">{a.title||'제목 없음'}</div>
-        <p className="whitespace-pre-wrap break-words text-xs text-slate-700 mt-2">{a.content||''}</p>
-        <p className="text-[11px] text-slate-500 mt-2">{a.submitted?'제출됨':'작성 중'}</p>
-      </article>)}
-      {!articles.length&&<p className="text-xs text-slate-500">등록된 기사가 없습니다.</p>}
-    </div>
-    <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-2">
-      <div className="text-xs font-bold text-slate-800">초대받은 학생 세션 {studentSessions.length}개</div>
-      {studentSessions.map(st=><div key={st.uid} className="flex flex-wrap items-center gap-2 text-xs text-slate-700">
-        <span className="font-mono">{st.uid.slice(0,10)}…</span>
-        <span>{st.active?'접속 허용':'접속 해제'}</span>
-        {st.active&&<button type="button" disabled={busy} onClick={()=>revoke(st.uid)}
-          className="rounded-lg border border-rose-300 bg-white text-rose-800 px-2 py-1 disabled:opacity-40">접속 해제</button>}
-      </div>)}
-    </div>
-    <button type="button" onClick={publish} disabled={busy||status==='PUBLISHED'}
-      className="flex items-center gap-2 bg-indigo-900 text-white text-xs font-bold rounded-lg px-4 py-2.5 disabled:opacity-40">
-      <CheckCircle2 className="w-4 h-4"/> 교사 최종 발간
-    </button>
-    <p className="text-[11px] text-slate-500">이 검토 화면은 개인 Firestore의 기사 텍스트와 발간 잠금을 처리합니다. 기존 신문 지면 편집기와의 자동 동기화는 아직 연결되지 않았습니다.</p>
+    {error&&<p role="alert" className="p-3 text-xs rounded-lg bg-red-50 text-red-800">{error} 필요하면 새로고침 후 다시 확인해 주세요.</p>}
+    {data&&<>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="space-y-2">
+          <h5 className="text-xs font-extrabold">제출된 기사 · 배치 선택</h5>
+          {submitted.length===0&&<p className="text-xs text-slate-500">제출된 기사가 없습니다.</p>}
+          {submitted.map(article=><div key={article.id} className="border border-slate-200 rounded-lg p-3 space-y-2">
+            <div className="flex items-center gap-2">
+              <label className="flex items-center gap-2 flex-1 text-xs font-bold">
+                <input type="checkbox" disabled={busy||data.status==='PUBLISHED'}
+                  checked={items.some(x=>x.articleId===article.id)} onChange={()=>toggle(article.id)}/>
+                {article.title||'제목 없음'}
+              </label>
+              {items.some(x=>x.articleId===article.id)&&data.status!=='PUBLISHED'&&
+                <div className="flex gap-1">
+                  <button type="button" aria-label="위로" onClick={()=>updateOrder(article.id,-1)} className="border rounded p-1"><ArrowUp className="w-3.5 h-3.5"/></button>
+                  <button type="button" aria-label="아래로" onClick={()=>updateOrder(article.id,1)} className="border rounded p-1"><ArrowDown className="w-3.5 h-3.5"/></button>
+                </div>}
+            </div>
+            <p className="text-[11px] text-slate-600 whitespace-pre-wrap break-words max-h-20 overflow-y-auto">{article.content}</p>
+          </div>)}
+          <button type="button" disabled={busy||data.status==='PUBLISHED'}
+            onClick={()=>setItems(initialLayout(data.articles))}
+            className="text-xs border border-indigo-200 px-3 py-2 rounded-lg flex items-center gap-1">
+            <RotateCcw className="w-4 h-4"/> 제출 기사 자동 배치
+          </button>
+        </div>
+        <div className="space-y-2">
+          <h5 className="text-xs font-extrabold">지면 미리보기 · 2단 구성</h5>
+          <div className="relative w-full aspect-[1/1.414] border-2 border-slate-300 bg-[#f8f3e8] overflow-hidden">
+            <div className="absolute inset-x-0 top-0 text-center text-sm font-serif font-black py-3 border-b border-stone-500">{data.title}</div>
+            <div className="absolute inset-x-3 top-14 bottom-3">
+              {items.map(item=>{
+                const article=data.articles.find(a=>a.id===item.articleId);
+                return <div key={item.articleId} style={{
+                  left:item.x+'%',top:item.y+'%',width:item.width+'%',height:item.height+'%'
+                }} className="absolute border border-stone-400 bg-white/60 overflow-hidden p-2">
+                  <div className="font-bold text-[11px] break-words">{article?.title||'원고 없음'}</div>
+                  <p className="text-[9px] whitespace-pre-wrap break-words mt-1">{article?.content||''}</p>
+                </div>;
+              })}
+            </div>
+          </div>
+          <p className="text-[11px] text-slate-500">현재는 텍스트 기사 자동 배치 미리보기입니다. 기존 고급 지면 편집기의 드래그·이미지 기능은 별도로 통합해야 합니다.</p>
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-2 items-center border-t pt-3">
+        <button type="button" onClick={saveLayout}
+          disabled={busy||!changed||data.status==='PUBLISHED'}
+          className="rounded-lg bg-indigo-800 text-white px-4 py-2 text-xs font-bold disabled:opacity-40">
+          배치 저장
+        </button>
+        <button type="button" onClick={publish}
+          disabled={busy||changed||data.status==='PUBLISHED'||items.length===0}
+          className="rounded-lg bg-stone-900 text-amber-300 px-4 py-2 text-xs font-bold disabled:opacity-40 flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4"/> 교사 최종 발간
+        </button>
+        {changed&&<p className="text-xs text-amber-800">배치 변경 사항을 저장해야 발간할 수 있습니다.</p>}
+      </div>
+      <div className="rounded-lg bg-slate-50 border p-3 space-y-2">
+        <h5 className="text-xs font-bold">학생 접속 {sessions.length}개</h5>
+        {sessions.map(student=><div key={student.uid} className="flex gap-2 items-center text-xs">
+          <span className="font-mono">{student.uid.slice(0,10)}…</span>
+          <span>{student.active?'허용 중':'해제됨'}</span>
+          {student.active&&<button type="button" disabled={busy} onClick={()=>revoke(student.uid)}
+            className="rounded border border-rose-300 bg-white text-rose-800 px-2 py-1 disabled:opacity-40">접속 해제</button>}
+        </div>)}
+      </div>
+    </>}
   </section>;
 }
