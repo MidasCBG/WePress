@@ -15,6 +15,7 @@ import {validateMastheadLogo,MAX_MASTHEAD_LOGO_CHARS} from '../src/lib/personalD
 import {setPersonalStudentEditor,submitEditorProposal,swapEditorSlots,readEditorProposal,applyEditorProposal,dismissEditorProposal} from '../src/lib/personalEditorDelegation';
 import {electSelfAsEditor,transferEditor,beginEditorSession,commitEditorDesign,editingIsActive,normalizeSharedView} from '../src/lib/personalEditorWorkspace';
 import {editorDraftKey,parseEditorDraft,EDITOR_DRAFT_FORMAT,EDITOR_DRAFT_LIFETIME_MS} from '../src/lib/personalEditorDraft';
+import {normalizeNewspaperCode,confirmStudentNewspaperCode} from '../src/lib/personalJoinCode';
 import {articleRevisionToken,saveMyPersonalArticle,getMyPersonalArticle} from '../src/lib/personalStudent';
 import {listStudentInvitations,revokeStudentInvitation} from '../src/lib/personalInvitations';
 import {createPersonalSurvey,listPersonalSurveys,getMySurveyAnswer,submitMySurveyAnswer,listTeacherSurveyResults,setSurveyActive,validateSurvey} from '../src/lib/personalSurveys';
@@ -919,4 +920,34 @@ test('editor draft recovery is scoped by student and exact published layout vers
   assert.equal(parseEditorDraft('{not-json',identity,4,2).reason,'invalid');
   assert.equal(parseEditorDraft(null,identity,4,2).reason,'missing');
   assert.notEqual(editorDraftKey(identity),editorDraftKey({...identity,editorUid:'student-2'}));
+});
+
+test('four-digit newspaper confirmation requires the existing authenticated student invite',async()=>{
+  assert.equal(normalizeNewspaperCode(' 0070 '),'0070');
+  assert.throws(()=>normalizeNewspaperCode('70'),/4자리/);
+  assert.throws(()=>normalizeNewspaperCode('00000'),/4자리/);
+  assert.throws(()=>normalizeNewspaperCode('abcd'),/4자리/);
+  const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const allowed=env.authenticatedContext('code-allowed-student',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const outsider=env.authenticatedContext('code-outsider',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const teacherCtx={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  const papers=await createPersonalNewspapers(teacherCtx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',teacherName:'Teacher',
+    teacherType:'HOMEROOM',grade:6,classNum:3
+  },2,crypto.randomUUID());
+  const [first,second]=papers;
+  const root=['teachers','teacher-uid-a'];
+  await setDoc(doc(owner,...root,'studentAccess','code-allowed-student'),{
+    invitationId:'valid-code-invite',newspaperId:first.id,
+    active:true,expiresAt:Timestamp.fromMillis(Date.now()+86400000)
+  });
+  const context={uid:'code-allowed-student',db:allowed,paperId:first.id,
+    link:{teacherUid:'teacher-uid-a'}} as any;
+  assert.equal(await confirmStudentNewspaperCode(context,first.code),true);
+  assert.equal(await confirmStudentNewspaperCode(context,second.code),false);
+  await assertFails(getDoc(doc(outsider,...root,'newspaperCodes',first.code)));
+  await assertFails(getDoc(doc(allowed,...root,'newspaperCodes',second.code)));
+  await assertFails(getDocs(collection(allowed,...root,'newspaperCodes')));
+  await assertFails(setDoc(doc(allowed,...root,'newspaperCodes','1234'),{newspaperId:first.id}));
+  await assertSucceeds(getDoc(doc(owner,...root,'newspaperCodes',second.code)));
 });
