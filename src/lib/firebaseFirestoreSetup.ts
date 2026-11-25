@@ -3,7 +3,7 @@
  * No Cloud OAuth token is persisted. Never overwrite unrecognized security rules.
  */
 import type { FirebaseConnection } from './firebaseProvisioning';
-import { connectTeacherFirestore } from './personalFirestore';
+import { connectTeacherFirestore, verifyPersonalFirestoreWrites } from './personalFirestore';
 
 export function ownerPinnedRules(uid: string): string {
   if (!/^[A-Za-z0-9:_-]{1,128}$/.test(uid)) throw Error('잘못된 Firebase 사용자 식별자입니다.');
@@ -93,10 +93,10 @@ async function ensureGoogleAuthProvider(token:string,projectId:string){
   const url='https://identitytoolkit.googleapis.com/admin/v2/'+name;
   const current=await api(token,url);
   if(current.notFound){
-    // Provider creation can depend on Google account organization policy.
-    await api(token,`https://identitytoolkit.googleapis.com/admin/v2/projects/${projectId}/defaultSupportedIdpConfigs?idpId=google.com`,'POST',{
-      name,enabled:true
-    });
+    // Google provider creation requires an OAuth client ID AND a confidential
+    // client secret. Never request, expose or persist that secret in a
+    // GitHub Pages browser app.
+    throw Error('Google 로그인 제공업체가 아직 설정되지 않았습니다. 웹앱은 OAuth 클라이언트 보안키를 받아 저장하지 않으므로 이 프로젝트의 인증 제공업체 설정은 별도 관리자 확인이 필요합니다.');
   }else if(!current.enabled){
     await api(token,url+'?updateMask=enabled','PATCH',{...current,enabled:true});
   }
@@ -153,6 +153,8 @@ export async function preparePersonalFirestore(args:{
     const ctx=await connectTeacherFirestore(connection,args.googleIdToken,args.email);
     progress('교사 본인에게만 접근을 허용하는 보안 규칙 적용');
     await releaseRules(token,connection.projectId,ctx.uid);
+    progress('실제 쓰기·읽기 및 임시 데이터 삭제 확인');
+    await verifyPersonalFirestoreWrites(ctx);
     progress('개인 저장 공간 초기화 완료');
     return {projectId:connection.projectId,uid:ctx.uid};
   }finally{
