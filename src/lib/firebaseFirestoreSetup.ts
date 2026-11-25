@@ -86,6 +86,27 @@ service cloud.firestore {
         // internal codes, private memos and class/editorial metadata.
         allow get, list, write: if teacher();
 
+        match /surveys/{surveyId} {
+          // Survey definition contains only a question, choices and status.
+          allow get, list: if teacher() || hasPaperAccess(paperId);
+          allow create, update, delete: if teacher();
+
+          match /responses/{studentUid} {
+            // Each anonymous UID can create exactly one fixed response.
+            allow get: if teacher() || (hasPaperAccess(paperId) && studentUid == request.auth.uid);
+            allow list: if teacher();
+            allow create: if hasPaperAccess(paperId)
+              && paperEditable(paperId)
+              && studentUid == request.auth.uid
+              && get(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)/surveys/$(surveyId)).data.active == true
+              && request.resource.data.keys().hasOnly(['choice','answeredAt'])
+              && request.resource.data.choice is int
+              && request.resource.data.choice >= 0
+              && request.resource.data.choice < get(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)/surveys/$(surveyId)).data.options.size()
+              && request.resource.data.answeredAt == request.time;
+            allow update, delete: if teacher();
+          }
+        }
         match /articles/{articleId} {
           allow get: if teacher() || (
             hasPaperAccess(paperId) && articleId == request.auth.uid
