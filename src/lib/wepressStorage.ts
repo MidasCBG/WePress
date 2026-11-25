@@ -60,7 +60,7 @@ export function mergeBackup(db: any, backup: any, newspaperId: string) {
     ...db,
     newspapers: db.newspapers.map((n: any) => n.id === newspaperId ? edit : n),
     articles: [...db.articles.filter((a: any) => a.newspaperId !== newspaperId), ...articles],
-    surveys: [...db.surveys.filter((s: any) => s.newspaperId !== newspaperId), ...surveys],
+    surveys: db.surveys, // School survey replies are not replaced by an example layout backup.
   };
 }
 
