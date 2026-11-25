@@ -1,0 +1,173 @@
+/**
+ * Teacher-owned Firestore adapter. This is opt-in, separate from legacy D1.
+ * Do not send students directly to this client: see firestore.rules.
+ */
+import { initializeApp, getApp, getApps, type FirebaseApp } from 'firebase/app';
+import {
+  getAuth, GoogleAuthProvider, signInWithCredential, type User
+} from 'firebase/auth';
+import {
+  getFirestore, collection, doc, getDocs, runTransaction, serverTimestamp,
+  type Firestore, type Transaction,
+} from 'firebase/firestore';
+import type { FirebaseConnection } from './firebaseProvisioning';
+
+export type TeacherFirestore = {
+  uid: string;
+  projectId: string;
+  db: Firestore;
+  user: User;
+};
+
+export type NewspaperDraft = {
+  schoolId: string;
+  teacherName: string;
+  teacherType: string;
+  grade?: number | null;
+  classNum?: number | null;
+  grades?: number[];
+  subjects?: string[];
+};
+
+export type PersonalNewspaper = NewspaperDraft & {
+  id: string;
+  code: string;
+  teacherId: string;
+  title: string;
+  status: 'WRITING';
+  createdAt?: unknown;
+};
+
+export function assertNewspaperCount(value: unknown): number {
+  const count = Number(value);
+  if (!Number.isInteger(count) || count < 1 || count > 20) {
+    throw Error('새로 발급할 신문사 수는 1~20 사이의 정수여야 합니다.');
+  }
+  return count;
+}
+
+function appForConnection(connection: FirebaseConnection): FirebaseApp {
+  const name = 'wepress-teacher-' + connection.projectId;
+  const existing = getApps().find(a => a.name === name);
+  return existing || initializeApp({
+    apiKey: connection.apiKey,
+    authDomain: connection.authDomain,
+    projectId: connection.projectId,
+    appId: connection.appId,
+  }, name);
+}
+
+/**
+ * A valid Google ID token is necessary; an app-level Google "sub" alone is
+ * not authorization to read Firestore. Firebase Authentication must have
+ * the Google provider enabled for this project.
+ */
+export async function connectTeacherFirestore(
+  connection: FirebaseConnection,
+  googleIdToken: string,
+  expectedEmail?: string,
+): Promise<TeacherFirestore> {
+  if (!connection?.projectId || !connection?.apiKey || !connection?.appId || !googleIdToken) {
+    throw Error('개인 Firebase 연결과 유효한 교사 Google 로그인이 필요합니다.');
+  }
+  const app = appForConnection(connection);
+  const auth = getAuth(app);
+  const credential = GoogleAuthProvider.credential(googleIdToken);
+  const signedIn = await signInWithCredential(auth, credential);
+  const user = signedIn.user;
+  if (!user.uid || !user.emailVerified ||
+      (expectedEmail && user.email?.toLowerCase() !== expectedEmail.toLowerCase())) {
+    throw Error('Firebase 인증 계정이 현재 교사 Google 계정과 일치하지 않습니다.');
+  }
+  return { uid: user.uid, projectId: connection.projectId, db: getFirestore(app), user };
+}
+
+const newspaperCollection = (ctx: TeacherFirestore) =>
+  collection(ctx.db, 'teachers', ctx.uid, 'newspapers');
+
+export async function listPersonalNewspapers(ctx: TeacherFirestore): Promise<PersonalNewspaper[]> {
+  const snapshot = await getDocs(newspaperCollection(ctx));
+  return snapshot.docs.map(d => ({ ...d.data(), id: d.id } as PersonalNewspaper));
+}
+
+function fourDigitCode(): string {
+  const random = new Uint32Array(1);
+  crypto.getRandomValues(random);
+  return String(random[0] % 10000).padStart(4, '0');
+}
+
+/**
+ * Atomic, replay-safe newspaper creation within one teacher's project.
+ *
+ * requestId must be a UUID created once per button click and reused on
+ * network retries. The transaction either commits exactly count documents
+ * and its receipt, or commits none.
+ */
+export async function createPersonalNewspapers(
+  ctx: TeacherFirestore,
+  draft: NewspaperDraft,
+  requestedCount: unknown,
+  requestId: string,
+): Promise<PersonalNewspaper[]> {
+  const count = assertNewspaperCount(requestedCount);
+  if (!draft.schoolId || !draft.teacherName?.trim()) throw Error('학교와 교사 정보가 필요합니다.');
+  if (!/^[0-9a-f-]{36}$/i.test(requestId)) throw Error('잘못된 생성 요청 식별자입니다.');
+
+  const ownerRef = doc(ctx.db, 'teachers', ctx.uid);
+  const receiptRef = doc(ctx.db, 'teachers', ctx.uid, 'creationRequests', requestId);
+
+  // Prepare IDs and codes outside runTransaction: retry callbacks must not
+  // generate new random data or trigger side effects.
+  const planned = Array.from({length: count}, () => ({
+    id: doc(newspaperCollection(ctx)).id, code: fourDigitCode()
+  }));
+  if (new Set(planned.map(p => p.code)).size !== count) {
+    throw Error('신문사 코드 충돌이 발생했습니다. 다시 시도해 주세요.');
+  }
+
+  const result = await runTransaction(ctx.db, async (transaction: Transaction) => {
+    const receipt = await transaction.get(receiptRef);
+    if (receipt.exists()) {
+      const saved = receipt.data();
+      if (saved.count !== count || saved.schoolId !== draft.schoolId) {
+        throw Error('기존 생성 요청과 입력값이 일치하지 않습니다.');
+      }
+      return saved.items as Array<{id:string;code:string;title:string}>;
+    }
+
+    const ownerSnapshot = await transaction.get(ownerRef);
+    const previousCount = Number(ownerSnapshot.data()?.newspaperSequence || 0);
+    const codeRefs = planned.map(p => doc(ctx.db, 'teachers', ctx.uid, 'newspaperCodes', p.code));
+    const codeDocs = await Promise.all(codeRefs.map(ref => transaction.get(ref)));
+    if (codeDocs.some(snapshot => snapshot.exists())) {
+      throw Error('이미 발급된 신문사 코드와 충돌했습니다. 다시 시도해 주세요.');
+    }
+
+    const items = planned.map((item, index) => ({
+      ...item, title: (previousCount + index + 1) + '번 신문사'
+    }));
+    // All reads precede writes, required by Firestore transactions.
+    transaction.set(ownerRef, {
+      newspaperSequence: previousCount + count,
+      updatedAt: serverTimestamp(),
+    }, {merge:true});
+    items.forEach((item, index) => {
+      transaction.set(doc(newspaperCollection(ctx), item.id), {
+        ...draft, ...item, teacherId:ctx.uid,
+        status:'WRITING', members:[],layoutItems:[],memos:[],
+        participants:'', editorId:null, lastEditorId:null,
+        version:1, styleId:'classic-times', paperId:'newsprint',
+        fontColor:'#1c1917', createdAt:serverTimestamp(),
+      });
+      transaction.set(codeRefs[index], {newspaperId:item.id, createdAt:serverTimestamp()});
+    });
+    transaction.set(receiptRef, {
+      schoolId: draft.schoolId, count, items, createdAt:serverTimestamp()
+    });
+    return items;
+  });
+  // Receipt already existed -> no new documents created.
+  return result.map(item => ({
+    ...draft, ...item, teacherId:ctx.uid, status:'WRITING' as const
+  }));
+}
