@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import {createBackup, validateBackup, mergeBackup, downloadEditable, downloadNewspaperImage, requestDriveToken, saveDriveBackup, listDriveBackups, loadDriveBackup} from './lib/wepressStorage';
 import {LIVE_API_ENABLED, requestWePress} from './lib/wepressApi';
-import {getFirebaseConnection, startTeacherFirebaseSetup, connectExistingTeacherFirebase} from './lib/firebaseProvisioning';
+import {getFirebaseConnection, saveFirebaseConnection, startTeacherFirebaseSetup, connectExistingTeacherFirebase} from './lib/firebaseProvisioning';
 import {storeConnectionInDrive, restoreConnectionFromDrive} from './lib/firebaseConnectionDrive';
 import {connectTeacherFirestore, listPersonalNewspapers} from './lib/personalFirestore';
 import {preparePersonalFirestore} from './lib/firebaseFirestoreSetup';
@@ -1596,6 +1596,9 @@ function TeacherFirebaseSetup({ session, showToast }) {
         googleIdToken:session.googleCredential,email:session.googleEmail,
         region:firestoreRegion,onProgress:setProgress
       });
+      const verified={...connection,status:'READY'};
+      saveFirebaseConnection(verified);
+      setConnection(verified);
       setFirestoreCheck('ready');
       setFirestoreMessage('개인 데이터베이스 및 본인 전용 보안 규칙 설정 완료');
       showToast('내 저장 공간의 기본 보안 설정을 완료했습니다.','success');
@@ -1613,6 +1616,10 @@ function TeacherFirebaseSetup({ session, showToast }) {
     try {
       const ctx=await connectTeacherFirestore(connection,session.googleCredential,session.googleEmail);
       const papers=await listPersonalNewspapers(ctx);
+      if(connection.status!=='READY'){
+        const verified={...connection,status:'READY'};
+        saveFirebaseConnection(verified);setConnection(verified);
+      }
       setFirestoreMessage('인증 및 읽기 권한 확인 완료 · 저장된 신문사 '+papers.length+'개');
       setFirestoreCheck('ready');
       showToast('개인 Firestore 인증 및 읽기 권한을 확인했습니다.','success');
@@ -1692,7 +1699,7 @@ function TeacherFirebaseSetup({ session, showToast }) {
           <div className="font-bold">내 저장 공간 연결됨 · {connection.projectId} <StorageTip topic="project"/></div>
           <p className="mt-1 text-slate-600">
             {savedOnDrive?'개인 Google Drive에 연결 정보 보관 완료':'현재 브라우저에 연결 정보가 보관되었습니다.'}
-            {' '}데이터베이스와 접근 권한 설정을 확인한 뒤 신문 제작에 사용하세요.
+            {' '}{connection.status==='READY'?'개인 데이터베이스 준비 기록이 있습니다. 연결 점검으로 최신 권한을 확인할 수 있습니다.':'데이터베이스와 접근 권한 설정을 확인한 뒤 신문 제작에 사용하세요.'}
           </p>
         </div>
       )}
