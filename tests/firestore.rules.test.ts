@@ -13,6 +13,7 @@ import {buildSharedPreview} from '../src/lib/personalSharedPreview';
 import {createNewspaperSlots,assignArticle,vacateSlot,restoreReserved,slotArticles,validateSlots,resizeSlotEdge} from '../src/lib/personalSlots';
 import {validateMastheadLogo,MAX_MASTHEAD_LOGO_CHARS} from '../src/lib/personalDesign';
 import {setPersonalStudentEditor,submitEditorProposal,swapEditorSlots,readEditorProposal,applyEditorProposal,dismissEditorProposal} from '../src/lib/personalEditorDelegation';
+import {electSelfAsEditor,transferEditor,beginEditorSession,commitEditorDesign,editingIsActive,normalizeSharedView} from '../src/lib/personalEditorWorkspace';
 import {articleRevisionToken,saveMyPersonalArticle,getMyPersonalArticle} from '../src/lib/personalStudent';
 import {listStudentInvitations,revokeStudentInvitation} from '../src/lib/personalInvitations';
 import {createPersonalSurvey,listPersonalSurveys,getMySurveyAnswer,submitMySurveyAnswer,listTeacherSurveyResults,setSurveyActive,validateSurvey} from '../src/lib/personalSurveys';
@@ -804,4 +805,95 @@ test('editor slot swap proposal needs teacher approval and preserves region geom
   assert.equal(after.slots[1].width,slots[1].width);
   assert.throws(()=>swapEditorSlots(slots,'slot-1','slot-99'),/영역 번호/);
   await dismissEditorProposal(ctx,paper.id);
+});
+
+test('submitted students self-elect and transfer the newspaper editorship, while drafts cannot',async()=>{
+  const teacher=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const firstDb=env.authenticatedContext('self-editor-a',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const nextDb=env.authenticatedContext('self-editor-b',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const draftDb=env.authenticatedContext('self-editor-draft',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const teacherCtx={uid:'teacher-uid-a',projectId,db:teacher,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(teacherCtx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',teacherName:'Teacher',
+    teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  const root=['teachers','teacher-uid-a'];
+  const expiresAt=Timestamp.fromMillis(Date.now()+86400000);
+  const students=[['self-editor-a',firstDb,true],['self-editor-b',nextDb,true],
+    ['self-editor-draft',draftDb,false]] as const;
+  for(const [uid,,submitted] of students){
+    await setDoc(doc(teacher,...root,'studentAccess',uid),{
+      invitationId:uid+'-invite',newspaperId:paper.id,active:true,expiresAt
+    });
+    await setDoc(doc(teacher,...root,'newspapers',paper.id,'articles',uid),{
+      authorUid:uid,title:'Test',content:'Body',submitted,updatedAt:serverTimestamp()
+    });
+  }
+  const student=(uid:string,db:any)=>({uid,db,paperId:paper.id,
+    link:{teacherUid:'teacher-uid-a'}} as any);
+  const first=student('self-editor-a',firstDb);
+  const next=student('self-editor-b',nextDb);
+  const draft=student('self-editor-draft',draftDb);
+  await assert.rejects(()=>electSelfAsEditor(draft));
+  await electSelfAsEditor(first);
+  await assert.rejects(()=>electSelfAsEditor(next),/이미 편집장/);
+  await assert.rejects(()=>transferEditor(first,'self-editor-draft'));
+  await transferEditor(first,'self-editor-b');
+  await assert.rejects(()=>beginEditorSession(first));
+  await beginEditorSession(next);
+  const state=(await getDoc(doc(teacher,...root,'editorAssignments',paper.id))).data();
+  assert.equal(state?.editorUid,'self-editor-b');
+  assert.equal(editingIsActive(state as any),true);
+  await assertFails(updateDoc(doc(firstDb,...root,'editorAssignments',paper.id),
+    {editorUid:'self-editor-a'}));
+});
+
+test('student editor uses one final save to publish design and end editing status',async()=>{
+  const teacher=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const studentDb=env.authenticatedContext('manual-editor',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const watcherDb=env.authenticatedContext('manual-watcher',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const tc={uid:'teacher-uid-a',projectId,db:teacher,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(tc,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',teacherName:'Teacher',
+    teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  const root=['teachers','teacher-uid-a'];
+  const expiresAt=Timestamp.fromMillis(Date.now()+86400000);
+  for(const id of ['manual-editor','manual-watcher']){
+    await setDoc(doc(teacher,...root,'studentAccess',id),{
+      invitationId:id+'-invite',newspaperId:paper.id,active:true,expiresAt
+    });
+    await setDoc(doc(teacher,...root,'newspapers',paper.id,'articles',id),{
+      authorUid:id,title:'Submitted '+id,content:'News body',submitted:true,
+      updatedAt:serverTimestamp()
+    });
+  }
+  const baseline=await loadEditorialSnapshot(tc,paper.id);
+  let slots=createNewspaperSlots(2);
+  slots=assignArticle(assignArticle(slots,'manual-editor','slot-1'),'manual-watcher','slot-2');
+  await saveEditorialLayout(tc,paper.id,slotArticles(slots),baseline.version,
+    defaultDesign('우리 반 신문'),slots);
+  const fresh=await loadEditorialSnapshot(tc,paper.id);
+  const publicPreview=buildSharedPreview(fresh.articles,fresh.items,fresh.design,fresh.slots,fresh.version);
+  const editor={uid:'manual-editor',db:studentDb,paperId:paper.id,link:{teacherUid:'teacher-uid-a'}} as any;
+  await electSelfAsEditor(editor);
+  await beginEditorSession(editor);
+  const designRef=doc(teacher,...root,'editorViews',paper.id);
+  assert.equal((await getDoc(designRef)).exists(),false);
+  const design={...fresh.design,masthead:{...fresh.design.masthead,tagline:'오늘의 소식'}};
+  const swapped=assignArticle(slots,'manual-editor','slot-2');
+  const number=await commitEditorDesign(editor,publicPreview,swapped,design,fresh.version,0);
+  assert.equal(number,1);
+  const published=(await getDoc(designRef)).data();
+  assert.equal(published?.revision,1);
+  assert.equal(published?.slots[0].articleId,'manual-watcher');
+  assert.equal(published?.design.masthead.tagline,'오늘의 소식');
+  const assignment=(await getDoc(doc(teacher,...root,'editorAssignments',paper.id))).data();
+  assert.equal(editingIsActive(assignment as any),false);
+  assert.equal(normalizeSharedView(publicPreview,published as any).slots?.[0].articleId,'manual-watcher');
+  const watcher={uid:'manual-watcher',db:watcherDb,paperId:paper.id,
+    link:{teacherUid:'teacher-uid-a'}} as any;
+  await assert.rejects(()=>commitEditorDesign(watcher,publicPreview,slots,design,fresh.version,1));
+  await assert.rejects(()=>commitEditorDesign(editor,publicPreview,slots,design,fresh.version,0),/다른 화면/);
+  assert.equal((await getDoc(designRef)).data()?.revision,1);
 });
