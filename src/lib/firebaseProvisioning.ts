@@ -1,0 +1,134 @@
+/**
+ * Teacher-owned Firebase provisioning, explicitly authorized by the Google user.
+ * This module DOES NOT switch WePress from D1 to Firebase, and cannot guarantee
+ * Cloud project creation (organization policy, quota and OAuth verification apply).
+ * No management OAuth access token is persisted to disk.
+ */
+export type FirebaseConnection = {
+  ownerSub: string;
+  projectId: string;
+  appId: string;
+  apiKey: string;
+  authDomain: string;
+  createdAt: string;
+  status: 'SETUP_REQUIRED';
+};
+
+const managementScope = 'https://www.googleapis.com/auth/cloud-platform';
+
+function ensureProjectId(projectId: string) {
+  const cleaned = projectId.toLowerCase().trim();
+  if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(cleaned)) {
+    throw Error('프로젝트 ID는 영문 소문자로 시작하는 6~30자의 영문 소문자·숫자·하이픈이어야 합니다.');
+  }
+  return cleaned;
+}
+
+export function firebaseConnectionKey(ownerSub: string) {
+  return 'wepress:firebase-connection:v1:' + encodeURIComponent(ownerSub);
+}
+export function getFirebaseConnection(ownerSub: string): FirebaseConnection | null {
+  try {
+    const raw = localStorage.getItem(firebaseConnectionKey(ownerSub));
+    const item = raw && JSON.parse(raw);
+    return item?.ownerSub === ownerSub && item?.projectId && item?.appId && item?.apiKey ? item : null;
+  } catch { return null; }
+}
+export function saveFirebaseConnection(item: FirebaseConnection): boolean {
+  try { localStorage.setItem(firebaseConnectionKey(item.ownerSub), JSON.stringify(item)); return true; }
+  catch { return false; }
+}
+
+function waitForGoogleOAuth(clientId: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (!window.google?.accounts?.oauth2?.initTokenClient) {
+      reject(Error('Google 인증 모듈을 찾을 수 없습니다. 새로고침해 주세요.'));
+      return;
+    }
+    // Each action requires explicit consent. Do not silently request Cloud-admin privileges.
+    const client = window.google.accounts.oauth2.initTokenClient({
+      client_id: clientId,
+      scope: managementScope,
+      prompt: 'consent',
+      callback: (response: {access_token?:string;error?:string}) => {
+        if (response.error || !response.access_token) reject(Error('Google Cloud 프로젝트 관리 권한을 승인하지 않았습니다.'));
+        else resolve(response.access_token);
+      },
+      error_callback: () => reject(Error('Google 관리자 권한 승인 창을 완료하지 못했습니다.'))
+    });
+    client.requestAccessToken({prompt:'consent'});
+  });
+}
+
+async function googleApi(token: string, url: string, method='GET', body?: unknown): Promise<any> {
+  const res = await fetch(url, {
+    method,
+    headers: {'Authorization':'Bearer '+token, ...(body ? {'Content-Type':'application/json'} : {})},
+    ...(body ? {body:JSON.stringify(body)} : {})
+  });
+  const data = await res.json().catch(()=>({}));
+  if (!res.ok) throw Error(data.error?.message || data.message || 'Google API 오류 ('+res.status+')');
+  return data;
+}
+const pause = (milliseconds:number) => new Promise<void>(resolve=>setTimeout(resolve,milliseconds));
+
+async function waitOperation(token: string, name:string, host:string, rounds=12) {
+  for(let i=0;i<rounds;i++){
+    const op = await googleApi(token,host+'/'+name.replace(/^\\//,''));
+    if(op.done) {
+      if(op.error) throw Error(op.error.message || 'Google 프로젝트 생성 작업이 실패했습니다.');
+      return op.response || op;
+    }
+    await pause(2500);
+  }
+  throw Error('Google 서버에서 생성 작업을 진행 중입니다. 잠시 후 Google Cloud에서 상태를 확인해 주세요.');
+}
+
+export async function startTeacherFirebaseSetup(args: {
+  clientId:string;ownerSub:string;projectId:string;displayName:string;
+  onProgress?:(text:string)=>void
+}):Promise<FirebaseConnection> {
+  const projectId=ensureProjectId(args.projectId);
+  if(!args.clientId || !args.ownerSub)throw Error('교사 Google 로그인 후 설정할 수 있습니다.');
+  const progress=(s:string)=>args.onProgress?.(s);
+  progress('Google 프로젝트 관리 권한 승인 대기');
+  const token = await waitForGoogleOAuth(args.clientId);
+
+  progress('교사 소유 Google Cloud 프로젝트 생성');
+  const result=await googleApi(token,'https://cloudresourcemanager.googleapis.com/v3/projects','POST',{
+    projectId,displayName:String(args.displayName||'WePress 개인 신문사').slice(0,30)
+  });
+  if(result.name)await waitOperation(token,result.name,'https://cloudresourcemanager.googleapis.com/v3',20);
+
+  progress('Firebase Management API 활성화');
+  // The user's account and OAuth client project must be authorized to use these APIs.
+  const service=await googleApi(token,
+    'https://serviceusage.googleapis.com/v1/projects/'+projectId+'/services/firebase.googleapis.com:enable','POST',{});
+  if(service.name)await waitOperation(token,service.name,'https://serviceusage.googleapis.com/v1',16);
+
+  progress('Firebase 리소스 연결');
+  const added=await googleApi(token,'https://firebase.googleapis.com/v1beta1/projects/'+projectId+':addFirebase','POST',{});
+  if(added.name)await waitOperation(token,added.name,'https://firebase.googleapis.com/v1beta1',20);
+
+  progress('WePress 웹앱 등록');
+  const app=await googleApi(token,'https://firebase.googleapis.com/v1beta1/projects/'+projectId+'/webApps','POST',{
+    displayName:'WePress 개인 신문사 웹앱'
+  });
+  const created=app.name ? await waitOperation(token,app.name,'https://firebase.googleapis.com/v1beta1',20) : app;
+  const appName=created.name || created.webApp?.name;
+  if(!appName)throw Error('Firebase 웹앱 생성 결과를 확인하지 못했습니다. 콘솔에서 등록 상태를 확인하세요.');
+
+  progress('Firebase 연결 정보 확인');
+  const config=await googleApi(token,'https://firebase.googleapis.com/v1beta1/'+appName+'/config');
+  if(!config.projectId || !config.appId || !config.apiKey)throw Error('Firebase 연결 정보가 아직 준비되지 않았습니다. 콘솔에서 확인해 주세요.');
+
+  const connection:FirebaseConnection={
+    ownerSub:args.ownerSub,projectId:config.projectId,appId:config.appId,
+    apiKey:config.apiKey,authDomain:config.authDomain||config.projectId+'.firebaseapp.com',
+    createdAt:new Date().toISOString(),status:'SETUP_REQUIRED'
+  };
+  if(!saveFirebaseConnection(connection))
+    throw Error('Firebase 프로젝트는 생성됐지만 이 브라우저에 연결 정보를 저장하지 못했습니다. 프로젝트 ID: '+projectId);
+  progress('프로젝트 생성 완료 · Firestore 및 보안 구성 필요');
+  return connection;
+}
