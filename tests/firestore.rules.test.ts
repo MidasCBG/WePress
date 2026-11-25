@@ -7,6 +7,7 @@ import { ownerPinnedRules, isDefaultDenyRules } from '../src/lib/firebaseFiresto
 import { assertNewspaperCount, createPersonalNewspapers, savePersonalArticle, listPersonalArticles, savePersonalLayout, validateClassFolder } from '../src/lib/personalFirestore';
 import {initialLayout,loadEditorialSnapshot,saveEditorialLayout,publishEditorial,validateLayout,correctEditorialArticle,requestArticleRevision} from '../src/lib/personalEditorial';
 import {articleRevisionToken,saveMyPersonalArticle,getMyPersonalArticle} from '../src/lib/personalStudent';
+import {listStudentInvitations,revokeStudentInvitation} from '../src/lib/personalInvitations';
 
 const projectId='demo-wepress-owner-security';
 let env:any;
@@ -365,4 +366,46 @@ test('student draft saves reject stale revisions after teacher edits and another
   const next=await saveMyPersonalArticle(personal,{...form,title:'Student revision',content:'Revised safely'},latest?.revisionToken||null);
   assert.notEqual(next,v1);
   assert.equal((await getMyPersonalArticle(personal))?.content,'Revised safely');
+});
+
+test('teacher revokes an unused invite and cannot revoke another paper invite',async()=>{
+  const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  const ref=doc(owner,'teachers','teacher-uid-a','invitations','revokable-unused');
+  await setDoc(ref,{
+    newspaperId:'paper-a',status:'open',studentUid:null,
+    expiresAt:Timestamp.fromMillis(Date.now()+3600000),
+    accessExpiresAt:Timestamp.fromMillis(Date.now()+86400000),
+  });
+  assert.equal((await listStudentInvitations(ctx,'paper-a')).some(i=>i.id==='revokable-unused'),true);
+  await assert.rejects(()=>revokeStudentInvitation(ctx,'paper-b','revokable-unused'),/이 신문사/);
+  await revokeStudentInvitation(ctx,'paper-a','revokable-unused');
+  assert.equal((await getDoc(ref)).data()?.status,'revoked');
+});
+
+test('teacher cancellation of claimed invitation also disables student access',async()=>{
+  const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const student=env.authenticatedContext('cancelled-student',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  const inviteRef=doc(owner,'teachers','teacher-uid-a','invitations','cancelled-invite');
+  const expiresAt=Timestamp.fromMillis(Date.now()+3600000);
+  const accessExpiresAt=Timestamp.fromMillis(Date.now()+86400000);
+  await setDoc(inviteRef,{
+    newspaperId:'paper-cancel',status:'claimed',studentUid:'cancelled-student',
+    expiresAt,accessExpiresAt
+  });
+  const accessRef=doc(owner,'teachers','teacher-uid-a','studentAccess','cancelled-student');
+  await setDoc(accessRef,{
+    invitationId:'cancelled-invite',newspaperId:'paper-cancel',
+    active:true,expiresAt:accessExpiresAt
+  });
+  await setDoc(doc(owner,'teachers','teacher-uid-a','publicPapers','paper-cancel'),{
+    title:'Safe public title',status:'WRITING',
+  });
+  const studentPaper=doc(student,'teachers','teacher-uid-a','publicPapers','paper-cancel');
+  await assertSucceeds(getDoc(studentPaper));
+  await revokeStudentInvitation(ctx,'paper-cancel','cancelled-invite');
+  assert.equal((await getDoc(inviteRef)).data()?.status,'revoked');
+  assert.equal((await getDoc(accessRef)).data()?.active,false);
+  await assertFails(getDoc(studentPaper));
 });
