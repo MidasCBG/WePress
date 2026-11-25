@@ -21,6 +21,7 @@ export type TeacherFirestore = {
 
 export type NewspaperDraft = {
   schoolId: string;
+  schoolName?: string;
   classFolderId?: string;
   teacherName: string;
   teacherType: string;
@@ -145,6 +146,12 @@ export async function createPersonalNewspapers(
     const folderSnapshot = folderRef ? await transaction.get(folderRef) : null;
     if(folderRef && (!folderSnapshot?.exists() || folderSnapshot.data()?.id!==draft.classFolderId))
       throw Error('학년도·학급 보관함이 없습니다. 학급 보관함을 먼저 생성하세요.');
+    // The selected folder, rather than a possibly stale teacher login choice,
+    // defines the newspaper's year, grade, and class.
+    const folder=folderSnapshot?.data();
+    if(folderRef && (!Number.isInteger(folder?.year)||!Number.isInteger(folder?.grade)||
+       !Number.isInteger(folder?.classNum)))
+      throw Error('학급 보관함의 학년도·학년·반 정보가 올바르지 않습니다.');
     const ownerSnapshot = await transaction.get(ownerRef);
     const previousCount = Number(ownerSnapshot.data()?.newspaperSequence || 0);
     const codeRefs = planned.map(p => doc(ctx.db, 'teachers', ctx.uid, 'newspaperCodes', p.code));
@@ -164,13 +171,17 @@ export async function createPersonalNewspapers(
     items.forEach((item, index) => {
       transaction.set(doc(newspaperCollection(ctx), item.id), {
         ...draft, ...item, teacherId:ctx.uid,
+        ...(folder?{year:folder.year,grade:folder.grade,classNum:folder.classNum}:{}),
         status:'WRITING', members:[],layoutItems:[],memos:[],
         participants:'', editorId:null, lastEditorId:null,
         version:1, styleId:'classic-times', paperId:'newsprint',
         fontColor:'#1c1917', createdAt:serverTimestamp(),
       });
       transaction.set(doc(ctx.db,'teachers',ctx.uid,'publicPapers',item.id),{
-        title:item.title,status:'WRITING',updatedAt:serverTimestamp(),
+        title:item.title,status:'WRITING',schoolId:draft.schoolId,
+        schoolName:draft.schoolName||'',
+        ...(folder?{year:folder.year,grade:folder.grade,classNum:folder.classNum}:{}),
+        updatedAt:serverTimestamp(),
       });
       transaction.set(codeRefs[index], {newspaperId:item.id, createdAt:serverTimestamp()});
     });
