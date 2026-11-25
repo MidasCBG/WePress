@@ -20,7 +20,7 @@ export default function PersonalNewspapersPanel({
 }:{
   session:{
     userId:string;googleCredential?:string;googleEmail?:string;
-    schoolId:string;name:string;teacherType:string;grade?:number|null;
+    schoolId:string;schoolName?:string;name:string;teacherType:string;grade?:number|null;
     classNum?:number|null;grades?:number[];subjects?:string[];
   };
   showToast:(message:string,kind:string)=>void;
@@ -83,16 +83,19 @@ export default function PersonalNewspapersPanel({
       showToast('추가할 신문사 수는 1~20 사이의 정수여야 합니다.','error');return;
     }
     if(!selectedFolder){showToast('먼저 학년도·학급 보관함을 만들고 목록을 불러와 선택하세요.','error');return;}
-    if(!window.confirm('선택한 학급 보관함에 신문사 '+number+'개를 새로 만듭니다. 기존 학생 접속 서비스에는 아직 공개되지 않습니다. 계속할까요?'))return;
+    if(!window.confirm('선택한 학급 보관함에 새 신문사 '+number+'개를 만듭니다. 이전 시험 신문사와 기사 데이터는 가져오지 않습니다. 계속할까요?'))return;
     setBusy(true);
     const requestId=pendingRef.current||crypto.randomUUID();
     pendingRef.current=requestId;
     try{
       const ctx=await connect();
+      const folder=folders.find(item=>item.id===selectedFolder);
+      if(!folder)throw Error('선택한 학급 보관함을 찾을 수 없습니다. 목록을 다시 불러와 주세요.');
       const created=await createPersonalNewspapers(ctx,{
-        schoolId:session.schoolId,classFolderId:selectedFolder,teacherName:session.name,
-        teacherType:session.teacherType,grade:session.grade,
-        classNum:session.classNum,grades:session.grades,subjects:session.subjects,
+        schoolId:session.schoolId,schoolName:session.schoolName,
+        classFolderId:folder.id,teacherName:session.name,
+        teacherType:session.teacherType,grade:folder.grade,
+        classNum:folder.classNum,grades:[folder.grade],subjects:session.subjects,
       },number,requestId);
       if(created.length!==number)throw Error('요청 수량과 응답 결과가 다릅니다.');
       setPapers((await listPersonalNewspapers(ctx)).filter(x=>x.schoolId===session.schoolId));
@@ -114,7 +117,7 @@ export default function PersonalNewspapersPanel({
       </div>
       <p className="text-xs text-slate-600 leading-relaxed">
         선택한 학년도·학급의 신문사를 만들고 학생에게 일회용 링크를 전달할 수 있습니다.
-        학생 원고 제출·교사 피드백·발간은 이 저장 공간에서 연결됩니다. 학생에게는 개인 초대 링크와 해당 신문사의 4자리 코드를 함께 안내해 주세요. 기존 고급 지면 편집 기능은 통합 중입니다.
+        학생 원고 제출·교사 피드백·발간은 이 저장 공간에서 연결됩니다. 학생에게는 개인 초대 링크와 해당 신문사의 4자리 코드를 함께 안내해 주세요. 신문사마다 개인 초대 링크와 4자리 확인 코드를 발급합니다.
       </p>
       <div className="flex flex-wrap gap-2 items-center">
         <button type="button" disabled={busy} onClick={refresh}
