@@ -38,6 +38,7 @@ export function approximateRequestLength(article: any) {
 /** Convert to JPEG data URL under 950 KB, bounded by 1600px long edge. */
 export async function compressArticleImage(file: Blob): Promise<string> {
   if (!file?.type?.startsWith('image/')) throw Error('이미지 파일을 선택해 주세요.');
+  if (file.size > 20_000_000) throw Error('20MB를 초과하는 사진은 불러올 수 없습니다. 먼저 사진 크기를 줄여주세요.');
   const img = await createImageBitmap(file).catch(() => null);
   if (!img) throw Error('지원되지 않는 이미지 형식입니다. JPG 또는 PNG를 사용해 주세요.');
   try {
