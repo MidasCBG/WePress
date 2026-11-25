@@ -34,6 +34,12 @@ export function snapLayout(order:string[],previous:PaperLayoutItem[]=[]):PaperLa
 export function placeArticle(current:PaperLayoutItem[],articleId:string,targetId?:string):PaperLayoutItem[]{
   const order=ids(current);
   const oldIndex=order.indexOf(articleId);
+  if(oldIndex>=0 && targetId){
+    const targetIndex=order.indexOf(targetId);
+    if(targetIndex<0)throw Error('교환할 기사를 찾지 못했습니다.');
+    [order[oldIndex],order[targetIndex]]=[order[targetIndex],order[oldIndex]];
+    return snapLayout(order,current);
+  }
   if(oldIndex>=0)order.splice(oldIndex,1);
   if(oldIndex<0&&order.length>=MAX_PLACED_ARTICLES)
     throw Error('한 면에는 기사 최대 12개만 넣을 수 있습니다.');
