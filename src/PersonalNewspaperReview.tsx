@@ -336,6 +336,15 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const changed=!!data&&(JSON.stringify(items)!==JSON.stringify(data.items)||
     JSON.stringify(slots)!==JSON.stringify(data.slots)||
     JSON.stringify(design)!==JSON.stringify(data.design));
+  // Stage 4: keep the teacher's read-only review in sync with auto-saved
+  // student articles. Never discard unsaved page layout, corrections or
+  // feedback. Delay the reload so a burst of writes costs just one read.
+  useEffect(()=>{
+    if(!remoteUpdate||!data||busy||shareBusy||printBusy||changed||
+      editingId!==null||feedbackId!==null)return;
+    const timer=window.setTimeout(()=>{void refresh();},900);
+    return ()=>window.clearTimeout(timer);
+  },[remoteUpdate,data,busy,shareBusy,printBusy,changed,editingId,feedbackId,refresh]);
   const printModel=data?preparePrintableNewspaper(data,photos):null;
   const printArticles=data?.status==='PUBLISHED' && data.items.length>0
     ? data.items.map(item=>data.articles.find(article=>article.id===item.articleId)).filter((article):article is NonNullable<typeof article>=>!!article&&article.submitted)
