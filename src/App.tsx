@@ -11,7 +11,7 @@ import {createBackup, validateBackup, mergeBackup, downloadEditable, downloadNew
 import {LIVE_API_ENABLED, requestWePress} from './lib/wepressApi';
 import {getFirebaseConnection, saveFirebaseConnection, startTeacherFirebaseSetup, connectExistingTeacherFirebase} from './lib/firebaseProvisioning';
 import {storeConnectionInDrive, restoreConnectionFromDrive} from './lib/firebaseConnectionDrive';
-import {connectTeacherFirestore, listPersonalNewspapers} from './lib/personalFirestore';
+import {connectTeacherFirestore, listPersonalNewspapers, verifyPersonalFirestoreWrites} from './lib/personalFirestore';
 import {preparePersonalFirestore} from './lib/firebaseFirestoreSetup';
 import PersonalClassFolders, {StorageTip} from './PersonalClassFolders';
 import {draftKey, loadStudentDraft, saveStudentDraft, clearStudentDraft, approximateRequestLength, compressArticleImage, downloadStudentDraft, parseStudentBackup, ARTICLE_REQUEST_MAX_CHARS} from './lib/studentDraft';
@@ -1616,11 +1616,12 @@ function TeacherFirebaseSetup({ session, showToast }) {
     try {
       const ctx=await connectTeacherFirestore(connection,session.googleCredential,session.googleEmail);
       const papers=await listPersonalNewspapers(ctx);
+      await verifyPersonalFirestoreWrites(ctx);
       if(connection.status!=='READY'){
         const verified={...connection,status:'READY'};
         saveFirebaseConnection(verified);setConnection(verified);
       }
-      setFirestoreMessage('인증 및 읽기 권한 확인 완료 · 저장된 신문사 '+papers.length+'개');
+      setFirestoreMessage('인증·쓰기·읽기·임시 데이터 정리 확인 완료 · 저장된 신문사 '+papers.length+'개');
       setFirestoreCheck('ready');
       showToast('개인 Firestore 인증 및 읽기 권한을 확인했습니다.','success');
     } catch (e) {
