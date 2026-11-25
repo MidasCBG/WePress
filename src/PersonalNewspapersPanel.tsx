@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FolderKanban, RefreshCw, Plus, ShieldCheck } from 'lucide-react';
 import {
   connectTeacherFirestore, listPersonalNewspapers, createPersonalNewspapers, listClassFolders,
@@ -42,7 +42,7 @@ export default function PersonalNewspapersPanel({
       throw Error('교사 Google 로그인이 필요합니다.');
     return connectTeacherFirestore(connection,session.googleCredential,session.googleEmail);
   },[session.userId,session.googleCredential,session.googleEmail]);
-  const refresh=async()=>{
+  const refresh=useCallback(async()=>{
     setBusy(true);
     try{
       const ctx=await connect();
@@ -55,7 +55,10 @@ export default function PersonalNewspapersPanel({
       setReady(false);
       showToast('개인 저장 공간 확인 실패: '+e.message,'error');
     }finally{setBusy(false);}
-  };
+  },[connect,session.schoolId,showToast]);
+  useEffect(()=>{
+    if(getFirebaseConnection(session.userId)?.status==='READY')void refresh();
+  },[refresh,session.userId]);
   const invite=async(paper:PersonalNewspaper)=>{
     if(inviteBusy)return;
     setInviteBusy(paper.id);
@@ -110,8 +113,8 @@ export default function PersonalNewspapersPanel({
         <span className="text-[10px] bg-amber-100 text-amber-900 px-2 py-1 rounded-full">교사 전용</span>
       </div>
       <p className="text-xs text-slate-600 leading-relaxed">
-        개인 Firestore에 저장된 신문사 수량을 확인합니다. 현재는 학생 입장과 기사 공동 작성에 연결되지 않은
-        교사 전용 보관함입니다. 신문사별 일회용 초대 링크로 학생이 자신만의 기사를 저장할 수 있습니다. 기존 신문 제작실과 별개로 동작합니다.
+        선택한 학년도·학급의 신문사를 만들고 학생에게 일회용 링크를 전달할 수 있습니다.
+        학생 원고 제출·교사 피드백·발간은 이 저장 공간에서 연결되며, 기존 고급 지면 편집 기능은 통합 중입니다.
       </p>
       <div className="flex flex-wrap gap-2 items-center">
         <button type="button" disabled={busy} onClick={refresh}
@@ -127,7 +130,7 @@ export default function PersonalNewspapersPanel({
         </label>
         <label className="text-xs text-slate-700 font-bold">
           추가 수
-          <input type="number" min="1" max="20" value={count}
+          <input type="number" min="1" max="20" value={count} disabled={busy}
             onChange={e=>{setCount(e.target.value);pendingRef.current=null;}}
             className="ml-2 w-16 border border-slate-300 rounded-lg px-2 py-2"/>
         </label>
