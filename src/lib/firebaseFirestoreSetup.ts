@@ -95,10 +95,12 @@ service cloud.firestore {
           allow create: if teacher() || (
             hasPaperAccess(paperId) && paperEditable(paperId)
             && articleId == request.auth.uid
-            && request.resource.data.keys().hasOnly(['authorUid','title','content','submitted','updatedAt'])
+            && request.resource.data.keys().hasOnly(['authorUid','title','subtitle','content','submitted','updatedAt'])
             && request.resource.data.authorUid == request.auth.uid
             && request.resource.data.title is string
             && request.resource.data.title.size() <= 200
+            && request.resource.data.get('subtitle','') is string
+            && request.resource.data.get('subtitle','').size() <= 250
             && request.resource.data.content is string
             && request.resource.data.content.size() <= 100000
             && request.resource.data.submitted is bool
@@ -110,9 +112,11 @@ service cloud.firestore {
             && resource.data.authorUid == request.auth.uid
             && request.resource.data.authorUid == request.auth.uid
             && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['title','content','submitted','updatedAt'])
+              .hasOnly(['title','subtitle','content','submitted','updatedAt'])
             && request.resource.data.title is string
             && request.resource.data.title.size() <= 200
+            && request.resource.data.get('subtitle','') is string
+            && request.resource.data.get('subtitle','').size() <= 250
             && request.resource.data.content is string
             && request.resource.data.content.size() <= 100000
             && request.resource.data.submitted is bool
