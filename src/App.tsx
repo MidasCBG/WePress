@@ -1742,13 +1742,26 @@ function TeacherNewspaperReviewView({ newspaper, session, db, setDb, onBack, sho
       showToast(format.toUpperCase() + ' 파일을 다운로드했습니다.', 'success');
     } catch(e) { showToast('파일 생성 실패: ' + e.message, 'error'); }
   };
+  const applyEditableBackup = async (parsed) => {
+    if (LIVE_API_ENABLED) {
+      const result=await requestWePress('teacher/import-backup',{method:'POST',token:session.googleCredential,
+        body:{newspaperId:newspaper.id,backup:parsed}});
+      setDb(prev=>({
+        ...prev,
+        newspapers:prev.newspapers.map(n=>n.id===newspaper.id?result.newspaper:n),
+        articles:[...prev.articles.filter(a=>a.newspaperId!==newspaper.id),...result.articles]
+      }));
+    }else{
+      setDb(prev=>mergeBackup(prev,parsed,newspaper.id));
+    }
+  };
   const restoreEditable = async (file) => {
     if (!file) return;
     try {
       if(file.size > 15_000_000) throw Error('15MB 이하 파일만 열 수 있습니다.');
       const parsed = validateBackup(JSON.parse(await file.text()), newspaper.schoolId);
       if (!window.confirm('현재 신문사의 편집 내용과 기사를 백업 파일의 내용으로 바꾸시겠습니까?')) return;
-      setDb((prev) => mergeBackup(prev, parsed, newspaper.id));
+      await applyEditableBackup(parsed);
       showToast('편집 가능한 프로젝트를 복원했습니다.', 'success');
     } catch(e) { showToast('불러오기 실패: ' + e.message, 'error'); }
     finally { if(editableInputRef.current) editableInputRef.current.value = ''; }
@@ -1773,7 +1786,7 @@ function TeacherNewspaperReviewView({ newspaper, session, db, setDb, onBack, sho
     try {
       const parsed = validateBackup(await loadDriveBackup(id, driveToken), newspaper.schoolId);
       if(!window.confirm('현재 신문사 데이터를 Google Drive 편집본으로 바꾸시겠습니까?')) return;
-      setDb((prev) => mergeBackup(prev, parsed, newspaper.id));
+      await applyEditableBackup(parsed);
       setShowDriveList(false);
       showToast('Google Drive 편집본을 불러왔습니다.', 'success');
     } catch(e) { showToast('Drive 불러오기 실패: ' + e.message,'error'); }
