@@ -132,10 +132,11 @@ test('one-use anonymous invitation only grants own article in one newspaper',asy
   const paper=doc(ownerDb,...teacherRoot,'newspapers',paperId);
   await setDoc(paper,{schoolId:'test-school',classFolderId:'2027-g6-c3',status:'WRITING'});
   const expiresAt=Timestamp.fromMillis(Date.now()+3600000);
+  const accessExpiresAt=Timestamp.fromMillis(Date.now()+90*24*3600000);
   const invite=doc(ownerDb,...teacherRoot,'invitations','single-use-invite-1');
   await setDoc(invite,{
     projectId,teacherUid:'teacher-uid-a',schoolId:'test-school',
-    classFolderId:'2027-g6-c3',newspaperId:paperId,expiresAt,
+    classFolderId:'2027-g6-c3',newspaperId:paperId,expiresAt,accessExpiresAt,
     studentUid:null,status:'open'
   });
   const inviteStudent=doc(student,...teacherRoot,'invitations','single-use-invite-1');
@@ -147,7 +148,7 @@ test('one-use anonymous invitation only grants own article in one newspaper',asy
   const access=doc(student,...teacherRoot,'studentAccess','student-invited');
   await assertSucceeds(setDoc(access,{
     invitationId:'single-use-invite-1',newspaperId:paperId,
-    active:true,expiresAt
+    active:true,expiresAt:accessExpiresAt
   }));
   await assertSucceeds(getDoc(doc(student,...teacherRoot,'newspapers',paperId)));
   await assertFails(getDoc(doc(student,...teacherRoot,'newspapers','another-paper')));
@@ -167,7 +168,7 @@ test('one-use anonymous invitation only grants own article in one newspaper',asy
   await assertFails(updateDoc(article,{authorUid:'other-student'}));
   await assertFails(setDoc(doc(other,...teacherRoot,'studentAccess','student-other'),{
     invitationId:'single-use-invite-1',newspaperId:paperId,
-    active:true,expiresAt
+    active:true,expiresAt:accessExpiresAt
   }));
   await assertFails(getDoc(doc(other,...teacherRoot,'newspapers',paperId)));
   await updateDoc(paper,{status:'PUBLISHED'});
