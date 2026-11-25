@@ -9,6 +9,7 @@ import PersonalSurveysPanel from './PersonalSurveysPanel';
 import PersonalPageCanvas from './PersonalPageCanvas';
 import PersonalPrintablePage,{personalPrintableCss} from './PersonalPrintablePage';
 import {preparePrintableNewspaper} from './lib/personalPrint';
+import {inspectRenderedNewspaper,printOverflowMessage,type PrintOverflowReport} from './lib/personalPrintPreflight';
 import {defaultDesign,compressMastheadLogo,type NewspaperDesign} from './lib/personalDesign';
 import {type NewspaperSlot,createNewspaperSlots,migrateToSlots,slotArticles,assignArticle,vacateSlot,restoreReserved,resizeSlotEdge} from './lib/personalSlots';
 import {snapLayout,placeArticle,removeArticle,fontSizeForArticle,estimateOverflow} from './lib/personalMagneticLayout';
@@ -29,6 +30,9 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const [data,setData]=useState<EditorialSnapshot|null>(null);
   const [photos,setPhotos]=useState<Record<string,string>>({});
   const [printMode,setPrintMode]=useState<'page'|'articles'>('page');
+  const [printBusy,setPrintBusy]=useState(false);
+  const [measuringPrint,setMeasuringPrint]=useState(false);
+  const [printReport,setPrintReport]=useState<PrintOverflowReport|null>(null);
   const [items,setItems]=useState<PaperLayoutItem[]>([]);
   const [slots,setSlots]=useState<NewspaperSlot[]>([]);
   const [slotCount,setSlotCount]=useState(4);
@@ -292,6 +296,42 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     }catch(e:any){setError(e.message||'권한을 해제할 수 없습니다.');}
     finally{setBusy(false);}
   };
+  const requestPrint=async(mode:'page'|'articles')=>{
+    if(!data||busy||changed||remoteUpdate||printBusy)return;
+    setPrintBusy(true);setError('');
+    try{
+      // Mount the exact 210mm print page off-screen to get real line wrapping.
+      flushSync(()=>{
+        setPrintMode(mode);
+        setMeasuringPrint(mode==='page');
+        setPrintReport(null);
+      });
+      if(mode==='page'){
+        if(document.fonts?.ready)await document.fonts.ready;
+        const root=document.getElementById('wepress-personal-print');
+        if(!root)throw Error('인쇄용 지면을 표시하지 못했습니다.');
+        await Promise.all(Array.from(root.querySelectorAll('img')).map(image=>
+          image.decode?.().catch(()=>{})||Promise.resolve()
+        ));
+        await new Promise<void>(resolve=>requestAnimationFrame(()=>
+          requestAnimationFrame(()=>resolve())));
+        const report=inspectRenderedNewspaper(root);
+        setPrintReport(report);
+        flushSync(()=>setMeasuringPrint(false));
+        if(report.mastheadOverflow||report.articleIds.length){
+          const warning=printOverflowMessage(report);
+          if(!window.confirm(warning+
+            '\n\n기사 크기·글자 크기 또는 원고를 조정하는 것을 권장합니다. 그래도 인쇄 미리보기를 여시겠습니까?'))return;
+        }
+      }
+      window.print();
+    }catch(e:any){setError(e?.message||'인쇄 지면을 확인하지 못했습니다.');}
+    finally{
+      setMeasuringPrint(false);
+      setPrintBusy(false);
+    }
+  };
+
   const submitted=data?.articles.filter(a=>a.submitted)||[];
   const changed=!!data&&(JSON.stringify(items)!==JSON.stringify(data.items)||
     JSON.stringify(slots)!==JSON.stringify(data.slots)||
@@ -318,19 +358,13 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
             (sharing?'border-emerald-300 bg-emerald-50 text-emerald-900':'border-indigo-200')}>
           {sharing?'친구들과 공유 중 · 종료':'친구들과 지면 공유'}
         </button>
-        <button type="button" disabled={!data||busy||changed||remoteUpdate||!printModel?.stories.length}
-          onClick={()=>{
-            flushSync(()=>setPrintMode('page'));
-            window.print();
-          }}
+        <button type="button" disabled={!data||busy||changed||remoteUpdate||printBusy||!printModel?.stories.length}
+          onClick={()=>void requestPrint('page')}
           className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold flex items-center gap-1 disabled:opacity-40">
           <Printer className="w-4 h-4"/> 신문 지면 인쇄·PDF
         </button>
-        <button type="button" disabled={!data||busy||changed||remoteUpdate||!printArticles.length}
-          onClick={()=>{
-            flushSync(()=>setPrintMode('articles'));
-            window.print();
-          }}
+        <button type="button" disabled={!data||busy||changed||remoteUpdate||printBusy||!printArticles.length}
+          onClick={()=>void requestPrint('articles')}
           className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold flex items-center gap-1 disabled:opacity-40">
           원고 모음 인쇄
         </button>
@@ -345,6 +379,11 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       이 검사는 예상치이므로 PDF 저장 후 실제 지면에서 글자가 잘리지 않았는지 확인해야 합니다.
     </p>}
     {printModel&&!printModel.stories.length&&<p className="text-xs text-slate-600">신문 지면을 인쇄하려면 기사를 배치하고 저장해 주세요.</p>}
+    {printReport&&(printReport.mastheadOverflow||printReport.articleIds.length>0)&&
+      <p role="alert" className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs text-rose-900">
+        실제 A4 인쇄 레이아웃 검사: {printOverflowMessage(printReport)}
+        글자와 사진이 잘리지 않도록 크기나 원고를 조정하고 저장해 주세요.
+      </p>}
     {sharing&&<p className="rounded-lg bg-emerald-50 text-emerald-900 p-3 text-xs">초대받은 학생에게 현재 지면의 제목·배치·기사 본문 미리보기가 실시간으로 공유됩니다. 개인정보와 교사용 메모는 공유하지 않습니다. 교사는 [배치 저장]을 누른 후 최신 지면을 공유하고, 학생 편집장은 [저장 및 공유]를 누를 때 한 번에 갱신합니다.</p>}
     {remoteUpdate&&<div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 border border-amber-200 p-3">
       <p className="text-xs font-semibold text-amber-900">신문사 또는 학생 원고가 다른 화면에서 변경되었습니다. 작업을 저장하기 전 최신 자료를 확인하세요.</p>
@@ -590,6 +629,12 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     <style>{`${personalPrintableCss}
       @media screen {
         #wepress-personal-print { display: none !important; }
+        #wepress-personal-print.wepress-print-measure {
+          display: block !important; visibility: hidden !important;
+          position: fixed !important; width: 210mm !important;
+          top: 0 !important; left: -15000px !important;
+          pointer-events: none !important; opacity: 0 !important;
+        }
       }
       @media print {
         body * { visibility: hidden !important; }
@@ -614,7 +659,8 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         }
       }
     `}</style>
-    {data&&<div id="wepress-personal-print" aria-hidden="true" className="text-stone-950">
+    {data&&<div id="wepress-personal-print" aria-hidden="true"
+      className={'text-stone-950 '+(measuringPrint?'wepress-print-measure':'')}>
       {printMode==='page'?<PersonalPrintablePage data={data} photos={photos}/>:<>
       <header className="article-print-header border-b-4 border-stone-800 pb-3 mb-5">
         <div className="flex items-center justify-center gap-3">
