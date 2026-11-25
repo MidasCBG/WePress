@@ -76,9 +76,15 @@ service cloud.firestore {
         allow update, delete: if teacher();
       }
 
-      match /newspapers/{paperId} {
+      match /publicPapers/{paperId} {
         allow get: if teacher() || hasPaperAccess(paperId);
         allow list, write: if teacher();
+      }
+
+      match /newspapers/{paperId} {
+        // A student must not read the whole teacher record: it contains
+        // internal codes, private memos and class/editorial metadata.
+        allow get, list, write: if teacher();
 
         match /articles/{articleId} {
           allow get: if teacher() || (
