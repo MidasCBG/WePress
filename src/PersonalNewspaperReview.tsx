@@ -1,6 +1,6 @@
 import React,{useCallback,useEffect,useState} from 'react';
 import {collection,doc,getDoc,getDocs,onSnapshot,updateDoc} from 'firebase/firestore';
-import {ArrowDown,ArrowUp,CheckCircle2,RefreshCcw,RotateCcw} from 'lucide-react';
+import {ArrowDown,ArrowUp,CheckCircle2,Printer,RefreshCcw,RotateCcw} from 'lucide-react';
 import {connectTeacherFirestore,type PersonalNewspaper} from './lib/personalFirestore';
 import {getFirebaseConnection} from './lib/firebaseProvisioning';
 import {
@@ -175,6 +175,10 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         <button type="button" disabled={busy} onClick={()=>void refresh()} className="rounded-lg border px-3 py-2 text-xs font-bold flex items-center gap-1">
           <RefreshCcw className="w-4 h-4"/> 새로고침
         </button>
+        <button type="button" disabled={!data||busy} onClick={()=>window.print()}
+          className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold flex items-center gap-1 disabled:opacity-40">
+          <Printer className="w-4 h-4"/> 원고 모음 인쇄·PDF
+        </button>
         <button type="button" onClick={onClose} className="rounded-lg border px-3 py-2 text-xs">닫기</button>
       </div>
     </div>
@@ -294,5 +298,40 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         </div>)}
       </div>
     </>}
+    <style>{`@media screen {
+      #wepress-personal-print { display: none !important; }
+    }
+    @media print {
+      @page { size: A4; margin: 16mm; }
+      body * { visibility: hidden !important; }
+      #wepress-personal-print, #wepress-personal-print * {
+        visibility: visible !important;
+      }
+      #wepress-personal-print {
+        display: block !important; position: absolute; top: 0; left: 0;
+        width: 100%; color: #111; background: white;
+      }
+      #wepress-personal-print .paper-articles {
+        display: block; column-count: 2; column-gap: 10mm;
+        column-rule: 1px solid #ccc;
+      }
+      #wepress-personal-print .paper-story {
+        break-inside: avoid-column; page-break-inside: avoid;
+        margin: 0 0 7mm;
+      }
+    }`}</style>
+    {data&&<div id="wepress-personal-print" aria-hidden="true" className="text-stone-950">
+      <header className="border-b-4 border-stone-800 pb-3 mb-5">
+        <h1 className="font-serif font-black text-3xl text-center">{data.title}</h1>
+        <p className="text-center text-xs mt-2">WePress · 원고 모음 인쇄본 · {new Date().toLocaleDateString('ko-KR')}</p>
+      </header>
+      <div className="paper-articles">
+        {data.articles.filter(a=>a.submitted).map(a=><article key={a.id} className="paper-story">
+          <h2 className="font-serif font-black text-lg mb-2">{a.title}</h2>
+          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{a.content}</p>
+        </article>)}
+      </div>
+      {data.articles.filter(a=>a.submitted).length===0&&<p>제출된 원고가 없습니다.</p>}
+    </div>}
   </section>;
 }
