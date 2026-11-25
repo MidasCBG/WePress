@@ -84,6 +84,40 @@ async function waitOperation(token: string, name:string, host:string, rounds=12)
   throw Error('Google 서버에서 생성 작업을 진행 중입니다. 잠시 후 Google Cloud에서 상태를 확인해 주세요.');
 }
 
+/**
+ * Link an existing project with a fresh Google Cloud OAuth authorization.
+ * WePress must NOT trust a pasted apiKey or projectId alone as ownership proof.
+ */
+export async function connectExistingTeacherFirebase(args:{
+  clientId:string;ownerSub:string;projectId:string;
+  onProgress?:(text:string)=>void
+}):Promise<FirebaseConnection>{
+  const projectId=ensureProjectId(args.projectId);
+  if(!args.clientId || !args.ownerSub)throw Error('교사 Google 로그인이 필요합니다.');
+  const progress=(message:string)=>args.onProgress?.(message);
+  progress('Google Cloud 프로젝트 권한 확인');
+  const token=await waitForGoogleOAuth(args.clientId);
+  // Check actual project access with an authenticated Google Cloud request.
+  await googleApi(token,'https://cloudresourcemanager.googleapis.com/v3/projects/'+projectId);
+  progress('기존 Firebase 프로젝트 확인');
+  await googleApi(token,'https://firebase.googleapis.com/v1beta1/projects/'+projectId);
+  const apps=await googleApi(token,'https://firebase.googleapis.com/v1beta1/projects/'+projectId+'/webApps');
+  const app=apps.apps?.find((item:any)=>item.displayName==='WePress 개인 신문사 웹앱') || apps.apps?.[0];
+  if(!app?.name)throw Error('프로젝트에 Firebase 웹앱이 없습니다. 기존 프로젝트에서 웹앱을 먼저 등록하거나 새로 프로젝트를 만들어주세요.');
+  const config=await googleApi(token,'https://firebase.googleapis.com/v1beta1/'+app.name+'/config');
+  if(config.projectId!==projectId || !config.appId || !config.apiKey)
+    throw Error('Firebase 웹앱의 연결 정보가 올바르지 않습니다.');
+  const connection:FirebaseConnection={
+    ownerSub:args.ownerSub,projectId:config.projectId,appId:config.appId,
+    apiKey:config.apiKey,
+    authDomain:config.authDomain||projectId+'.firebaseapp.com',
+    createdAt:new Date().toISOString(),status:'SETUP_REQUIRED'
+  };
+  if(!saveFirebaseConnection(connection))throw Error('현재 브라우저에 프로젝트 연결 정보를 저장할 수 없습니다.');
+  progress('기존 Firebase 프로젝트 연결 정보 등록 완료');
+  return connection;
+}
+
 export async function startTeacherFirebaseSetup(args: {
   clientId:string;ownerSub:string;projectId:string;displayName:string;
   onProgress?:(text:string)=>void
