@@ -1,7 +1,7 @@
 import { getApps, initializeApp } from 'firebase/app';
 import { getAuth, signInAnonymously } from 'firebase/auth';
 import {
-  doc, getDoc, runTransaction, setDoc, serverTimestamp
+  doc, getDoc, getDocFromServer, runTransaction, setDoc, serverTimestamp
 } from 'firebase/firestore';
 import { getFirestore } from 'firebase/firestore';
 import { parseInvitationLink, type InvitationLink } from './personalInvitations';
@@ -87,26 +87,55 @@ async function claimPersonalInvitationOnce(
   return {link,uid:user.uid,db,paperId:invite.newspaperId,invitationId:link.inviteId};
 }
 
-export async function getMyPersonalArticle(ctx:StudentPersonalContext){
-  const ref=doc(ctx.db,'teachers',ctx.link.teacherUid,
-    'newspapers',ctx.paperId,'articles',ctx.uid);
-  const snapshot=await getDoc(ref);
-  return snapshot.exists()?snapshot.data() as {
-    title:string;subtitle?:string;content:string;submitted:boolean;teacherFeedback?:string
-  }:null;
+/** Stable revision token, precise to Firestore nanoseconds. */
+export function articleRevisionToken(value:unknown):string|null{
+  const timestamp=value as {seconds?:number;nanoseconds?:number}|null;
+  return timestamp && Number.isInteger(timestamp.seconds) && Number.isInteger(timestamp.nanoseconds)
+    ? timestamp.seconds+':'+timestamp.nanoseconds : null;
 }
 
+export type MyPersonalArticle={
+  title:string;subtitle?:string;content:string;submitted:boolean;
+  teacherFeedback?:string;updatedAt?:unknown;revisionToken:string|null;
+};
+
+function myArticleRef(ctx:StudentPersonalContext){
+  return doc(ctx.db,'teachers',ctx.link.teacherUid,
+    'newspapers',ctx.paperId,'articles',ctx.uid);
+}
+export async function getMyPersonalArticle(ctx:StudentPersonalContext):Promise<MyPersonalArticle|null>{
+  const snapshot=await getDocFromServer(myArticleRef(ctx));
+  if(!snapshot.exists())return null;
+  return {...snapshot.data(),revisionToken:articleRevisionToken(snapshot.data().updatedAt)} as MyPersonalArticle;
+}
+
+/**
+ * Compare the version the student last reviewed with the current document.
+ * Refuse stale writes instead of overwriting a teacher correction or another
+ * browser's saved draft. A clean reload is needed after conflicts.
+ */
 export async function saveMyPersonalArticle(ctx:StudentPersonalContext,values:{
   title:string;subtitle?:string;content:string;submitted:boolean
-}):Promise<void>{
+},expectedRevision:string|null):Promise<string|null>{
   const title=values.title.trim();
   if(!title||title.length>200)throw Error('기사 제목은 1~200자로 입력해 주세요.');
   const subtitle=(values.subtitle||'').trim();
   if(subtitle.length>250)throw Error('부제목은 최대 250자까지 입력할 수 있습니다.');
-  if(values.content.length>100000)throw Error('본문은 100,000자 이하여야 합니다.');
-  await setDoc(doc(ctx.db,'teachers',ctx.link.teacherUid,
-    'newspapers',ctx.paperId,'articles',ctx.uid),{
-    authorUid:ctx.uid,title,subtitle,content:values.content,
-    submitted:Boolean(values.submitted),updatedAt:serverTimestamp()
-  },{merge:true});
+  if(typeof values.content!=='string'||values.content.length>100000)
+    throw Error('본문은 100,000자 이하여야 합니다.');
+  const ref=myArticleRef(ctx);
+  await runTransaction(ctx.db,async transaction=>{
+    const snapshot=await transaction.get(ref);
+    const currentRevision=snapshot.exists()
+      ? articleRevisionToken(snapshot.data().updatedAt) : null;
+    if(currentRevision!==expectedRevision){
+      throw Error('다른 화면에서 원고가 변경되었습니다. 작성한 내용은 기기에 보관하고 최신 원고를 확인해 주세요.');
+    }
+    transaction.set(ref,{
+      authorUid:ctx.uid,title,subtitle,content:values.content,
+      submitted:values.submitted===true,updatedAt:serverTimestamp(),
+    },{merge:true});
+  });
+  const saved=await getDocFromServer(ref);
+  return saved.exists()?articleRevisionToken(saved.data().updatedAt):null;
 }
