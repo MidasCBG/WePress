@@ -205,7 +205,7 @@ export async function verifyPersonalNewspaperJoin(
   ctx:TeacherFirestore,paper:PersonalNewspaper
 ):Promise<{schoolId:string;year:number;grade:number;classNum:number;code:string}>{
   ensureId(paper.id,'신문사');
-  if(!paper.classFolderId||!/^\\d{4}$/.test(paper.code))
+  if(!paper.classFolderId||!/^[0-9]{4}$/.test(paper.code))
     throw Error('신문사 학급 또는 4자리 코드 정보가 없습니다.');
   ensureId(paper.classFolderId,'학급 보관함');
   const root=['teachers',ctx.uid] as const;
