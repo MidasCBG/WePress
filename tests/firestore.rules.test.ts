@@ -15,7 +15,7 @@ import {validateMastheadLogo,MAX_MASTHEAD_LOGO_CHARS} from '../src/lib/personalD
 import {setPersonalStudentEditor,submitEditorProposal,swapEditorSlots,readEditorProposal,applyEditorProposal,dismissEditorProposal} from '../src/lib/personalEditorDelegation';
 import {electSelfAsEditor,transferEditor,beginEditorSession,commitEditorDesign,editingIsActive,normalizeSharedView} from '../src/lib/personalEditorWorkspace';
 import {editorDraftKey,parseEditorDraft,EDITOR_DRAFT_FORMAT,EDITOR_DRAFT_LIFETIME_MS} from '../src/lib/personalEditorDraft';
-import {normalizeNewspaperCode,confirmStudentNewspaperCode} from '../src/lib/personalJoinCode';
+import {normalizeNewspaperCode,confirmStudentNewspaperCode,matchesInvitedClass} from '../src/lib/personalJoinCode';
 import {preparePrintableNewspaper} from '../src/lib/personalPrint';
 import {measuredOverflow,inspectRenderedNewspaper,printOverflowMessage} from '../src/lib/personalPrintPreflight';
 import {articleRevisionToken,saveMyPersonalArticle,getMyPersonalArticle} from '../src/lib/personalStudent';
@@ -1119,4 +1119,34 @@ test('two independent student clients see editor status and only the committed l
   }finally{
     subscribers.forEach(subscriber=>subscriber.close());
   }
+});
+
+test('stage 3: new newspapers bind school and selected class without importing old data',async()=>{
+  const teacher=env.authenticatedContext('teacher-uid-a',
+    {firebase:{sign_in_provider:'google.com'}}).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db:teacher,
+    user:{uid:'teacher-uid-a'}} as any;
+  // A folder deliberately different from the teacher's login class.
+  await setDoc(doc(teacher,'teachers',ctx.uid,'classrooms','2027-g5-c7'),{
+    id:'2027-g5-c7',year:2027,grade:5,classNum:7,
+    label:'2027학년도 · 5학년 7반'
+  });
+  const [paper]=await createPersonalNewspapers(ctx,{
+    schoolId:'school-new',schoolName:'테스트초등학교',
+    classFolderId:'2027-g5-c7',teacherName:'교사',
+    teacherType:'HOMEROOM',grade:6,classNum:1
+  },1,crypto.randomUUID());
+  const stored=await getDoc(doc(teacher,'teachers',ctx.uid,'newspapers',paper.id));
+  assert.equal(stored.data()?.schoolId,'school-new');
+  assert.equal(stored.data()?.grade,5);
+  assert.equal(stored.data()?.classNum,7);
+  assert.equal(stored.data()?.year,2027);
+  const publicPaper=await getDoc(doc(teacher,'teachers',ctx.uid,'publicPapers',paper.id));
+  assert.equal(publicPaper.data()?.schoolName,'테스트초등학교');
+  assert.equal(publicPaper.data()?.grade,5);
+  assert.equal(publicPaper.data()?.classNum,7);
+  assert.equal(matchesInvitedClass({grade:5,classNum:7},'5','7'),true);
+  assert.equal(matchesInvitedClass({grade:5,classNum:7},'6','7'),false);
+  assert.equal(matchesInvitedClass({grade:5,classNum:7},'5','1'),false);
+  assert.equal(matchesInvitedClass(undefined,'5','7'),false);
 });
