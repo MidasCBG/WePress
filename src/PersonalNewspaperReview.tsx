@@ -5,6 +5,7 @@ import {connectTeacherFirestore,type PersonalNewspaper} from './lib/personalFire
 import {getFirebaseConnection} from './lib/firebaseProvisioning';
 import {listStudentInvitations,revokeStudentInvitation,type TeacherInvitationRecord} from './lib/personalInvitations';
 import PersonalSurveysPanel from './PersonalSurveysPanel';
+import {listTeacherArticlePhotos} from './lib/personalPhotos';
 import {
   loadEditorialSnapshot,saveEditorialLayout,publishEditorial,initialLayout,correctEditorialArticle,requestArticleRevision,
   type EditorialSnapshot,type PaperLayoutItem,
@@ -17,6 +18,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   onClose:()=>void;
 }){
   const [data,setData]=useState<EditorialSnapshot|null>(null);
+  const [photos,setPhotos]=useState<Record<string,string>>({});
   const [items,setItems]=useState<PaperLayoutItem[]>([]);
   const [busy,setBusy]=useState(false);
   const [sessions,setSessions]=useState<Array<{uid:string;active:boolean}>>([]);
@@ -38,13 +40,15 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     setBusy(true);setError('');
     try{
       const ctx=await connect();
-      const [snapshot,access,invitationList]=await Promise.all([
+      const [snapshot,access,invitationList,photoList]=await Promise.all([
         loadEditorialSnapshot(ctx,paper.id),
         getDocs(collection(ctx.db,'teachers',ctx.uid,'studentAccess')),
         listStudentInvitations(ctx,paper.id),
+        listTeacherArticlePhotos(ctx,paper.id),
       ]);
       setData(snapshot);setItems(snapshot.items);setRemoteUpdate(false);
       setInvitations(invitationList);
+      setPhotos(Object.fromEntries(photoList.map(photo=>[photo.articleId,photo.dataUrl])));
       setEditingId(null);setFeedbackId(null);
       setSessions(access.docs.filter(d=>d.data().newspaperId===paper.id)
         .map(d=>({uid:d.id,active:d.data().active===true})));
@@ -61,7 +65,8 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         if(stopped)return;
         const sources=[
           doc(ctx.db,'teachers',ctx.uid,'newspapers',paper.id),
-          collection(ctx.db,'teachers',ctx.uid,'newspapers',paper.id,'articles')
+          collection(ctx.db,'teachers',ctx.uid,'newspapers',paper.id,'articles'),
+          collection(ctx.db,'teachers',ctx.uid,'newspapers',paper.id,'articleImages')
         ];
         sources.forEach(source=>{
           let initial=true;
@@ -232,6 +237,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
                 </div>}
             </div>
             <p className="text-[11px] text-slate-600 whitespace-pre-wrap break-words max-h-20 overflow-y-auto">{article.content}</p>
+            {photos[article.id]&&<img src={photos[article.id]} alt={article.title+' 기사 사진'} className="max-w-full max-h-40 object-contain rounded-lg border border-slate-100"/>}
             {article.teacherFeedback&&<p className="rounded bg-amber-50 p-2 text-[11px] text-amber-900 whitespace-pre-wrap">{article.teacherFeedback}</p>}
             {data.status!=='PUBLISHED'&&<div className="flex flex-wrap gap-2">
               <button type="button" disabled={busy||changed}
@@ -289,6 +295,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
                 }} className="absolute border border-stone-400 bg-white/60 overflow-hidden p-2">
                   <div className="font-bold text-[11px] break-words">{article?.title||'원고 없음'}</div>
                   {article?.subtitle&&<div className="text-[9px] italic break-words">{article.subtitle}</div>}
+                  {photos[item.articleId]&&<img src={photos[item.articleId]} alt="" className="w-full max-h-[38%] object-contain mt-1"/>}
                   <p className="text-[9px] whitespace-pre-wrap break-words mt-1">{article?.content||''}</p>
                 </div>;
               })}
@@ -371,6 +378,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         {printArticles.map(a=><article key={a.id} className="paper-story">
           <h2 className="font-serif font-black text-lg mb-2">{a.title}</h2>
           {a.subtitle&&<p className="text-sm font-semibold italic mb-2">{a.subtitle}</p>}
+          {photos[a.id]&&<img src={photos[a.id]} alt={a.title+' 사진'} style={{maxWidth:'100%',maxHeight:'70mm',objectFit:'contain',marginBottom:'3mm'}}/>}
           <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{a.content}</p>
         </article>)}
       </div>
