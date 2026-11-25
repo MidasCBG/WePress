@@ -391,7 +391,7 @@ export default function App() {
               <HelpCircle className="w-4 h-4" />
               <span className="hidden sm:inline">사용법 도움말</span>
             </button>
-              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.0.9">
+              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.0.10">
                 <img
                   src="https://midascbg.github.io/pe-class/giri.png"
                   onError={(event) => { event.currentTarget.src = 'https://raw.githubusercontent.com/MidasCBG/pe-class/main/giri.png'; }}
@@ -400,7 +400,7 @@ export default function App() {
                 />
                 <div className="flex flex-col gap-0.5 leading-none whitespace-nowrap">
                   <span className="text-[11px] font-black text-stone-800">기리공작소</span>
-                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.0.9</span>
+                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.0.10</span>
                 </div>
               </div>
           </div>
@@ -3534,10 +3534,10 @@ function UserGuideModal({ onClose, showToast }) {
       badgeBg: 'bg-indigo-100 text-indigo-800',
       summary: (
         <>
-          첫 화면에서 <strong className="text-indigo-700 font-extrabold">학교명을 검색해 선택</strong>한 뒤 역할을 고릅니다.
+          첫 화면에서 <strong className="text-indigo-700 font-extrabold">학교 이름 두 글자 이상</strong>을 입력하면 검색창 아래에 나이스 학교 목록이 드롭다운으로 표시됩니다. 목록에서 학교를 선택한 뒤 역할을 고릅니다.
           <br />• <strong className="text-stone-900 font-bold">교사:</strong>{' '}
           <span className="text-indigo-700 font-bold">담임교사(단일 학년·학급)</span> 또는{' '}
-          <span className="text-indigo-700 font-bold">교과교사(복수 학년 + 반 대신 교과 선택)</span>를 설정하고 Google 계정으로 로그인합니다.
+          <span className="text-indigo-700 font-bold">교과교사(복수 학년 + 반 대신 교과 선택)</span>를 설정한 뒤 <strong>Google 공식 계정 선택 버튼</strong>을 이용해 로그인합니다. (Google Cloud OAuth 클라이언트 ID 설정 필요)
           <br />• <strong className="text-stone-900 font-bold">학생:</strong> 별도 로그인 없이{' '}
           <span className="text-emerald-700 font-bold">학년·학급·이름</span>으로 우리 반에 먼저 접속한 뒤,{' '}
           <span className="text-amber-700 font-bold">4자리 입장 코드</span>를 입력하거나{' '}
@@ -3549,7 +3549,7 @@ function UserGuideModal({ onClose, showToast }) {
           <rect x="12" y="12" width="185" height="151" rx="10" fill="#1c1917" />
           <text x="24" y="34" fill="#fcd34d" fontSize="10" fontWeight="bold">① 학교 검색 &amp; 역할 선택</text>
           <rect x="24" y="44" width="160" height="22" rx="5" fill="#292524" stroke="#57534e" />
-          <text x="32" y="58" fill="#e7e5e4" fontSize="9">🔍 서울한빛초등학교 (SCH-001)</text>
+          <text x="32" y="58" fill="#e7e5e4" fontSize="9">🔍 학교 검색 → 목록에서 선택</text>
           <rect x="24" y="74" width="76" height="26" rx="6" fill="#f59e0b" />
           <text x="45" y="90" fill="#1c1917" fontSize="9" fontWeight="bold">교사 선택</text>
           <rect x="108" y="74" width="76" height="26" rx="6" fill="#292524" stroke="#78716c" />
@@ -3619,8 +3619,8 @@ function UserGuideModal({ onClose, showToast }) {
     },
     {
       id: 'PART3',
-      badge: 'PART 03 · 실시간 지면 편집',
-      title: '3. 3단 지면 편집기 구조 & 편집장 권한 이양',
+      badge: 'PART 03 · 지면 편집',
+      title: '3. 지면 편집기 구성 및 편집장 권한 이양',
       accent: 'text-amber-700',
       badgeBg: 'bg-amber-100 text-amber-900',
       summary: (
@@ -3633,7 +3633,7 @@ function UserGuideModal({ onClose, showToast }) {
           <span className="text-amber-700 font-bold">드래그 이동 및 모서리 크기 조절</span>을 수행하며, 상단 드롭다운으로 다른 모둠원에게{' '}
           <span className="text-indigo-700 font-bold">편집장 권한을 이양</span>할 수 있습니다.
           <br />• <strong className="text-stone-900 font-bold">원고 보호:</strong> 편집 중에도 각 학생은{' '}
-          <span className="text-emerald-700 font-bold">자신이 쓴 기사만 수정</span>할 수 있으며 지면에 즉시 반영됩니다.
+          <span className="text-emerald-700 font-bold">자신이 쓴 기사만 수정</span>하도록 화면 권한이 구분되어 있습니다. 현재 버전에는 여러 기기 간 실시간 동기화 서버가 연결되지 않았습니다.
         </>
       ),
       visual: (
@@ -3680,7 +3680,7 @@ function UserGuideModal({ onClose, showToast }) {
           <br />• <strong className="text-purple-700 font-bold">교사 검토 및 수정 요청:</strong> 발간 요청이 되면 학생 쓰기가 잠기고, 교사는{' '}
           <span className="text-amber-700 font-bold">지면 특정 위치를 클릭해 포스트잇 메모와 연결선</span>을 달아 수정 요청을 보낼 수 있습니다.
           <br />• <strong className="text-stone-900 font-bold">최종 저장:</strong> 편집장은 로컬(PNG/JPG/PDF)로, 교사는 로컬 및{' '}
-          <span className="text-emerald-700 font-bold">Google Drive</span>로 완성된 신문을 저장합니다.
+          <span className="text-emerald-700 font-bold">Google Drive</span> 저장 버튼이 표시되지만, 현재는 시연용으로 완료 알림만 나타납니다. 실제 파일 생성 및 Drive 연동은 아직 구현되지 않았습니다.
         </>
       ),
       visual: (
@@ -3700,19 +3700,19 @@ function UserGuideModal({ onClose, showToast }) {
           <path d="M282 47 L300 47" stroke="#64748b" strokeWidth="2" />
 
           <rect x="305" y="16" width="103" height="62" rx="8" fill="#1c1917" />
-          <text x="315" y="36" fill="#fcd34d" fontSize="9" fontWeight="bold">③ 로컬 / Drive 저장</text>
-          <text x="315" y="51" fill="#e7e5e4" fontSize="8">PNG · JPG · PDF 출력</text>
-          <text x="315" y="65" fill="#6ee7b7" fontSize="8">Google Drive 저장 연동</text>
+          <text x="315" y="36" fill="#fcd34d" fontSize="9" fontWeight="bold">③ 저장 버튼(시연)</text>
+          <text x="315" y="51" fill="#e7e5e4" fontSize="8">파일 출력 미연결</text>
+          <text x="315" y="65" fill="#6ee7b7" fontSize="8">Drive 연동 준비 중</text>
 
           <rect x="12" y="92" width="396" height="68" rx="10" fill="#fffbeb" stroke="#fde68a" />
           <text x="24" y="112" fill="#92400e" fontSize="9.5" fontWeight="bold">
-            💡 상단 [시연 전환] 버튼 활용 팁!
+            💡 실제 학교를 선택한 뒤 역할에 맞게 입장하세요.
           </text>
           <text x="24" y="129" fill="#78350f" fontSize="8.5">
-            화면 상단의 [교사] · [편집장(김가람)] · [모둠원(박도윤)] · [미배정(정하준)] 버튼을 누르면
+            시연 전환 버튼은 공개 화면에서 제거되었습니다.
           </text>
           <text x="24" y="144" fill="#78350f" fontSize="8.5">
-            별도 재로그인 없이 각 역할의 화면과 실시간 동기화 상태를 즉시 체험해 볼 수 있습니다.
+            여러 사용자 간 동기화·실제 파일 출력 기능은 추후 서버 연동이 필요합니다.
           </text>
         </svg>
       ),
@@ -3728,7 +3728,7 @@ function UserGuideModal({ onClose, showToast }) {
 <html lang="ko">
 <head>
 <meta charset="UTF-8" />
-<title>WePress (위프레스) 사용법 안내서 v1.0.9 - 기리공작소</title>
+<title>WePress (위프레스) 사용법 안내서 v1.0.10 - 기리공작소</title>
 <style>
   body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; line-height: 1.7; color: #1e293b; max-width: 860px; margin: 40px auto; padding: 0 24px; background: #f8fafc; }
   .header { background: #1c1917; color: #fff; padding: 28px 32px; border-radius: 16px; margin-bottom: 28px; }
@@ -3747,7 +3747,7 @@ function UserGuideModal({ onClose, showToast }) {
 </head>
 <body>
   <div class="header">
-    <span class="badge">기리공작소 · WePress v1.0.9</span>
+    <span class="badge">기리공작소 · WePress v1.0.10</span>
     <h1>WePress (위프레스) 학교 신문 제작 플랫폼 사용 설명서</h1>
     <p style="margin:0; color:#d6d3d1; font-size:14px;">교사와 학생이 함께 취재·설문·지면 편집·검토 및 발간까지 진행하는 협업 웹앱 가이드</p>
   </div>
@@ -3792,7 +3792,7 @@ function UserGuideModal({ onClose, showToast }) {
     </ul>
   </div>
 
-  <div class="footer">기리공작소 · WePress (위프레스) v1.0.9 사용자 가이드</div>
+  <div class="footer">기리공작소 · WePress (위프레스) v1.0.10 사용자 가이드</div>
 </body>
 </html>`;
 
@@ -3800,7 +3800,7 @@ function UserGuideModal({ onClose, showToast }) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'WePress_위프레스_사용설명서_v1.0.9.html';
+    link.download = 'WePress_위프레스_사용설명서_v1.0.10.html';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -3823,7 +3823,7 @@ function UserGuideModal({ onClose, showToast }) {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-extrabold px-2 py-0.5 rounded bg-stone-800 text-amber-300 border border-stone-700">
-                  기리공작소 · v1.0.9
+                  기리공작소 · v1.0.10
                 </span>
                 <span className="text-xs text-stone-400">처음 오신 분들을 위한 안내서</span>
               </div>
@@ -3851,13 +3851,19 @@ function UserGuideModal({ onClose, showToast }) {
           </div>
         </div>
 
+        {/* 기능 상태를 명확하게 알리는 공통 안내 */}
+        <div className="px-6 py-3 border-b border-amber-200 bg-amber-50 text-xs text-amber-950 leading-relaxed break-keep">
+          <strong>현재는 기능 시연용 버전입니다.</strong> 나이스 학교 검색 및 Google 계정 선택 화면은 실제 서비스와 연결되지만,
+          신문 데이터의 여러 기기 간 공유·실시간 동기화, 파일 출력과 Google Drive 저장은 아직 서버 연동이 완료되지 않았습니다.
+          화면에 표시되는 저장 완료 알림이 실제 파일 저장을 의미하지는 않습니다.
+        </div>
         {/* 파트 필터 탭 바 */}
         <div className="bg-slate-100 px-6 py-2.5 border-b border-slate-200 flex items-center gap-1.5 overflow-x-auto shrink-0">
           {[
             { id: 'ALL', label: '전체 흐름 한눈에 보기' },
             { id: 'PART1', label: '1. 시작과 입장' },
             { id: 'PART2', label: '2. 기사 작성·설문' },
-            { id: 'PART3', label: '3. 실시간 지면 편집' },
+            { id: 'PART3', label: '3. 지면 편집' },
             { id: 'PART4', label: '4. 확정·검토·저장' },
           ].map((tab) => (
             <button
