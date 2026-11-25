@@ -78,7 +78,7 @@ async function schoolSearch(request,env){
   // Cache normalized search results for one day; never cache an API key or an error.
   // Cloudflare's regional cache saves upstream NEIS calls, not Worker invocations.
   const cache=typeof caches!=='undefined' ? caches.default : null;
-  const cacheKey=new Request('https://wepress-school-cache.invalid/lookup?q='+encodeURIComponent(name.replace(/\\s+/g,' ').toLocaleLowerCase('ko-KR')));
+  const cacheKey=new Request('https://wepress-school-cache.invalid/lookup?q='+encodeURIComponent(name.replace(/\s+/g,' ').toLocaleLowerCase('ko-KR')));
   if(cache) {
     try {
       const hit=await cache.match(cacheKey);
