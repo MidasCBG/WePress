@@ -754,6 +754,9 @@ test('only teacher-appointed editor may propose changing newspaper slots',async(
   await submitEditorProposal(studentCtx,'slot-1','slot-2','headline should lead');
   assert.equal((await readEditorProposal(ctx,paper.id))?.editorUid,'role-editor');
   await assert.rejects(()=>submitEditorProposal(writerCtx,'slot-1','slot-2','unauthorized'));
+  await setPersonalStudentEditor(ctx,paper.id,'role-writer',true);
+  await assertFails(getDoc(doc(otherDb,...teacherRoot,'editorProposals',paper.id)));
+  await assert.rejects(()=>submitEditorProposal(writerCtx,'slot-2','slot-3','cannot overwrite another editor'));
   await assertFails(updateDoc(doc(authorDb,...teacherRoot,'newspapers',paper.id),{
     status:'PUBLISHED'
   }));
