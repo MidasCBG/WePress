@@ -12,6 +12,7 @@ import {defaultDesign,validateDesign} from '../src/lib/personalDesign';
 import {buildSharedPreview} from '../src/lib/personalSharedPreview';
 import {createNewspaperSlots,assignArticle,vacateSlot,restoreReserved,slotArticles,validateSlots,resizeSlotEdge} from '../src/lib/personalSlots';
 import {validateMastheadLogo,MAX_MASTHEAD_LOGO_CHARS} from '../src/lib/personalDesign';
+import {setPersonalStudentEditor,submitEditorProposal,swapEditorSlots,readEditorProposal,applyEditorProposal,dismissEditorProposal} from '../src/lib/personalEditorDelegation';
 import {articleRevisionToken,saveMyPersonalArticle,getMyPersonalArticle} from '../src/lib/personalStudent';
 import {listStudentInvitations,revokeStudentInvitation} from '../src/lib/personalInvitations';
 import {createPersonalSurvey,listPersonalSurveys,getMySurveyAnswer,submitMySurveyAnswer,listTeacherSurveyResults,setSurveyActive,validateSurvey} from '../src/lib/personalSurveys';
@@ -726,4 +727,78 @@ test('revision request preserves reserved location in personal Firestore across 
   assert.equal(after.slots[2].y,slots[2].y);
   assert.equal(after.items.length,1);
   await assert.rejects(()=>publishEditorial(ctx,paper.id,updated),/비어 있는 신문 영역/);
+});
+
+test('only teacher-appointed editor may propose changing newspaper slots',async()=>{
+  const teacherDb=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const authorDb=env.authenticatedContext('role-editor',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const otherDb=env.authenticatedContext('role-writer',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db:teacherDb,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(ctx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',
+    teacherName:'Teacher',teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  const teacherRoot=['teachers','teacher-uid-a'];
+  const expiresAt=Timestamp.fromMillis(Date.now()+86400000);
+  for(const [uid,invitationId] of [['role-editor','editor-invite'],['role-writer','writer-invite']]){
+    await setDoc(doc(teacherDb,...teacherRoot,'studentAccess',uid),{
+      invitationId,newspaperId:paper.id,active:true,expiresAt
+    });
+  }
+  const studentCtx={uid:'role-editor',db:authorDb,paperId:paper.id,
+    link:{teacherUid:'teacher-uid-a'}} as any;
+  const writerCtx={uid:'role-writer',db:otherDb,paperId:paper.id,
+    link:{teacherUid:'teacher-uid-a'}} as any;
+  await assert.rejects(()=>submitEditorProposal(studentCtx,'slot-1','slot-2','before assignment'));
+  await setPersonalStudentEditor(ctx,paper.id,'role-editor',true);
+  await submitEditorProposal(studentCtx,'slot-1','slot-2','headline should lead');
+  assert.equal((await readEditorProposal(ctx,paper.id))?.editorUid,'role-editor');
+  await assert.rejects(()=>submitEditorProposal(writerCtx,'slot-1','slot-2','unauthorized'));
+  await assertFails(updateDoc(doc(authorDb,...teacherRoot,'newspapers',paper.id),{
+    status:'PUBLISHED'
+  }));
+  await assertFails(updateDoc(doc(authorDb,...teacherRoot,'publicPapers',paper.id),{
+    sharePreview:false
+  }));
+  await setPersonalStudentEditor(ctx,paper.id,'role-editor',false);
+  await assert.rejects(()=>submitEditorProposal(studentCtx,'slot-2','slot-3','revoked'));
+  await dismissEditorProposal(ctx,paper.id);
+});
+
+test('editor slot swap proposal needs teacher approval and preserves region geometry',async()=>{
+  const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const student=env.authenticatedContext('slot-editor',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(ctx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',
+    teacherName:'Teacher',teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  for(const id of ['slot-article-1','slot-article-2']){
+    await setDoc(doc(owner,'teachers','teacher-uid-a','newspapers',paper.id,'articles',id),{
+      authorUid:id,title:id,content:'Submitted',submitted:true,updatedAt:serverTimestamp()
+    });
+  }
+  const before=await loadEditorialSnapshot(ctx,paper.id);
+  let slots=createNewspaperSlots(2);
+  slots=assignArticle(assignArticle(slots,'slot-article-1','slot-1'),'slot-article-2','slot-2');
+  const savedVersion=await saveEditorialLayout(ctx,paper.id,slotArticles(slots),before.version,
+    defaultDesign('반 신문'),slots);
+  const expiresAt=Timestamp.fromMillis(Date.now()+86400000);
+  await setDoc(doc(owner,'teachers','teacher-uid-a','studentAccess','slot-editor'),{
+    invitationId:'slot-editor-invite',newspaperId:paper.id,active:true,expiresAt
+  });
+  await setPersonalStudentEditor(ctx,paper.id,'slot-editor',true);
+  const studentCtx={uid:'slot-editor',db:student,paperId:paper.id,
+    link:{teacherUid:'teacher-uid-a'}} as any;
+  await submitEditorProposal(studentCtx,'slot-1','slot-2','기사를 교환해주세요');
+  assert.equal((await loadEditorialSnapshot(ctx,paper.id)).slots[0].articleId,'slot-article-1');
+  const nextVersion=await applyEditorProposal(ctx,paper.id,savedVersion);
+  const after=await loadEditorialSnapshot(ctx,paper.id);
+  assert.equal(after.version,nextVersion);
+  assert.equal(after.slots[0].articleId,'slot-article-2');
+  assert.equal(after.slots[1].articleId,'slot-article-1');
+  assert.equal(after.slots[0].x,slots[0].x);
+  assert.equal(after.slots[1].width,slots[1].width);
+  assert.throws(()=>swapEditorSlots(slots,'slot-1','slot-99'),/영역 번호/);
+  await dismissEditorProposal(ctx,paper.id);
 });
