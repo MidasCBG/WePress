@@ -5,7 +5,7 @@ import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebas
 import { collection, doc, getDoc, getDocs, setDoc, updateDoc, Timestamp, serverTimestamp } from 'firebase/firestore';
 import { ownerPinnedRules } from '../src/lib/firebaseFirestoreSetup';
 import { assertNewspaperCount, createPersonalNewspapers, savePersonalArticle, listPersonalArticles, savePersonalLayout, validateClassFolder } from '../src/lib/personalFirestore';
-import {initialLayout,loadEditorialSnapshot,saveEditorialLayout,publishEditorial,validateLayout} from '../src/lib/personalEditorial';
+import {initialLayout,loadEditorialSnapshot,saveEditorialLayout,publishEditorial,validateLayout,correctEditorialArticle} from '../src/lib/personalEditorial';
 
 const projectId='demo-wepress-owner-security';
 let env:any;
@@ -222,4 +222,27 @@ test('unsubmitted articles cannot be placed on the published page',async()=>{
   await assert.rejects(()=>saveEditorialLayout(ctx,paper.id,
     [{articleId:'draft-only',x:0,y:0,width:50,height:50}],snapshot.version),/잘못된 기사/);
   await assert.rejects(()=>publishEditorial(ctx,paper.id,snapshot.version),/기사 한 개 이상/);
+});
+
+test('teacher article correction is version-locked and frozen after final publication',async()=>{
+  const db=env.authenticatedContext('teacher-uid-a',{
+    firebase:{sign_in_provider:'google.com'}
+  }).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(ctx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',
+    teacherName:'Teacher',teacherType:'HOMEROOM',grade:6,classNum:3,
+  },1,crypto.randomUUID());
+  const article=doc(db,'teachers','teacher-uid-a','newspapers',paper.id,'articles','student-correct');
+  await setDoc(article,{authorUid:'student-correct',title:'Before',
+    content:'Initial text',submitted:true,updatedAt:serverTimestamp()});
+  const start=await loadEditorialSnapshot(ctx,paper.id);
+  const updated=await correctEditorialArticle(ctx,paper.id,'student-correct','After','Corrected text',start.version);
+  assert.equal(updated,start.version+1);
+  assert.equal((await getDoc(article)).data()?.content,'Corrected text');
+  await assert.rejects(()=>correctEditorialArticle(ctx,paper.id,'student-correct','Stale','No',start.version),/다른 화면/);
+  const layout=initialLayout((await loadEditorialSnapshot(ctx,paper.id)).articles);
+  const layoutVersion=await saveEditorialLayout(ctx,paper.id,layout,updated);
+  await publishEditorial(ctx,paper.id,layoutVersion);
+  await assert.rejects(()=>correctEditorialArticle(ctx,paper.id,'student-correct','Too late','No',layoutVersion+1),/최종 발간/);
 });
