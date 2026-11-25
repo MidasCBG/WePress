@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630">
+<rect width="1200" height="630" fill="#1c1917"/>
+<rect x="65" y="65" width="1070" height="500" rx="35" fill="#292524" stroke="#fbbf24" stroke-width="3"/>
+<g transform="translate(110 185) scale(2.0)"><rect width="128" height="128" rx="26" fill="#1c1917"/><path d="M30 29h69v65c0 6-5 11-11 11H37c-9 0-15-6-15-15V38h8" fill="#fff9eb" stroke="#fbbf24" stroke-width="5" stroke-linejoin="round"/><path d="M38 41h53M38 52h53" stroke="#1c1917" stroke-width="4"/><path d="M38 63h24v29H38z" fill="#fbbf24"/><path d="M70 64h20M70 74h20M70 84h20M70 94h20" stroke="#1c1917" stroke-width="4" stroke-linecap="round"/></g>
+<text x="440" y="295" font-family="Arial,sans-serif" font-weight="800" font-size="112" fill="#fbbf24">WePress</text>
+<text x="445" y="365" font-family="sans-serif" font-size="42" fill="#fff9eb">함께 쓰고 편집하는 학교 신문</text>
+<path d="M440 398h540" stroke="#fbbf24" stroke-width="3"/>
+</svg>
