@@ -12,6 +12,7 @@ import {LIVE_API_ENABLED, requestWePress} from './lib/wepressApi';
 import {getFirebaseConnection, startTeacherFirebaseSetup, connectExistingTeacherFirebase} from './lib/firebaseProvisioning';
 import {storeConnectionInDrive, restoreConnectionFromDrive} from './lib/firebaseConnectionDrive';
 import {connectTeacherFirestore, listPersonalNewspapers} from './lib/personalFirestore';
+import PersonalClassFolders, {StorageTip} from './PersonalClassFolders';
 import {draftKey, loadStudentDraft, saveStudentDraft, clearStudentDraft, approximateRequestLength, compressArticleImage, downloadStudentDraft, parseStudentBackup, ARTICLE_REQUEST_MAX_CHARS} from './lib/studentDraft';
 
 // ============================================================================
@@ -1573,7 +1574,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
 function TeacherFirebaseSetup({ session, showToast }) {
   const [open,setOpen] = useState(false);
   const [mode,setMode] = useState('create');
-  const [projectId,setProjectId] = useState(()=>'wepress-'+crypto.randomUUID().slice(0,8));
+  const [projectId,setProjectId] = useState(()=>'wepress-'+crypto.randomUUID().slice(0,12));
   const [busy,setBusy] = useState(false);
   const [progress,setProgress] = useState('');
   const [connection,setConnection] = useState(()=>getFirebaseConnection(session.userId));
@@ -1600,7 +1601,8 @@ function TeacherFirebaseSetup({ session, showToast }) {
   };
   const createOrConnect = async () => {
     const name = projectId.trim();
-    if(!name){showToast('프로젝트 ID를 입력해 주세요.','error');return;}
+    if(!name){showToast('프로젝트 ID가 필요합니다.','error');return;}
+    if(connection){showToast('이미 연결된 내 저장 공간을 사용합니다.','info');return;}
     if(!window.confirm(
       mode==='create'
         ? '현재 Google 계정의 Cloud 프로젝트를 새로 만들고 Firebase 서비스를 추가합니다. Google 관리자 권한 동의가 필요하며 Google의 프로젝트 생성 정책이 적용됩니다. 계속할까요?'
@@ -1648,13 +1650,13 @@ function TeacherFirebaseSetup({ session, showToast }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="font-extrabold text-sm text-indigo-950 flex items-center gap-2">
-            <span>교사 개인 Firebase</span>
+            <span>내 저장 공간</span><StorageTip topic="project"/>
             <span className="text-[10px] rounded-full px-2 py-0.5 bg-indigo-100 text-indigo-900">
-              개인 프로젝트
+              프로젝트 한 개 권장
             </span>
           </div>
           <p className="text-xs text-indigo-800 mt-1 break-keep">
-            Google 계정에 연결된 개인 Firebase 프로젝트를 만들거나 기존 프로젝트를 선택할 수 있습니다.
+            처음 한 번만 저장 공간을 만들거나 기존 공간을 연결하세요. 학년도마다 새로운 프로젝트를 만들 필요는 없습니다.
           </p>
         </div>
         <button type="button" onClick={()=>setOpen(v=>!v)}
@@ -1664,7 +1666,7 @@ function TeacherFirebaseSetup({ session, showToast }) {
       </div>
       {connection && (
         <div className="rounded-xl bg-white border border-indigo-200 p-3 text-xs text-indigo-950 break-words">
-          <div className="font-bold">연결 정보 보관됨 · {connection.projectId}</div>
+          <div className="font-bold">내 저장 공간 연결됨 · {connection.projectId} <StorageTip topic="project"/></div>
           <p className="mt-1 text-slate-600">
             {savedOnDrive?'개인 Google Drive에 연결 정보 보관 완료':'현재 브라우저에 연결 정보가 보관되었습니다.'}
             {' '}데이터베이스와 접근 권한 설정을 확인한 뒤 신문 제작에 사용하세요.
@@ -1674,8 +1676,8 @@ function TeacherFirebaseSetup({ session, showToast }) {
       {open && (
         <div className="rounded-xl border border-indigo-200 bg-white p-4 space-y-4">
           <div className="space-y-2">
-            <h3 className="font-extrabold text-sm text-slate-900">1 · 내 Firebase 프로젝트 준비</h3>
-            <div className="flex flex-wrap gap-2">
+            <h3 className="font-extrabold text-sm text-slate-900">1 · 내 저장 공간 준비 (최초 1회) <StorageTip topic="project"/></h3>
+            {!connection && <div className="flex flex-wrap gap-2">
               <button type="button" onClick={()=>setMode('create')} disabled={busy}
                 className={`rounded-lg px-3 py-2 text-xs font-bold border ${mode==='create'?'bg-indigo-900 text-white border-indigo-900':'bg-white text-slate-700 border-slate-300'}`}>
                 새 프로젝트 생성
@@ -1684,37 +1686,37 @@ function TeacherFirebaseSetup({ session, showToast }) {
                 className={`rounded-lg px-3 py-2 text-xs font-bold border ${mode==='existing'?'bg-indigo-900 text-white border-indigo-900':'bg-white text-slate-700 border-slate-300'}`}>
                 기존 프로젝트 연결
               </button>
-            </div>
+            </div>}
             <p className="text-xs leading-relaxed text-slate-600 break-keep">
               Google Cloud 프로젝트 관리 권한을 별도로 승인합니다. Google 계정 정책 또는 OAuth 검증 상태에 따라 자동 생성이 제한될 수 있습니다.
               새 프로젝트 생성은 Google 프로젝트 할당량을 사용합니다.
             </p>
             <label htmlFor="wepress-firebase-project-id" className="block text-xs font-bold text-slate-700">
-              {mode==='create'?'만들 프로젝트 ID':'연결할 Firebase 프로젝트 ID'}
+              {mode==='create'?'자동 생성된 프로젝트 ID':'기존 프로젝트 ID'} <StorageTip topic="project"/>
             </label>
             <div className="flex flex-col sm:flex-row gap-2">
               <input id="wepress-firebase-project-id" type="text" maxLength={30}
-                value={projectId} onChange={e=>setProjectId(e.target.value)}
+                value={connection?.projectId || projectId} readOnly={Boolean(connection)||mode==='create'} onChange={e=>setProjectId(e.target.value)}
                 autoComplete="off" spellCheck={false} placeholder="예: wepress-class-12345"
                 className="min-w-0 flex-1 rounded-lg border border-slate-300 p-2.5 text-sm font-mono" />
-              {mode==='create' && (
+              {!connection && mode==='create' && (
                 <button type="button" disabled={busy} onClick={()=>setProjectId('wepress-'+crypto.randomUUID().slice(0,8))}
                   className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-900">
                   ID 다시 만들기
                 </button>
               )}
-              <button type="button" disabled={busy||driveBusy||!projectId.trim()} onClick={createOrConnect}
+              {!connection && <button type="button" disabled={busy||driveBusy||!projectId.trim()} onClick={createOrConnect}
                 className="rounded-lg bg-indigo-800 hover:bg-indigo-900 text-white px-4 py-2.5 text-xs font-extrabold disabled:opacity-50">
-                {busy?'Google 확인 중…':mode==='create'?'프로젝트 생성하기':'기존 프로젝트 연결'}
-              </button>
+                {busy?'Google 확인 중…':mode==='create'?'내 저장 공간 만들기':'기존 저장 공간 연결'}
+              </button>}
             </div>
-            {mode==='create' && <a href="https://console.firebase.google.com/" target="_blank" rel="noreferrer"
+            {!connection && mode==='create' && <a href="https://console.firebase.google.com/" target="_blank" rel="noreferrer"
               className="inline-block text-xs text-indigo-700 underline">
               자동 생성이 제한되는 계정의 경우 Firebase 공식 콘솔 확인
             </a>}
           </div>
           <div className="border-t border-slate-200 pt-4 space-y-2">
-            <h3 className="font-extrabold text-sm text-slate-900">2 · Google 로그인 후 다른 기기에서도 연결 정보 찾기</h3>
+            <h3 className="font-extrabold text-sm text-slate-900">2 · 다른 기기에서 연결 정보 복원 <StorageTip topic="drive"/></h3>
             <p className="text-xs leading-relaxed text-slate-600 break-keep">
               개인 Google Drive의 비공개 앱 데이터 영역에 Firebase 연결 정보만 보관합니다.
               학생 원고나 Google 관리자 토큰은 저장하지 않습니다. 최초 1회 Drive 권한 승인이 필요합니다.
@@ -1731,7 +1733,7 @@ function TeacherFirebaseSetup({ session, showToast }) {
             </div>
           </div>
           <div className="border-t border-slate-200 pt-4 space-y-2">
-            <h3 className="font-extrabold text-sm text-slate-900">3 · 개인 Firestore 보안 연결 확인</h3>
+            <h3 className="font-extrabold text-sm text-slate-900">3 · 데이터베이스 연결 확인 <StorageTip topic="firestore"/></h3>
             <p className="text-xs text-slate-600 leading-relaxed">
               Firebase 콘솔에서 Firestore 데이터베이스, Google 로그인 제공업체, 이 프로젝트의 보안 규칙을 먼저 설정해 주세요.
               본 점검은 교사 계정으로 인증한 뒤 개인 신문사 데이터의 읽기 권한을 검사하며 기존 자료를 삭제하지 않습니다.
@@ -1743,6 +1745,7 @@ function TeacherFirebaseSetup({ session, showToast }) {
             </button>
             {firestoreMessage && <p role="status" className={`text-xs ${firestoreCheck==='ready'?'text-emerald-800':'text-amber-800'}`}>{firestoreMessage}</p>}
           </div>
+          {connection && <PersonalClassFolders connection={connection} session={session} showToast={showToast}/>}
           {progress && <p role="status" className="text-xs font-semibold text-indigo-700">{progress}</p>}
           <p className="border-t border-amber-200 bg-amber-50 rounded-lg p-3 text-xs text-amber-900 leading-relaxed break-keep">
             프로젝트를 생성한 뒤에는 데이터베이스와 학생 접근 권한이 올바르게 설정됐는지 확인해야 합니다. 설정을 마치지 않은 프로젝트에 학생 자료를 저장하지 마세요.
