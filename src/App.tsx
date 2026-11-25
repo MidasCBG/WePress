@@ -1451,6 +1451,16 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
                       : 'Google 버튼에 계정 이름이 미리 보여도 인증이 완료된 것은 아닙니다. 버튼을 눌러 인증하면 신문사 생성이 활성화됩니다.'}
                   </p>
                 </div>
+                {googleAuthed && (
+                  <TeacherFirebaseSetup
+                    session={{userId:googleUser.sub,schoolName:selectedSchool?.name||''}}
+                    showToast={showToast}
+                  />
+                )}
+                <p className="text-xs text-amber-800 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 leading-relaxed break-keep">
+                  Firebase 전환 준비 기간에는 아래 신문사 생성 버튼이 기존 Cloudflare D1 시험 저장소를 사용합니다.
+                  개인 Firebase 연결이 완료되더라도 새 저장 방식이 검증되기 전까지 학생 자료를 자동 전환하지 않습니다.
+                </p>
                 <button
                   type="submit"
                   disabled={!googleAuthed}
