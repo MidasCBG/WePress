@@ -10,6 +10,7 @@ import {
 import type { TeacherFirestore } from './personalFirestore';
 import {hitTestOverlap} from './personalPageGeometry';
 import {defaultDesign,validateDesign,type NewspaperDesign} from './personalDesign';
+import {type NewspaperSlot,validateSlots,slotArticles,vacateSlot,isSlotModel} from './personalSlots';
 
 export type NewspaperStatus='WRITING'|'EDITING'|'REVIEW'|'REVISION'|'PUBLISHED';
 export type PaperLayoutItem={
@@ -19,6 +20,7 @@ export type PaperLayoutItem={
 export type EditorialSnapshot={
   paperId:string;title:string;status:NewspaperStatus;
   version:number;items:PaperLayoutItem[];design:NewspaperDesign;
+  slots:NewspaperSlot[];
   articles:EditorialArticle[];
 };
 export type EditorialArticle={
@@ -88,6 +90,7 @@ export async function loadEditorialSnapshot(ctx:TeacherFirestore,paperId:string)
     status:(value.status||'WRITING') as NewspaperStatus,
     version:Number(value.version||1),
     items:Array.isArray(value.layoutItems)?value.layoutItems:[],
+    slots:isSlotModel(value.slotLayouts)?value.slotLayouts:[],
     design:value.design||defaultDesign(String(value.title||'신문사')),
     articles,
   };
@@ -96,7 +99,7 @@ export async function loadEditorialSnapshot(ctx:TeacherFirestore,paperId:string)
 /** Only the teacher can modify a layout; this transaction rejects stale versions. */
 export async function saveEditorialLayout(
   ctx:TeacherFirestore,paperId:string,items:PaperLayoutItem[],expectedVersion:number,
-  design?:NewspaperDesign,
+  design?:NewspaperDesign,slots?:NewspaperSlot[],
 ):Promise<number>{
   const ref=newspaperRef(ctx,paperId);
   return runTransaction(ctx.db,async tx=>{
@@ -114,8 +117,11 @@ export async function saveEditorialLayout(
       if(entry.exists() && entry.data().submitted===true)ids.add(items[index].articleId);
     });
     const valid=validateLayout(items,ids);
+    const safeSlots=slots?validateSlots(slots,ids):undefined;
+    if(safeSlots&&JSON.stringify(slotArticles(safeSlots))!==JSON.stringify(valid))
+      throw Error('신문 영역과 기사 배치가 서로 일치하지 않습니다.');
     const safeDesign=design?validateDesign({...design,fonts:Object.fromEntries(Object.entries(design.fonts).filter(([id])=>ids.has(id)))},ids):current.design||defaultDesign(String(current.title||'신문사'));
-    tx.update(ref,{layoutItems:valid,design:safeDesign,status:'EDITING',version:version+1,
+    tx.update(ref,{layoutItems:valid,...(safeSlots?{slotLayouts:safeSlots}:{}),design:safeDesign,status:'EDITING',version:version+1,
       updatedAt:serverTimestamp()});
     tx.set(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paperId),{
       title:String(current.title||'신문사'),status:'EDITING',
@@ -136,6 +142,8 @@ export async function publishEditorial(
     const data=snap.data(),version=Number(data.version||1);
     if(version!==expectedVersion)throw Error('편집 내용이 갱신되었습니다. 확인 후 다시 발간해 주세요.');
     if(data.status==='PUBLISHED')throw Error('이미 발간된 신문입니다.');
+    if(isSlotModel(data.slotLayouts)&&data.slotLayouts.some((slot:NewspaperSlot)=>!slot.articleId))
+      throw Error('비어 있는 신문 영역에 기사를 넣은 뒤 발간해 주세요.');
     if(!Array.isArray(data.layoutItems)||data.layoutItems.length===0)
       throw Error('최종 발간 전 기사 한 개 이상을 지면에 배치해야 합니다.');
     const ids=data.layoutItems.map((item:PaperLayoutItem)=>item.articleId);
@@ -222,7 +230,14 @@ export async function requestArticleRevision(
       teacherFeedback:note,submitted:false,
       feedbackAt:serverTimestamp(),updatedAt:serverTimestamp(),
     });
+    const previous=paper.data();
+    const reservedSlots=isSlotModel(previous.slotLayouts)
+      ?vacateSlot(previous.slotLayouts,articleId,true):null;
     tx.update(paperRef,{
+      ...(reservedSlots?{
+        slotLayouts:reservedSlots,layoutItems:slotArticles(reservedSlots)
+      }:{layoutItems:Array.isArray(previous.layoutItems)
+        ?previous.layoutItems.filter((item:PaperLayoutItem)=>item.articleId!==articleId):[]}),
       status:'REVISION',version:version+1,updatedAt:serverTimestamp(),
     });
     tx.set(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paperId),{
