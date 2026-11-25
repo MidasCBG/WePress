@@ -262,7 +262,10 @@ export default function App() {
         setDb(prev=>{
           const others=prev.newspapers.filter(n=>n.schoolId!==session.schoolId);
           const latest=result.newspapers||[];
+          const remoteArticleIds=new Set((result.articles||[]).map(a=>a.id));
+          const locallyOtherArticles=prev.articles.filter(a=>!latest.some(n=>n.id===a.newspaperId) && !remoteArticleIds.has(a.id));
           return {...prev,newspapers:[...others,...latest],
+            articles:[...locallyOtherArticles,...(result.articles||[])],
             classLobbyStudents:isTeacher?[
               ...prev.classLobbyStudents.filter(st=>st.schoolId!==session.schoolId),
               ...(result.students||[])
@@ -1812,7 +1815,13 @@ function TeacherNewspaperReviewView({ newspaper, session, db, setDb, onBack, sho
             목록으로 돌아가기
           </button>
           <button
-            onClick={() => {
+            onClick={async () => {
+              if(LIVE_API_ENABLED){
+                try {
+                  await requestWePress('teacher/stage',{method:'POST',token:session.googleCredential,
+                    body:{newspaperId:newspaper.id}});
+                }catch(e){showToast('단계 전환 실패: '+e.message,'error');return;}
+              }
               setDb((prev) => ({
                 ...prev,
                 newspapers: prev.newspapers.map((np) =>
@@ -1843,7 +1852,7 @@ function TeacherNewspaperReviewView({ newspaper, session, db, setDb, onBack, sho
   };
 
   // 포스트잇 메모 추가 및 수정 요청 전송 (요구사항 6장 4항)
-  const handleSendRevisionRequest = () => {
+  const handleSendRevisionRequest = async () => {
     if (!memoDraft.trim()) {
       showToast('수정 요청할 메모 내용을 입력해주세요.', 'error');
       return;
@@ -1858,6 +1867,13 @@ function TeacherNewspaperReviewView({ newspaper, session, db, setDb, onBack, sho
       articleId: null,
       status: 'ACTIVE',
     };
+
+    if(LIVE_API_ENABLED){
+      try{
+        await requestWePress('teacher/revision',{method:'POST',token:session.googleCredential,
+          body:{newspaperId:newspaper.id,content:memoDraft.trim(),targetX:pinPos.x,targetY:pinPos.y}});
+      }catch(error){showToast('수정 요청 서버 전송 실패: '+error.message,'error');return;}
+    }
 
     setDb((prev) => ({
       ...prev,
@@ -2343,10 +2359,15 @@ function StudentNewspaperWorkspace({
   };
 
   // 편집장 권한 이양 (요구사항 4장: 편집장 지정 및 이양)
-  const handleTransferEditor = (newEditorId) => {
+  const handleTransferEditor = async (newEditorId) => {
     if (!isEditor || !newEditorId || newEditorId === session.userId) return;
     const targetMember = newspaper.members.find((m) => m.id === newEditorId);
     if (!targetMember) return;
+    if(LIVE_API_ENABLED){
+      try {await requestWePress('student/transfer-editor',{method:'POST',token:session.studentToken,
+        body:{nextEditorId:newEditorId}});}
+      catch(error){showToast('편집장 이양 실패: '+error.message,'error');return;}
+    }
 
     setDb((prev) => ({
       ...prev,
@@ -2381,12 +2402,20 @@ function StudentNewspaperWorkspace({
               <button
                 onClick={() => {
                   if (newspaper.status === 'WRITING') {
+                    if (LIVE_API_ENABLED) {
+                      if(!isEditor){showToast('편집장만 지면 편집을 시작할 수 있습니다.','error');return;}
+                      requestWePress('student/stage',{method:'POST',token:session.studentToken})
+                        .then(()=>setDb(prev=>({...prev,newspapers:prev.newspapers.map(np=>
+                          np.id===newspaper.id?{...np,status:'EDITING'}:np)})))
+                        .catch(e=>showToast('편집 단계 전환 실패: '+e.message,'error'));
+                    } else {
                     setDb((prev) => ({
                       ...prev,
                       newspapers: prev.newspapers.map((np) =>
                         np.id === newspaper.id ? { ...np, status: 'EDITING' } : np
                       ),
                     }));
+                    }
                   }
                   setActiveTab('EDIT');
                 }}
@@ -2575,7 +2604,7 @@ function StudentArticleWriter({ session, newspaper, db, setDb, isLocked, showToa
   };
 
   // 기사 저장 및 제출 (편집 중 수정 시 지면 즉시 반영 + 버전 갱신)
-  const handleSaveAndSubmit = () => {
+  const handleSaveAndSubmit = async () => {
     if (isLocked) {
       showToast('교사 검토 중에는 기사를 수정할 수 없습니다.', 'error');
       return;
@@ -2598,6 +2627,13 @@ function StudentArticleWriter({ session, newspaper, db, setDb, isLocked, showToa
       imageData,
       chartAttachment,
     };
+
+    if(LIVE_API_ENABLED){
+      try{
+        await requestWePress('student/article',{method:'POST',token:session.studentToken,
+          body:{article:updatedArticle}});
+      }catch(error){showToast('기사 서버 저장 실패: '+error.message,'error');return;}
+    }
 
     setDb((prev) => {
       const exists = prev.articles.some((a) => a.id === articleId);
