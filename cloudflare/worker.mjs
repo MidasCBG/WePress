@@ -261,6 +261,8 @@ async function main(request,env){
       JOIN student_recovery r ON r.student_id=s.id
       WHERE r.recovery_hash=? AND s.school_id=?`).bind(hash,schoolId).first();
     if(!row)throw fail('해당 학교의 이어하기 코드를 확인하지 못했습니다.',401);
+    if(await env.DB.prepare('SELECT 1 FROM expelled_students WHERE student_id=?').bind(row.id).first())
+      throw fail('교사가 학급 입장을 종료한 학생입니다.',403);
     const secret=token();
     await env.DB.prepare('UPDATE students SET token_hash=?,last_seen=? WHERE id=?')
       .bind(await hashToken(secret),today(),row.id).run();
