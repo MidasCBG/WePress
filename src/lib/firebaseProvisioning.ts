@@ -11,7 +11,7 @@ export type FirebaseConnection = {
   apiKey: string;
   authDomain: string;
   createdAt: string;
-  status: 'SETUP_REQUIRED';
+  status: 'SETUP_REQUIRED' | 'READY';
 };
 
 const managementScope = 'openid email profile https://www.googleapis.com/auth/cloud-platform';
