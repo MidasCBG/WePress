@@ -78,7 +78,7 @@ async function schoolSearch(request,env){
   // Cache normalized search results for one day; never cache an API key or an error.
   // Cloudflare's regional cache saves upstream NEIS calls, not Worker invocations.
   const cache=typeof caches!=='undefined' ? caches.default : null;
-  const cacheKey=new Request('https://wepress-school-cache.invalid/lookup?q='+encodeURIComponent(name.replace(/\s+/g,' ').toLocaleLowerCase('ko-KR')));
+  const cacheKey=new Request(url.origin+'/__wepress_cache/schools?q='+encodeURIComponent(name.replace(/\s+/g,' ').toLocaleLowerCase('ko-KR')));
   if(cache) {
     try {
       const hit=await cache.match(cacheKey);
@@ -311,6 +311,25 @@ async function main(request,env){
         .bind(await hashToken(token()),today(),st.id)
     ]);
     // Keep authored articles for review; expulsion must not delete student work.
+    // If the expelled student was editor, assign a remaining member so that
+    // the newspaper is not permanently locked without an editor.
+    if(st.newspaper_id){
+      const paper=scoped.find(np=>np.id===st.newspaper_id);
+      if(paper){
+        const current=paperRecord(paper);
+        if(current.editorId===st.id){
+          const left=await members(env,paper.id);
+          const next=left[0]?.id||null;
+          if(next)await env.DB.prepare('UPDATE newspaper_members SET is_editor=1 WHERE newspaper_id=? AND student_id=?')
+            .bind(paper.id,next).run();
+          const updated={...current,editorId:next,lastEditorId:next,
+            members:await members(env,paper.id)};
+          await env.DB.prepare('UPDATE newspapers SET payload_json=? WHERE id=?')
+            .bind(JSON.stringify(updated),paper.id).run();
+          await recordEvent(env,paper,'EDITOR_CHANGED','선생님의 퇴장 처리로 편집장이 변경되었습니다.');
+        }
+      }
+    }
     return {ok:true,studentId:st.id};
   }
   if(request.method==='POST'&&p==='/api/v1/teacher/assign'){
