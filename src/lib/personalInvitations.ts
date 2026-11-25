@@ -4,7 +4,7 @@
  * capability; possession of the link allows exactly one anonymous Firebase
  * account to claim the invitation. Never use four-digit class codes here.
  */
-import { collection, doc, getDoc, setDoc, Timestamp, updateDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, runTransaction, setDoc, Timestamp } from 'firebase/firestore';
 import { type TeacherFirestore } from './personalFirestore';
 import { type FirebaseConnection } from './firebaseProvisioning';
 
@@ -70,4 +70,41 @@ export function parseInvitationLink(value:string):InvitationLink{
   if(!obj.authDomain.endsWith('.firebaseapp.com'))
     throw Error('Firebase 로그인 도메인이 올바르지 않습니다.');
   return obj as InvitationLink;
+}
+
+export type TeacherInvitationRecord=StudentInvitation&{id:string};
+
+/** Only the authenticated teacher may enumerate issued invitations. */
+export async function listStudentInvitations(
+  ctx:TeacherFirestore,paperId:string
+):Promise<TeacherInvitationRecord[]>{
+  if(!/^[A-Za-z0-9_-]{1,128}$/.test(paperId))throw Error('잘못된 신문사 식별자입니다.');
+  const snapshot=await getDocs(collection(ctx.db,'teachers',ctx.uid,'invitations'));
+  return snapshot.docs
+    .filter(item=>item.data().newspaperId===paperId)
+    .map(item=>({...item.data(),id:item.id} as TeacherInvitationRecord))
+    .sort((a,b)=>b.expiresAt.toMillis()-a.expiresAt.toMillis());
+}
+
+/** Revoke a pending invite, or atomically revoke the enrolled student's access. */
+export async function revokeStudentInvitation(
+  ctx:TeacherFirestore,paperId:string,invitationId:string
+):Promise<void>{
+  if(!/^[A-Za-z0-9_-]{1,128}$/.test(paperId)||
+     !/^[A-Za-z0-9_-]{1,128}$/.test(invitationId))
+    throw Error('초대 식별자가 올바르지 않습니다.');
+  const ref=doc(ctx.db,'teachers',ctx.uid,'invitations',invitationId);
+  await runTransaction(ctx.db,async tx=>{
+    const invite=await tx.get(ref);
+    if(!invite.exists()||invite.data().newspaperId!==paperId)
+      throw Error('이 신문사에 속한 초대 링크가 아닙니다.');
+    const uid=invite.data().studentUid;
+    const accessRef=typeof uid==='string'&&uid
+      ?doc(ctx.db,'teachers',ctx.uid,'studentAccess',uid):null;
+    const access=accessRef?await tx.get(accessRef):null;
+    if(accessRef&&access?.exists()&&access.data()?.invitationId!==invitationId)
+      throw Error('다른 초대와 연결된 학생 세션입니다. 별도로 확인이 필요합니다.');
+    tx.update(ref,{status:'revoked'});
+    if(accessRef&&access?.exists())tx.update(accessRef,{active:false});
+  });
 }
