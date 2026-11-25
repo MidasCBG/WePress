@@ -787,7 +787,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const cacheKey = 'wepress:schools:v1:' + query.replace(/\\s+/g,' ').toLocaleLowerCase('ko-KR');
+        const cacheKey = 'wepress:schools:v1:' + query.replace(/\s+/g,' ').toLocaleLowerCase('ko-KR');
         let data=null;
         try {
           const cached=JSON.parse(sessionStorage.getItem(cacheKey)||'null');
