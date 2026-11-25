@@ -184,3 +184,4 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled}:{
     </div>:null}
     {started&&dirty&&<p className="text-xs text-amber-900 font-bold">저장하지 않은 변경 사항이 있습니다. 편집을 마쳤다면 [저장 및 공유]를 눌러 주세요.</p>}
   </section>;
+}
