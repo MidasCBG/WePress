@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS newspaper_members (
 CREATE TABLE IF NOT EXISTS newspaper_articles (
   id TEXT PRIMARY KEY,
   newspaper_id TEXT NOT NULL REFERENCES newspapers(id),
-  author_student_id TEXT NOT NULL REFERENCES students(id),
+  author_student_id TEXT REFERENCES students(id),
   payload_json TEXT NOT NULL,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
