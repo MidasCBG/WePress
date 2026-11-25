@@ -12,6 +12,7 @@ import {LIVE_API_ENABLED, requestWePress} from './lib/wepressApi';
 import {getFirebaseConnection, startTeacherFirebaseSetup, connectExistingTeacherFirebase} from './lib/firebaseProvisioning';
 import {storeConnectionInDrive, restoreConnectionFromDrive} from './lib/firebaseConnectionDrive';
 import {connectTeacherFirestore, listPersonalNewspapers} from './lib/personalFirestore';
+import {preparePersonalFirestore} from './lib/firebaseFirestoreSetup';
 import PersonalClassFolders, {StorageTip} from './PersonalClassFolders';
 import {draftKey, loadStudentDraft, saveStudentDraft, clearStudentDraft, approximateRequestLength, compressArticleImage, downloadStudentDraft, parseStudentBackup, ARTICLE_REQUEST_MAX_CHARS} from './lib/studentDraft';
 
@@ -1582,6 +1583,28 @@ function TeacherFirebaseSetup({ session, showToast }) {
   const [driveBusy,setDriveBusy] = useState(false);
   const [firestoreCheck,setFirestoreCheck] = useState('idle');
   const [firestoreMessage,setFirestoreMessage] = useState('');
+  const [firestoreRegion,setFirestoreRegion] = useState('asia-northeast3');
+  const [preparingFirestore,setPreparingFirestore] = useState(false);
+  const prepareStorage = async () => {
+    if(!connection||!session.googleCredential||!session.googleEmail)return;
+    if(!window.confirm('내 저장 공간에 개인 데이터베이스와 Google 인증, 교사 본인 전용 보안 규칙을 설정합니다. 기존 규칙이 다른 형식이면 자동 변경하지 않습니다. 계속할까요?'))return;
+    setPreparingFirestore(true);
+    setFirestoreMessage('');
+    try {
+      await preparePersonalFirestore({
+        connection,clientId:GOOGLE_CLIENT_ID,ownerSub:session.userId,
+        googleIdToken:session.googleCredential,email:session.googleEmail,
+        region:firestoreRegion,onProgress:setProgress
+      });
+      setFirestoreCheck('ready');
+      setFirestoreMessage('개인 데이터베이스 및 본인 전용 보안 규칙 설정 완료');
+      showToast('내 저장 공간의 기본 보안 설정을 완료했습니다.','success');
+    } catch(e) {
+      setFirestoreCheck('error');
+      setFirestoreMessage(e?.message||'설정 상태를 확인해 주세요.');
+      showToast('저장 공간 준비 실패: '+(e?.message||'프로젝트 확인 필요'),'error');
+    } finally {setPreparingFirestore(false);}
+  };
   const verifyPersonalFirestore = async () => {
     if (!connection || !session.googleCredential) {
       showToast('개인 Firebase 연결 후 교사 Google 로그인을 완료해 주세요.','error'); return;
@@ -1735,10 +1758,22 @@ function TeacherFirebaseSetup({ session, showToast }) {
           <div className="border-t border-slate-200 pt-4 space-y-2">
             <h3 className="font-extrabold text-sm text-slate-900">3 · 데이터베이스 연결 확인 <StorageTip topic="firestore"/></h3>
             <p className="text-xs text-slate-600 leading-relaxed">
-              Firebase 콘솔에서 Firestore 데이터베이스, Google 로그인 제공업체, 이 프로젝트의 보안 규칙을 먼저 설정해 주세요.
-              본 점검은 교사 계정으로 인증한 뒤 개인 신문사 데이터의 읽기 권한을 검사하며 기존 자료를 삭제하지 않습니다.
+              Google 계정 승인 후 내 프로젝트에 Firestore 데이터베이스·Google 인증·교사 본인 전용 보안 규칙을 설정합니다.
+              최초 생성 리전은 이후 변경하기 어려우므로 한 번만 선택하세요. 다른 규칙이 이미 설치된 프로젝트는 자동 덮어쓰지 않습니다.
             </p>
-            <button type="button" disabled={!connection||!session.googleCredential||firestoreCheck==='checking'}
+            <div className="flex flex-wrap items-center gap-2">
+              <label htmlFor="firestore-region" className="text-xs font-bold text-slate-700">데이터 저장 위치</label>
+              <select id="firestore-region" value={firestoreRegion} onChange={e=>setFirestoreRegion(e.target.value)}
+                disabled={preparingFirestore} className="rounded-lg border border-slate-300 px-2 py-1.5 text-xs bg-white">
+                <option value="asia-northeast3">서울 (권장)</option>
+                <option value="asia-northeast1">도쿄</option>
+              </select>
+              <button type="button" disabled={!connection||!session.googleCredential||preparingFirestore}
+                onClick={prepareStorage} className="rounded-lg bg-indigo-900 px-3 py-2 text-white text-xs font-bold disabled:opacity-40">
+                {preparingFirestore?'설정 진행 중…':'내 데이터베이스·보안 자동 설정'}
+              </button>
+            </div>
+            <button type="button" disabled={!connection||!session.googleCredential||firestoreCheck==='checking'||preparingFirestore}
               onClick={verifyPersonalFirestore}
               className="rounded-lg bg-indigo-800 px-4 py-2 text-white text-xs font-bold disabled:opacity-40">
               {firestoreCheck==='checking'?'권한 확인 중…':'내 Firestore 연결 점검'}
