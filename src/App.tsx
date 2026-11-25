@@ -3749,15 +3749,15 @@ function UserGuideModal({ onClose, showToast }) {
   <div class="header">
     <span class="badge">기리공작소 · WePress v1.0.10</span>
     <h1>WePress (위프레스) 학교 신문 제작 플랫폼 사용 설명서</h1>
-    <p style="margin:0; color:#d6d3d1; font-size:14px;">교사와 학생이 함께 취재·설문·지면 편집·검토 및 발간까지 진행하는 협업 웹앱 가이드</p>
+    <p style="margin:0; color:#d6d3d1; font-size:14px;">교사·학생 화면과 신문 제작 흐름을 확인하는 시연 버전 안내서</p>
   </div>
 
   <div class="card">
     <span class="part-tag">PART 01 · 시작과 입장</span>
     <h2>1. 학교 검색 및 역할별(교사·학생) 입장 구조</h2>
     <ul>
-      <li>첫 화면에서 <span class="hl-blue">학교명을 검색해 선택</span>한 뒤 교사 또는 학생 역할을 선택합니다.</li>
-      <li><strong>교사:</strong> <span class="hl-blue">담임교사(단일 학년·학급)</span> 또는 <span class="hl-blue">교과교사(복수 학년 + 반 대신 교과 선택)</span> 설정 후 Google 계정으로 로그인하고, 생성할 신문 부수를 정하면 <span class="hl-amber">학교 내 중복 없는 4자리 입장 코드</span>가 발급됩니다.</li>
+      <li>첫 화면에서 <span class="hl-blue">학교명 두 글자 이상</span>을 입력하면 검색창 바로 아래에 나이스 학교 목록이 펼쳐집니다. 드롭다운에서 학교를 선택한 뒤 교사 또는 학생 역할을 선택합니다.</li>
+      <li><strong>교사:</strong> <span class="hl-blue">담임교사(단일 학년·학급)</span> 또는 <span class="hl-blue">교과교사(복수 학년 + 반 대신 교과 선택)</span> 설정 후 Google 공식 계정 선택 기능으로 로그인합니다(관리자의 OAuth 클라이언트 ID 설정 필요). 생성할 신문 부수를 정하면 <span class="hl-amber">4자리 입장 코드</span>가 시연용 데이터에서 생성되어 화면에 크게 표시됩니다. 아직 서버 단위의 학교별 유일성 검증은 연결되지 않았습니다.</li>
       <li><strong>학생:</strong> 별도 로그인 없이 <span class="hl-green">학년·학급·이름</span>으로 학급에 접속한 뒤, 4자리 코드를 입력하거나 교사가 <span class="hl-blue">[직접 배정]</span>한 신문으로 바로 입장합니다.</li>
     </ul>
   </div>
@@ -3773,11 +3773,11 @@ function UserGuideModal({ onClose, showToast }) {
   </div>
 
   <div class="card">
-    <span class="part-tag">PART 03 · 실시간 지면 편집</span>
-    <h2>3. 3단 지면 편집기 구성 및 편집장 권한 이양</h2>
+    <span class="part-tag">PART 03 · 지면 편집</span>
+    <h2>3. 지면 편집기 구성 및 편집장 권한 이양</h2>
     <ul>
       <li><strong>왼쪽 패널:</strong> 세계 유명 신문 스타일(더 타임즈, 가디언, 르몽드), 종이 재질, 잉크 색상을 선택합니다.</li>
-      <li><strong>중앙 캔버스:</strong> 편집장이 기사를 배치하고 <span class="hl-amber">드래그 이동 및 경계선 크기 조절</span>을 수행하면 모둠원 전체 화면에 실시간 반영됩니다.</li>
+      <li><strong>중앙 캔버스:</strong> 편집장이 기사를 배치하고 <span class="hl-amber">드래그 이동 및 경계선 크기 조절</span>을 수행할 수 있습니다. 여러 기기 간 실시간 반영을 위한 서버는 아직 연결되지 않았습니다.</li>
       <li><strong>오른쪽 패널 & 권한:</strong> 제출된 기사를 크게 읽고 배치할 수 있으며, 상단에서 다른 모둠원에게 <span class="hl-blue">편집장 권한을 이양</span>할 수 있습니다.</li>
     </ul>
   </div>
@@ -3786,12 +3786,13 @@ function UserGuideModal({ onClose, showToast }) {
     <span class="part-tag">PART 04 · 확정 · 교사 검토 · 저장</span>
     <h2>4. 전원 확정 후 발간 요청, 교사 포스트잇 메모 & 최종 저장</h2>
     <ul>
-      <li><span class="hl-green">모둠원 전원이 [내 지면 확정]</span>을 완료해야 편집장의 <span className="hl-amber">[발간 요청]</span> 버튼이 활성화됩니다.</li>
+      <li><span class="hl-green">모둠원 전원이 [내 지면 확정]</span>을 완료해야 편집장의 <span class="hl-amber">[발간 요청]</span> 버튼이 활성화됩니다.</li>
       <li>발간 요청 후 교사는 지면의 특정 위치를 클릭해 <span class="hl-amber">포스트잇 메모와 연결선</span>을 달아 수정 요청을 보낼 수 있습니다.</li>
-      <li>최종 완성된 지면은 편집장이 로컬(PNG/JPG/PDF)로, 교사가 로컬 및 <span class="hl-green">Google Drive</span>로 저장할 수 있습니다.</li>
+      <li>최종 완성된 지면은 편집장이 로컬(PNG/JPG/PDF)로, 교사가 로컬 및 <span class="hl-green">Google Drive</span> 저장 버튼을 볼 수 있지만, 현재 버튼은 실제 파일을 생성하거나 업로드하지 않고 완료 알림만 표시합니다. 파일 출력 및 Drive 저장은 추후 구현 예정입니다.</li>
     </ul>
   </div>
 
+  <div class="card" style="background:#fffbeb;border-color:#fcd34d;"><strong>현재 기능 상태:</strong> 나이스 학교 검색 및 Google 계정 선택은 실제 외부 서비스와 연결됩니다(관리자 설정 필요). 반면 여러 기기 간 실시간 공동 작업·영구 저장·실제 파일 생성·Google Drive 업로드는 아직 구현되지 않은 시연 기능입니다. 실제 파일을 다운로드하지 않았는데 표시되는 완료 알림은 저장 성공이 아닙니다.</div>
   <div class="footer">기리공작소 · WePress (위프레스) v1.0.10 사용자 가이드</div>
 </body>
 </html>`;
