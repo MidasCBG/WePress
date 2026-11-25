@@ -265,7 +265,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     try{
       const ctx=await connect();
       if(accept)await applyEditorProposal(ctx,paper.id,data.version);
-      await dismissEditorProposal(ctx,paper.id);
+      else await dismissEditorProposal(ctx,paper.id);
       setEditorProposal(null);
       showToast(accept?'편집장 제안을 신문 지면에 반영했습니다.':'편집장 제안을 삭제했습니다.','success');
       await refresh();
