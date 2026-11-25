@@ -7,7 +7,7 @@ import {
   getAuth, GoogleAuthProvider, signInWithCredential, type User
 } from 'firebase/auth';
 import {
-  getFirestore, collection, doc, getDocs, runTransaction, serverTimestamp, setDoc,
+  getFirestore, collection, doc, getDoc, getDocs, deleteDoc, runTransaction, serverTimestamp, setDoc,
   type Firestore, type Transaction,
 } from 'firebase/firestore';
 import type { FirebaseConnection } from './firebaseProvisioning';
@@ -203,4 +203,25 @@ export async function addClassFolder(
     ...folder,updatedAt:serverTimestamp()
   },{merge:true});
   return folder;
+}
+
+/**
+ * Real-project smoke test for teacher writes. Does not touch newspapers or
+ * student records, uses a randomized document and removes it afterwards.
+ */
+export async function verifyPersonalFirestoreWrites(ctx:TeacherFirestore):Promise<void>{
+  const id=crypto.randomUUID();
+  const ref=doc(ctx.db,'teachers',ctx.uid,'connectionChecks',id);
+  const nonce=crypto.randomUUID();
+  try {
+    await setDoc(ref,{nonce,verifiedAt:serverTimestamp()});
+    const saved=await getDoc(ref);
+    if(!saved.exists()||saved.data()?.nonce!==nonce){
+      throw Error('Firestore에 저장한 확인값을 다시 읽어오지 못했습니다.');
+    }
+  }finally{
+    try{await deleteDoc(ref);}catch(error){
+      console.warn('Firestore connection check cleanup:',error);
+    }
+  }
 }
