@@ -20,11 +20,12 @@ export function StorageTip({topic}:{topic:keyof typeof tips}) {
 }
 
 export default function PersonalClassFolders({
-  connection, session, showToast,
+  connection, session, showToast, onFolderAdded,
 }:{
   connection:FirebaseConnection;
   session:{googleCredential?:string;googleEmail?:string};
   showToast:(message:string,kind:string)=>void;
+  onFolderAdded?:()=>void;
 }) {
   const nowYear = new Date().getFullYear();
   const [year,setYear]=useState(String(nowYear));
@@ -50,6 +51,7 @@ export default function PersonalClassFolders({
       const entry=await addClassFolder(ctx,year,grade,classNum);
       setFolders(await listClassFolders(ctx));
       setLoaded(true);
+      onFolderAdded?.();
       showToast(entry.label+' 저장 공간이 준비되었습니다.','success');
     }catch(e:any){showToast('학급 추가 실패: '+e.message,'error');}
     finally{setBusy(false);}
@@ -96,9 +98,7 @@ export default function PersonalClassFolders({
           </div>)}
         </div>
       )}
-      <p className="text-[11px] text-slate-500">
-        현재는 학년도·학급 분류 정보를 만들고 불러오는 기능입니다. 실제 신문·기사의 보관함별 자동 배정은 전체 Firestore 저장 전환 후 적용됩니다.
-      </p>
+      <p className="text-[11px] text-slate-500">학급 보관함을 추가하면 신문사 생성 목록에 자동으로 반영됩니다.</p>
     </section>
   );
 }
