@@ -177,6 +177,13 @@ service cloud.firestore {
         allow delete: if teacher();
       }
 
+      // Four digits are only a secondary confirmation after a valid invitation.
+      // Never expose a global code search or grant student access by code alone.
+      match /newspaperCodes/{code} {
+        allow get: if teacher() || hasPaperAccess(resource.data.newspaperId);
+        allow list, create, update, delete: if teacher();
+      }
+
       match /publicPapers/{paperId} {
         allow get: if teacher() || hasPaperAccess(paperId);
         allow list, write: if teacher();
