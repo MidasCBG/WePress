@@ -287,6 +287,31 @@ export default function App() {
     return ()=>{ended=true;controller.abort();window.clearInterval(interval)};
   },[session?.role,session?.googleCredential,session?.studentToken,session?.schoolId,session?.newspaperId]);
 
+  // 발간·수정 요청 알림: D1 이벤트를 가져와 해당 학생에게 안내합니다.
+  const lastStudentEventId=useRef(0);
+  useEffect(()=>{
+    if(!LIVE_API_ENABLED || session?.role!=='STUDENT' || !session?.studentToken || !session?.newspaperId)return;
+    let disposed=false;
+    lastStudentEventId.current=0;
+    const poll=async()=>{
+      try{
+        const data=await requestWePress('student/updates?after='+lastStudentEventId.current,{
+          token:session.studentToken
+        });
+        if(disposed)return;
+        const incoming=(data.events||[]).sort((a,b)=>a.id-b.id);
+        if(incoming.length){
+          lastStudentEventId.current=incoming[incoming.length-1].id;
+          const recent=incoming.filter(x=>['PUBLISHED','REVISION','EDITING'].includes(x.kind));
+          if(recent.length)showToast(recent[recent.length-1].message,'info');
+        }
+      }catch(error){if(!disposed)console.warn('Publication update:',error.message);}
+    };
+    poll();
+    const timer=window.setInterval(poll,5000);
+    return ()=>{disposed=true;window.clearInterval(timer)};
+  },[session?.role,session?.studentToken,session?.newspaperId]);
+
   // 화면 전환 상태
   const [activeTab, setActiveTab] = useState('WRITE'); // 학생용: 'WRITE' | 'EDIT'
   const [selectedModule, setSelectedModule] = useState('NEWSPAPER'); // 'NEWSPAPER' | 'ANTHOLOGY' | 'BOARD'
@@ -2017,15 +2042,15 @@ function TeacherNewspaperReviewView({ newspaper, session, db, setDb, onBack, sho
             {/* 현재 선택된 핀 위치 표시 */}
             <div
               style={{ left: pinPos.x - 8, top: pinPos.y - 8 }}
-              className="absolute w-4 h-4 rounded-full bg-red-600 border-2 border-white shadow-md pointer-events-none animate-ping"
+              data-no-export="true" className="absolute w-4 h-4 rounded-full bg-red-600 border-2 border-white shadow-md pointer-events-none animate-ping"
             />
             <div
               style={{ left: pinPos.x - 6, top: pinPos.y - 6 }}
-              className="absolute w-3 h-3 rounded-full bg-red-600 border-2 border-white shadow-md pointer-events-none"
+              data-no-export="true" className="absolute w-3 h-3 rounded-full bg-red-600 border-2 border-white shadow-md pointer-events-none"
             />
 
             {/* 활성 교사 포스트잇 메모 및 SVG 연결선 */}
-            <svg className="absolute inset-0 w-full h-full pointer-events-none">
+            <svg data-no-export="true" className="absolute inset-0 w-full h-full pointer-events-none">
               {newspaper.memos
                 .filter((m) => m.status === 'ACTIVE')
                 .map((memo, idx) => (
