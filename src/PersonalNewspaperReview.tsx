@@ -154,8 +154,12 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     setBusy(true);setError('');
     try{
       const ctx=await connect();
-      const version=await saveEditorialLayout(ctx,paper.id,items,data.version,design||undefined);
-      setData({...data,items,design:design||data.design,status:'EDITING',version});
+      const cleanDesign=design?{...design,
+        fonts:Object.fromEntries(Object.entries(design.fonts)
+          .filter(([id])=>items.some(item=>item.articleId===id)))}:data.design;
+      const version=await saveEditorialLayout(ctx,paper.id,items,data.version,cleanDesign);
+      setDesign(cleanDesign);
+      setData({...data,items,design:cleanDesign,status:'EDITING',version});
       showToast('신문 지면 배치가 개인 Firestore에 저장되었습니다.','success');
     }catch(e:any){setError(e.message||'저장하지 못했습니다.');}
     finally{setBusy(false);}
