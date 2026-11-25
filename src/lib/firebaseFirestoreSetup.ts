@@ -29,7 +29,16 @@ service cloud.firestore {
         && exists(studentRef())
         && get(studentRef()).data.active == true
         && get(studentRef()).data.newspaperId == paperId
-        && get(studentRef()).data.expiresAt > request.time;
+        && get(studentRef()).data.expiresAt > request.time
+        // Revoking the classroom membership also invalidates paper access,
+        // even if a previously issued access record remains active.
+        && (
+          get(studentRef()).data.get('classFolderId',null) == null
+          || (
+            exists(/databases/$(database)/documents/teachers/${uid}/classLobbies/$(get(studentRef()).data.classFolderId)/students/$(request.auth.uid))
+            && get(/databases/$(database)/documents/teachers/${uid}/classLobbies/$(get(studentRef()).data.classFolderId)/students/$(request.auth.uid)).data.status in ['WAITING','APPROVED']
+          )
+        );
     }
     function paperEditable(paperId) {
       return get(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)).data.status
