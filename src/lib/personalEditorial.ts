@@ -9,6 +9,7 @@ import {
 } from 'firebase/firestore';
 import type { TeacherFirestore } from './personalFirestore';
 import {hitTestOverlap} from './personalPageGeometry';
+import {defaultDesign,validateDesign,type NewspaperDesign} from './personalDesign';
 
 export type NewspaperStatus='WRITING'|'EDITING'|'REVIEW'|'REVISION'|'PUBLISHED';
 export type PaperLayoutItem={
@@ -17,7 +18,7 @@ export type PaperLayoutItem={
 };
 export type EditorialSnapshot={
   paperId:string;title:string;status:NewspaperStatus;
-  version:number;items:PaperLayoutItem[];
+  version:number;items:PaperLayoutItem[];design:NewspaperDesign;
   articles:EditorialArticle[];
 };
 export type EditorialArticle={
@@ -87,6 +88,7 @@ export async function loadEditorialSnapshot(ctx:TeacherFirestore,paperId:string)
     status:(value.status||'WRITING') as NewspaperStatus,
     version:Number(value.version||1),
     items:Array.isArray(value.layoutItems)?value.layoutItems:[],
+    design:value.design||defaultDesign(String(value.title||'신문사')),
     articles,
   };
 }
@@ -94,6 +96,7 @@ export async function loadEditorialSnapshot(ctx:TeacherFirestore,paperId:string)
 /** Only the teacher can modify a layout; this transaction rejects stale versions. */
 export async function saveEditorialLayout(
   ctx:TeacherFirestore,paperId:string,items:PaperLayoutItem[],expectedVersion:number,
+  design?:NewspaperDesign,
 ):Promise<number>{
   const ref=newspaperRef(ctx,paperId);
   return runTransaction(ctx.db,async tx=>{
@@ -111,7 +114,8 @@ export async function saveEditorialLayout(
       if(entry.exists() && entry.data().submitted===true)ids.add(items[index].articleId);
     });
     const valid=validateLayout(items,ids);
-    tx.update(ref,{layoutItems:valid,status:'EDITING',version:version+1,
+    const safeDesign=design?validateDesign(design,ids):current.design||defaultDesign(String(current.title||'신문사'));
+    tx.update(ref,{layoutItems:valid,design:safeDesign,status:'EDITING',version:version+1,
       updatedAt:serverTimestamp()});
     tx.set(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paperId),{
       title:String(current.title||'신문사'),status:'EDITING',
