@@ -1552,6 +1552,7 @@ function TeacherWorkspace({ session, db, setDb, showToast }) {
               EDITING: { label: '학생 지면 편집 중', color: 'bg-blue-100 text-blue-800' },
               REVIEW: { label: '발간 요청 · 교사 검토 중', color: 'bg-amber-100 text-amber-900' },
               REVISION: { label: '수정 요청 · 모둠 재편집', color: 'bg-purple-100 text-purple-800' },
+              PUBLISHED: { label: '교사 최종 발간 완료', color: 'bg-emerald-100 text-emerald-800' },
             };
             const st = statusMap[np.status] || statusMap.WRITING;
 
@@ -1770,6 +1771,18 @@ function TeacherNewspaperReviewView({ newspaper, session, db, setDb, onBack, sho
       setShowDriveList(false);
       showToast('Google Drive 편집본을 불러왔습니다.', 'success');
     } catch(e) { showToast('Drive 불러오기 실패: ' + e.message,'error'); }
+  };
+  const persistTeacherArticle = (articleId,field,value) => {
+    if(!LIVE_API_ENABLED)return;
+    requestWePress('teacher/edit-article',{method:'POST',token:session.googleCredential,
+      body:{newspaperId:newspaper.id,articleId,field,value}})
+      .catch(error=>showToast('교사 원고 서버 저장 실패: '+error.message,'error'));
+  };
+  const persistTeacherLayout = (articleId,field,value) => {
+    if(!LIVE_API_ENABLED)return;
+    requestWePress('teacher/edit-layout',{method:'POST',token:session.googleCredential,
+      body:{newspaperId:newspaper.id,articleId,field,value}})
+      .catch(error=>showToast('교사 지면 서버 저장 실패: '+error.message,'error'));
   };
   const teacherEditArticle = (articleId, field, value) => {
     setDb((prev) => ({...prev,articles:prev.articles.map((a)=>a.id === articleId?{...a,[field]:value}:a)}));
@@ -2024,10 +2037,10 @@ function TeacherNewspaperReviewView({ newspaper, session, db, setDb, onBack, sho
             {reviewArticles.filter(a=>a.id===selectedArticleId).map((article)=>{
               const item = newspaper.layoutItems.find(l=>l.articleId===article.id);
               return <div key={article.id} className="space-y-2">
-                <label className="block text-xs font-bold">기사 제목<input value={article.title||''} onChange={e=>teacherEditArticle(article.id,'title',e.target.value)} className="block w-full p-2 border rounded-lg mt-1" /></label>
-                <label className="block text-xs font-bold">기사 본문<textarea rows={7} value={article.content||''} onChange={e=>teacherEditArticle(article.id,'content',e.target.value)} className="block w-full p-2 border rounded-lg mt-1 resize-y" /></label>
+                <label className="block text-xs font-bold">기사 제목<input value={article.title||''} onChange={e=>teacherEditArticle(article.id,'title',e.target.value)} onBlur={e=>persistTeacherArticle(article.id,'title',e.target.value)} className="block w-full p-2 border rounded-lg mt-1" /></label>
+                <label className="block text-xs font-bold">기사 본문<textarea rows={7} value={article.content||''} onChange={e=>teacherEditArticle(article.id,'content',e.target.value)} onBlur={e=>persistTeacherArticle(article.id,'content',e.target.value)} className="block w-full p-2 border rounded-lg mt-1 resize-y" /></label>
                 {item && <div className="grid grid-cols-2 gap-2">
-                  {['x','y','width','height'].map(key=><label key={key} className="text-xs font-semibold">{({x:'가로 위치',y:'세로 위치',width:'너비',height:'높이'})[key]}<input type="number" min="0" value={item[key]} onChange={e=>teacherEditLayout(article.id,key,e.target.value)} className="mt-1 w-full border p-2 rounded-lg" /></label>)}
+                  {['x','y','width','height'].map(key=><label key={key} className="text-xs font-semibold">{({x:'가로 위치',y:'세로 위치',width:'너비',height:'높이'})[key]}<input type="number" min="0" value={item[key]} onChange={e=>teacherEditLayout(article.id,key,e.target.value)} onBlur={e=>persistTeacherLayout(article.id,key,e.target.value)} className="mt-1 w-full border p-2 rounded-lg" /></label>)}
                 </div>}
               </div>;
             })}
@@ -2298,6 +2311,7 @@ function StudentNewspaperWorkspace({
 
   const isEditor = newspaper.editorId === session.userId;
   const isLockedForStudents = newspaper.status === 'REVIEW' || newspaper.status === 'PUBLISHED';
+  const isPublished = newspaper.status === 'PUBLISHED';
   const myMemberRecord = newspaper.members.find((m) => m.id === session.userId);
   const isMyConfirmed = myMemberRecord?.confirmedVersion === newspaper.version;
 
@@ -2382,6 +2396,11 @@ function StudentNewspaperWorkspace({
 
   return (
     <div className="flex-1 flex flex-col">
+      {isPublished && (
+        <div role="status" className="bg-emerald-100 border-b border-emerald-300 px-4 py-3 text-center font-extrabold text-sm text-emerald-900">
+          선생님이 최종 신문을 발간했습니다. 발간된 지면을 확인할 수 있으며 학생 편집은 종료되었습니다.
+        </div>
+      )}
       {/* 상단 공통 모둠 상태 및 작업 버튼 바 (요구사항 4장 편집 화면 상단 표) */}
       <div className="bg-white border-b border-slate-200 px-4 py-2.5">
         <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-3">
@@ -3198,6 +3217,15 @@ function StudentLayoutEditor({
 }) {
   const [draggingState, setDraggingState] = useState(null); // { type: 'MOVE'|'RESIZE', layoutId, startX, startY, origX, origY, origW, origH }
   const [previewArticle, setPreviewArticle] = useState(null);
+  const latestLayoutPaper = useRef(newspaper);
+  useEffect(()=>{latestLayoutPaper.current=newspaper;},[newspaper]);
+  const syncLayout = (paper) => {
+    if (!LIVE_API_ENABLED || !isEditor || isLocked) return;
+    requestWePress('student/layout',{method:'POST',token:session.studentToken,body:{
+      layoutItems:paper.layoutItems,styleId:paper.styleId,paperId:paper.paperId,
+      fontColor:paper.fontColor,title:paper.title,publishDate:paper.publishDate,participants:paper.participants
+    }}).catch(error=>showToast('지면 공유 서버 저장 실패: '+error.message,'error'));
+  };
 
   const submittedArticles = db.articles.filter(
     (a) => a.newspaperId === newspaper.id && a.submitted
@@ -3212,6 +3240,7 @@ function StudentLayoutEditor({
       showToast('지면 스타일과 배치는 현재 편집장만 변경할 수 있습니다.', 'error');
       return;
     }
+    const updated={...newspaper,...patch,version:newspaper.version+1};
     setDb((prev) => ({
       ...prev,
       newspapers: prev.newspapers.map((np) =>
@@ -3220,6 +3249,7 @@ function StudentLayoutEditor({
           : np
       ),
     }));
+    syncLayout(updated);
   };
 
   // 제출 기사를 지면 캔버스에 배치
@@ -3288,6 +3318,9 @@ function StudentLayoutEditor({
           np.id === newspaper.id ? { ...np, version: np.version + 1 } : np
         ),
       }));
+      if (LIVE_API_ENABLED) {
+        window.setTimeout(()=>syncLayout(latestLayoutPaper.current),100);
+      }
     };
 
     window.addEventListener('mousemove', handleMouseMove);
