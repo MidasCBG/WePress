@@ -930,79 +930,20 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
     );
   };
 
-  // 교사 시작하기: Google 로그인 확인 + 신문 부수만큼 4자리 고유 코드 일괄 발급
-  const handleTeacherStart = async (e) => {
+  // 3단계: 교사 로그인은 개인 Firebase 작업실에만 입장합니다.
+  // 신문사 생성은 학급 보관함을 선택한 뒤 PersonalNewspapersPanel에서 수행합니다.
+  // 이전 D1 시험 신문사 또는 브라우저 임시 신문을 자동으로 가져오지 않습니다.
+  const handleTeacherStart = (e) => {
     e.preventDefault();
-    if (creatingNewspapersRef.current) return;
-    if (!selectedSchool) {showToast('학교를 먼저 선택해 주세요.','error');return;}
-    if (teacherType === 'HOMEROOM' && !grade) {showToast('담당 학년을 선택해 주세요.','error');return;}
-    if (teacherType === 'SUBJECT' && (!selectedGrades.length || !selectedSubjects.length)) {
+    if(!selectedSchool){showToast('학교를 먼저 선택해 주세요.','error');return;}
+    if(teacherType==='HOMEROOM'&&!grade){showToast('담당 학년을 선택해 주세요.','error');return;}
+    if(teacherType==='SUBJECT'&&(!selectedGrades.length||!selectedSubjects.length)){
       showToast('담당 학년과 교과를 선택해 주세요.','error');return;
     }
-    if (!userName.trim()) {showToast('교사 이름을 입력해 주세요.','error');return;}
-    if (!googleAuthed) {showToast('Google 계정 인증을 먼저 완료해 주세요.','error');return;}
-    const count=Number(newspaperCount);
-    if(!Number.isInteger(count)||count<1||count>20){
-      showToast('제작할 신문사 수는 1~20개 정수로 입력해 주세요.','error');return;
-    }
-    creatingNewspapersRef.current=true;
-    setCreatingNewspapers(true);
-    try {
-      if (LIVE_API_ENABLED) {
-        // Read the live list again immediately before creation to avoid stale counts.
-        const current=await requestWePress('teacher/state',{token:googleUser.credential});
-        const existing=(current.newspapers||[]).filter(np=>np.schoolId===selectedSchool.id);
-        setDb(prev=>({...prev,newspapers:[
-          ...prev.newspapers.filter(np=>np.teacherId!==googleUser.sub),
-          ...(current.newspapers||[])
-        ]}));
-        setExistingPaperCount(existing.length);
-        setExistingPaperQueryStatus('ready');
-        if(existing.length && creationIntent!=='add'){
-          enterTeacherWorkspace();
-          showToast('기존 신문사 '+existing.length+'개를 불러왔습니다. 새로 만들려면 작업실의 [신문 추가 발급]을 사용해 주세요.','info');
-          return;
-        }
-        if(existing.length && !window.confirm(
-          '현재 '+existing.length+'개가 있습니다. '+count+'개를 추가 발급하면 총 '+(existing.length+count)+
-          '개가 됩니다. 계속하시겠습니까?'
-        ))return;
-        const result=await requestWePress('teacher/newspapers',{method:'POST',body:{
-          googleCredential:googleUser.credential,
-          schoolId:selectedSchool.id,
-          teacherName:userName.trim(),
-          teacherType,grade:grade?Number(grade):null,classNum:classNum?Number(classNum):null,
-          grades:selectedGrades,subjects:selectedSubjects,count
-        }});
-        const newlyCreated=result.newspapers||[];
-        if(newlyCreated.length!==count)throw Error('요청한 수와 생성 결과가 다릅니다. 목록을 새로 확인해 주세요.');
-        setDb(prev=>({...prev,newspapers:[
-          ...prev.newspapers.filter(np=>np.teacherId!==googleUser.sub),
-          ...(current.newspapers||[]),
-          ...newlyCreated
-        ]}));
-        enterTeacherWorkspace();
-        showToast('신문사 '+count+'개를 새로 발급했습니다. 전체 '+(existing.length+newlyCreated.length)+'개입니다.','success');
-        return;
-      }
-      const codes=generateUniqueSchoolCodes(db.newspapers,selectedSchool.id,count);
-      const teacherId='TCH-'+Date.now();
-      const scope=teacherType==='HOMEROOM'&&classNum
-        ? {type:'CLASS',grades:[Number(grade)],classNum:Number(classNum)}
-        : {type:'GRADE',grades:teacherType==='HOMEROOM'?[Number(grade)]:selectedGrades,classNum:null};
-      const previously=db.newspapers.filter(np=>np.schoolId===selectedSchool.id && np.teacherId===teacherId).length;
-      const created=codes.map((code,idx)=>({
-        id:'NP-'+crypto.randomUUID(),schoolId:selectedSchool.id,code,teacherId,
-        teacherName:userName.trim(),targetScope:scope,title:(previously+idx+1)+'번 신문사',
-        publishDate:new Date().toLocaleDateString('ko-KR'),participants:'',status:'WRITING',
-        editorId:null,lastEditorId:null,version:1,styleId:'classic-times',paperId:'newsprint',
-        fontColor:'#1c1917',members:[],layoutItems:[],memos:[]
-      }));
-      setDb(prev=>({...prev,newspapers:[...prev.newspapers,...created]}));
-      enterTeacherWorkspace(teacherId);
-      showToast('신문사 '+created.length+'개를 생성했습니다.','success');
-    }catch(error){showToast('신문사 처리 실패: '+error.message,'error');}
-    finally{creatingNewspapersRef.current=false;setCreatingNewspapers(false);}
+    if(!userName.trim()){showToast('교사 이름을 입력해 주세요.','error');return;}
+    if(!googleAuthed){showToast('Google 계정 인증을 먼저 완료해 주세요.','error');return;}
+    enterTeacherWorkspace();
+    showToast('개인 신문 제작실에 입장했습니다. 학급 보관함을 선택한 뒤 새 신문사를 생성하세요.','success');
   };
 
   // 학생 시작하기: 학급에 먼저 접속 (Google 로그인 불필요)
@@ -1384,58 +1325,12 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">교사 성함</label>
-                  <input
-                    type="text"
-                    value={userName}
-                    onChange={(e) => setUserName(e.target.value)}
-                    placeholder="예: 홍길동 선생님"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    새로 발급할 신문사 수 (이번에 추가할 개수)
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={20}
-                    value={newspaperCount}
-                    onChange={(e) => setNewspaperCount(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-                  />
-                </div>
+              <div className="space-y-2">
+                <label className="block text-xs font-semibold text-slate-600">교사 성함</label>
+                <input type="text" value={userName} onChange={e=>setUserName(e.target.value)}
+                  placeholder="예: 홍길동 선생님" className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"/>
+                <p className="text-xs text-slate-500">신문사 생성은 로그인 후 개인 Firebase 작업실에서 학년도·학급을 선택해 진행합니다. 이전 시험 신문사·원고는 가져오지 않습니다.</p>
               </div>
-
-              {googleAuthed && selectedSchool && LIVE_API_ENABLED && (
-                <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 space-y-2 text-xs text-slate-700">
-                  {existingPaperQueryStatus==='loading' && <p>기존 신문사 목록을 확인하고 있습니다.</p>}
-                  {existingPaperQueryStatus==='error' && <p className="text-amber-800">기존 신문사 수를 확인하지 못했습니다. 신문사 생성 전에 연결 상태를 확인합니다.</p>}
-                  {existingPaperQueryStatus==='ready' && (
-                    <>
-                      <p className="font-extrabold">현재 이 학교에 생성된 나의 신문사: {existingPaperCount}개</p>
-                      {existingPaperCount > 0 && (
-                        <div className="flex flex-col gap-2">
-                          <label className="flex items-center gap-2 cursor-pointer">
-                            <input type="radio" name="newspaper-entry-mode" checked={creationIntent==='manage'}
-                              onChange={()=>setCreationIntent('manage')}/>
-                            기존 {existingPaperCount}개 신문사 관리 화면 열기 (신규 발급 없음)
-                          </label>
-                          <label className="flex items-center gap-2 cursor-pointer">
-                            <input type="radio" name="newspaper-entry-mode" checked={creationIntent==='add'}
-                              onChange={()=>setCreationIntent('add')}/>
-                            새 신문사 {Number(newspaperCount)||0}개 추가 (예상 전체 {existingPaperCount+(Number(newspaperCount)||0)}개)
-                          </label>
-                        </div>
-                      )}
-                      {existingPaperCount===0 && <p>입력한 {Number(newspaperCount)||0}개의 신문사를 새로 발급합니다.</p>}
-                    </>
-                  )}
-                </div>
-              )}
               <div className="pt-3 space-y-4 border-t border-slate-100">
                 <div className="flex flex-col items-start gap-2 min-w-0">
                   <div className="text-xs font-extrabold text-slate-700">Google 교사 계정 인증</div>
@@ -1483,11 +1378,11 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
 
                 <button
                   type="submit"
-                  disabled={!googleAuthed || creatingNewspapers || (LIVE_API_ENABLED && existingPaperQueryStatus!=='ready')}
-                  title={!googleAuthed ? 'Google 계정 인증 완료 후 신문사를 생성할 수 있습니다.' : '신문사 목록을 확인하고 발급합니다.'}
+                  disabled={!googleAuthed}
+                  title={!googleAuthed ? 'Google 계정 인증 완료 후 작업실에 입장할 수 있습니다.' : '개인 Firebase 신문 제작실로 입장합니다.'}
                   className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-amber-300 font-extrabold text-sm shadow-sm flex items-center justify-center gap-2 whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
                 >
-                  {creatingNewspapers?'신문사 확인 중…':existingPaperCount>0&&creationIntent==='manage'?'기존 신문사 관리 화면 열기':`신문사 ${Number(newspaperCount)||0}개 생성 및 코드 발급`}
+                  개인 신문 제작실 열기
                   <ChevronRight className="w-4 h-4 shrink-0" />
                 </button>
               </div>
