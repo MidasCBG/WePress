@@ -391,7 +391,7 @@ export default function App() {
               <HelpCircle className="w-4 h-4" />
               <span className="hidden sm:inline">사용법 도움말</span>
             </button>
-              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.0.10">
+              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.0.11">
                 <img
                   src="https://midascbg.github.io/pe-class/giri.png"
                   onError={(event) => { event.currentTarget.src = 'https://raw.githubusercontent.com/MidasCBG/pe-class/main/giri.png'; }}
@@ -400,7 +400,7 @@ export default function App() {
                 />
                 <div className="flex flex-col gap-0.5 leading-none whitespace-nowrap">
                   <span className="text-[11px] font-black text-stone-800">기리공작소</span>
-                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.0.10</span>
+                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.0.11</span>
                 </div>
               </div>
           </div>
@@ -1892,7 +1892,7 @@ function StudentClassLobby({ session, setSession, db, setDb, showToast }) {
     ? db.newspapers.find((n) => n.id === lobbyRecord.assignedNewspaperId)
     : null;
 
-  // 현재 학생의 학년(또는 학년+학급) 범위에 맞게 공개된 발급 신문 목록 조회
+  // 현재 학생의 학년(또는 학년+학급) 범위에 맞게 공개된 발급 신문사 목록 조회
   const visibleIssuedNewspapers = db.newspapers.filter((np) => {
     if (np.schoolId !== session.schoolId) return false;
     const scope = np.targetScope;
@@ -1942,7 +1942,7 @@ function StudentClassLobby({ session, setSession, db, setDb, showToast }) {
     });
 
     setSession((prev) => ({ ...prev, newspaperId: targetNp.id }));
-    showToast(`[${targetNp.title}] 모둠 신문에 입장했습니다!`, 'success');
+    showToast(`[${targetNp.title}] 신문사에 입장했습니다!`, 'success');
   };
 
   const handleCodeSubmit = (e) => {
@@ -1956,7 +1956,7 @@ function StudentClassLobby({ session, setSession, db, setDb, showToast }) {
       (np) => np.schoolId === session.schoolId && np.code === trimmed
     );
     if (!found) {
-      showToast('입력하신 학교와 일치하는 유효한 신문 코드가 없습니다.', 'error');
+      showToast('입력하신 학교와 일치하는 유효한 신문사 입장 코드가 없습니다.', 'error');
       return;
     }
     enterNewspaper(found);
@@ -1973,16 +1973,16 @@ function StudentClassLobby({ session, setSession, db, setDb, showToast }) {
             안녕, {session.name} 기자!
           </h1>
           <p className="text-xs text-slate-500">
-            선생님이 알려주신 4자리 코드를 입력하거나, 배정된 신문으로 바로 입장하세요.
+            선생님이 알려주신 4자리 신문사 코드를 입력하거나, 배정된 신문사로 바로 입장하세요.
           </p>
         </div>
 
-        {/* 교사 배정 신문 표시 (요구사항 2장: 교사의 학생 배정) */}
+        {/* 교사 배정 신문사 표시 (요구사항 2장: 교사의 학생 배정) */}
         {assignedNewspaper && (
           <div className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-300 flex items-center justify-between gap-3">
             <div>
               <div className="text-[11px] font-extrabold text-amber-800">
-                선생님이 배정한 신문이 도착했어요!
+                선생님이 배정한 신문사가 있어요!
               </div>
               <div className="text-base font-extrabold text-stone-900 mt-0.5">
                 {assignedNewspaper.title}
@@ -2029,7 +2029,7 @@ function StudentClassLobby({ session, setSession, db, setDb, showToast }) {
         {/* 일반 4자리 코드 입장 */}
         <form onSubmit={handleCodeSubmit} className="space-y-3 pt-2">
           <label className="block text-xs font-bold text-slate-700 text-center">
-            4자리 신문 입장 코드 입력
+            4자리 신문사 입장 코드 입력
           </label>
           <input
             type="text"
@@ -2043,7 +2043,7 @@ function StudentClassLobby({ session, setSession, db, setDb, showToast }) {
             type="submit"
             className="w-full py-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm shadow-sm"
           >
-            코드로 신문 입장하기
+            코드로 신문사 입장하기
           </button>
         </form>
       </div>
@@ -3540,8 +3540,8 @@ function UserGuideModal({ onClose, showToast }) {
           <span className="text-indigo-700 font-bold">교과교사(복수 학년 + 반 대신 교과 선택)</span>를 설정한 뒤 <strong>Google 공식 계정 선택 버튼</strong>을 이용해 로그인합니다. (Google Cloud OAuth 클라이언트 ID 설정 필요)
           <br />• <strong className="text-stone-900 font-bold">학생:</strong> 별도 로그인 없이{' '}
           <span className="text-emerald-700 font-bold">학년·학급·이름</span>으로 우리 반에 먼저 접속한 뒤,{' '}
-          <span className="text-amber-700 font-bold">4자리 입장 코드</span>를 입력하거나{' '}
-          <span className="text-indigo-700 font-bold">교사가 직접 배정한 신문</span>으로 입장합니다.
+          <span className="text-amber-700 font-bold">4자리 신문사 입장 코드</span>를 입력하거나{' '}
+          <span className="text-indigo-700 font-bold">교사가 직접 배정한 신문사</span>로 입장합니다.
         </>
       ),
       visual: (
@@ -3563,11 +3563,11 @@ function UserGuideModal({ onClose, showToast }) {
           <rect x="223" y="12" width="185" height="151" rx="10" fill="#ffffff" stroke="#cbd5e1" />
           <text x="235" y="34" fill="#0f172a" fontSize="10" fontWeight="bold">② 교사 코드 발급 / 학생 입장</text>
           <rect x="235" y="44" width="161" height="48" rx="6" fill="#eef2ff" stroke="#c7d2fe" />
-          <text x="243" y="60" fill="#3730a3" fontSize="9" fontWeight="bold">교사 신문실: 코드 [2026] 발급</text>
+          <text x="243" y="60" fill="#3730a3" fontSize="9" fontWeight="bold">교사 신문사 코드 [2026] 발급</text>
           <text x="243" y="75" fill="#4338ca" fontSize="8">미입장 학생 선택 → [직접 배정] 지원</text>
           <rect x="235" y="100" width="161" height="50" rx="6" fill="#ecfdf5" stroke="#a7f3d0" />
           <text x="243" y="116" fill="#065f46" fontSize="9" fontWeight="bold">학생 학급 대기실</text>
-          <text x="243" y="131" fill="#047857" fontSize="8">4자리 코드 입력 또는 [배정 신문 입장]</text>
+          <text x="243" y="131" fill="#047857" fontSize="8">4자리 코드 입력 또는 [배정 신문사 입장]</text>
         </svg>
       ),
     },
@@ -3728,7 +3728,7 @@ function UserGuideModal({ onClose, showToast }) {
 <html lang="ko">
 <head>
 <meta charset="UTF-8" />
-<title>WePress (위프레스) 사용법 안내서 v1.0.10 - 기리공작소</title>
+<title>WePress (위프레스) 사용법 안내서 v1.0.11 - 기리공작소</title>
 <style>
   body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; line-height: 1.7; color: #1e293b; max-width: 860px; margin: 40px auto; padding: 0 24px; background: #f8fafc; }
   .header { background: #1c1917; color: #fff; padding: 28px 32px; border-radius: 16px; margin-bottom: 28px; }
@@ -3747,7 +3747,7 @@ function UserGuideModal({ onClose, showToast }) {
 </head>
 <body>
   <div class="header">
-    <span class="badge">기리공작소 · WePress v1.0.10</span>
+    <span class="badge">기리공작소 · WePress v1.0.11</span>
     <h1>WePress (위프레스) 학교 신문 제작 플랫폼 사용 설명서</h1>
     <p style="margin:0; color:#d6d3d1; font-size:14px;">교사·학생 화면과 신문 제작 흐름을 확인하는 시연 버전 안내서</p>
   </div>
@@ -3757,8 +3757,8 @@ function UserGuideModal({ onClose, showToast }) {
     <h2>1. 학교 검색 및 역할별(교사·학생) 입장 구조</h2>
     <ul>
       <li>첫 화면에서 <span class="hl-blue">학교명 두 글자 이상</span>을 입력하면 검색창 바로 아래에 나이스 학교 목록이 펼쳐집니다. 드롭다운에서 학교를 선택한 뒤 교사 또는 학생 역할을 선택합니다.</li>
-      <li><strong>교사:</strong> <span class="hl-blue">담임교사(단일 학년·학급)</span> 또는 <span class="hl-blue">교과교사(복수 학년 + 반 대신 교과 선택)</span> 설정 후 Google 공식 계정 선택 기능으로 로그인합니다(관리자의 OAuth 클라이언트 ID 설정 필요). 생성할 신문 부수를 정하면 <span class="hl-amber">4자리 입장 코드</span>가 시연용 데이터에서 생성되어 화면에 크게 표시됩니다. 아직 서버 단위의 학교별 유일성 검증은 연결되지 않았습니다.</li>
-      <li><strong>학생:</strong> 별도 로그인 없이 <span class="hl-green">학년·학급·이름</span>으로 학급에 접속한 뒤, 4자리 코드를 입력하거나 교사가 <span class="hl-blue">[직접 배정]</span>한 신문으로 바로 입장합니다.</li>
+      <li><strong>교사:</strong> <span class="hl-blue">담임교사(단일 학년·학급)</span> 또는 <span class="hl-blue">교과교사(복수 학년 + 반 대신 교과 선택)</span> 설정 후 Google 공식 계정 선택 기능으로 로그인합니다(관리자의 OAuth 클라이언트 ID 설정 필요). 생성할 신문 부수를 정하면 <span class="hl-amber">4자리 신문사 입장 코드</span>가 시연용 데이터에서 생성되어 화면에 크게 표시됩니다. 아직 서버 단위의 학교별 유일성 검증은 연결되지 않았습니다.</li>
+      <li><strong>학생:</strong> 별도 로그인 없이 <span class="hl-green">학년·학급·이름</span>으로 학급에 접속한 뒤, 4자리 신문사 입장 코드를 입력하거나 교사가 <span class="hl-blue">[직접 배정]</span>한 신문사로 바로 입장합니다.</li>
     </ul>
   </div>
 
@@ -3793,7 +3793,7 @@ function UserGuideModal({ onClose, showToast }) {
   </div>
 
   <div class="card" style="background:#fffbeb;border-color:#fcd34d;"><strong>현재 기능 상태:</strong> 나이스 학교 검색 및 Google 계정 선택은 실제 외부 서비스와 연결됩니다(관리자 설정 필요). 반면 여러 기기 간 실시간 공동 작업·영구 저장·실제 파일 생성·Google Drive 업로드는 아직 구현되지 않은 시연 기능입니다. 실제 파일을 다운로드하지 않았는데 표시되는 완료 알림은 저장 성공이 아닙니다.</div>
-  <div class="footer">기리공작소 · WePress (위프레스) v1.0.10 사용자 가이드</div>
+  <div class="footer">기리공작소 · WePress (위프레스) v1.0.11 사용자 가이드</div>
 </body>
 </html>`;
 
@@ -3801,7 +3801,7 @@ function UserGuideModal({ onClose, showToast }) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'WePress_위프레스_사용설명서_v1.0.10.html';
+    link.download = 'WePress_위프레스_사용설명서_v1.0.11.html';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -3824,7 +3824,7 @@ function UserGuideModal({ onClose, showToast }) {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-extrabold px-2 py-0.5 rounded bg-stone-800 text-amber-300 border border-stone-700">
-                  기리공작소 · v1.0.10
+                  기리공작소 · v1.0.11
                 </span>
                 <span className="text-xs text-stone-400">처음 오신 분들을 위한 안내서</span>
               </div>
