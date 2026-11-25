@@ -1,4 +1,4 @@
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useMemo,useState} from 'react';
 import type {StudentPersonalContext} from './lib/personalStudent';
 import type {EditorialArticle} from './lib/personalEditorial';
 import type {SharedPreview} from './lib/personalSharedPreview';
@@ -7,10 +7,11 @@ import {slotArticles,assignArticle,vacateSlot} from './lib/personalSlots';
 import type {NewspaperDesign} from './lib/personalDesign';
 import {compressMastheadLogo} from './lib/personalDesign';
 import {
-  beginEditorSession,commitEditorDesign,normalizeSharedView,
+  beginEditorSession,commitEditorDesign,normalizeSharedView,cleanCommittedDesign,
   type EditorCommittedDesign
 } from './lib/personalEditorWorkspace';
 import PersonalPageCanvas from './PersonalPageCanvas';
+import {readEditorDraft,writeEditorDraft,clearEditorDraft,type EditorDraft} from './lib/personalEditorDraft';
 
 export default function InvitedStudentEditor({ctx,preview,committed,disabled}:{
   ctx:StudentPersonalContext;preview:SharedPreview|null;
@@ -24,14 +25,57 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled}:{
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
   const [dirty,setDirty]=useState(false);
+  const [recoverable,setRecoverable]=useState<EditorDraft|null>(null);
+  const [draftWarning,setDraftWarning]=useState('');
   const current=preview?normalizeSharedView(preview,committed):null;
+  const baseVersion=preview?.baseVersion||0;
+  const committedRevision=committed?.baseVersion===baseVersion?committed.revision:0;
+  const draftIdentity=useMemo(()=>({
+    projectId:ctx.link.projectId,teacherUid:ctx.link.teacherUid,
+    paperId:ctx.paperId,editorUid:ctx.uid,
+  }),[ctx.link.projectId,ctx.link.teacherUid,ctx.paperId,ctx.uid]);
   useEffect(()=>{
     if(started)return; // Never overwrite unsaved student changes.
     if(!current){setSlots([]);setDesign(null);return;}
     setSlots((current.slots||[]).map(slot=>({...slot,reservedArticleId:null})));
     setDesign({masthead:current.masthead,fonts:current.fonts});
     setDirty(false);
-  },[current?.baseVersion,committed?.revision,preview?.masthead.paperTitle,started]);
+    const cached=readEditorDraft(draftIdentity,baseVersion,committedRevision);
+    setRecoverable(cached.draft);
+    setDraftWarning(cached.reason==='outdated'?
+      '이 기기의 작업본은 이전 신문 버전으로 작성되어 복원할 수 없습니다. 새 지면에서 다시 편집해 주세요.':'');
+  },[current?.baseVersion,committed?.revision,preview?.masthead.paperTitle,started,draftIdentity,baseVersion,committedRevision]);
+
+  // Autosave only on this device. No network requests while editing.
+  useEffect(()=>{
+    if(!started||!dirty||!design||!baseVersion)return;
+    const id=window.setTimeout(()=>{
+      if(!writeEditorDraft(draftIdentity,baseVersion,committedRevision,slots,design))
+        setDraftWarning('기기 임시 저장 공간이 부족합니다. 이미지를 줄이거나 작업을 마치고 [저장 및 공유]를 눌러 주세요.');
+      else setDraftWarning('');
+    },500);
+    return ()=>window.clearTimeout(id);
+  },[started,dirty,design,slots,draftIdentity,baseVersion,committedRevision]);
+  useEffect(()=>{
+    if(!started||!dirty)return;
+    const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue='';};
+    window.addEventListener('beforeunload',warn);
+    return ()=>window.removeEventListener('beforeunload',warn);
+  },[started,dirty]);
+  const restoreDraft=()=>{
+    if(!recoverable||!preview||!started)return;
+    try{
+      const checked=cleanCommittedDesign(preview,recoverable.slots,recoverable.design);
+      setSlots(checked.slots);setDesign(checked.design);setDirty(true);
+      setRecoverable(null);setDraftWarning('');
+      setNotice('이 기기에 보관된 지면 작업본을 복원했습니다. [저장 및 공유] 전에는 친구들에게 보이지 않습니다.');
+    }catch(e:any){setError(e?.message||'이 작업본을 복원할 수 없습니다.');}
+  };
+  const discardDraft=()=>{
+    clearEditorDraft(draftIdentity);
+    setRecoverable(null);setDraftWarning('');
+    setNotice('이 기기에 남은 이전 지면 작업본을 정리했습니다.');
+  };
 
   const articles:EditorialArticle[]=(preview?.articles||[]).map(a=>({
     ...a,authorUid:'',submitted:true,updatedAtToken:null
@@ -67,6 +111,7 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled}:{
       const revision=committed?.baseVersion===preview.baseVersion?committed.revision:0;
       await commitEditorDesign(ctx,preview,slots,design,preview.baseVersion||1,revision);
       setStarted(false);setDirty(false);
+      clearEditorDraft(draftIdentity);setRecoverable(null);setDraftWarning('');
       setNotice('신문 지면 전체를 저장하고 친구들에게 공유했습니다.');
     }catch(e:any){setError(e?.message||'신문 디자인을 저장하지 못했습니다. 변경 내용을 유지한 채 다시 확인해 주세요.');}
     finally{setBusy(false);}
@@ -107,6 +152,18 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled}:{
     {!preview?.slots?.length&&<p className="text-xs text-amber-900">선생님이 신문 영역을 나누고 기본 신문 보기를 공유하면 시작할 수 있습니다.</p>}
     {error&&<p role="alert" className="text-sm text-rose-900">{error}</p>}
     {notice&&<p role="status" className="text-sm text-emerald-900">{notice}</p>}
+    {recoverable&&<div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2">
+      <p className="text-xs font-extrabold text-amber-950">저장하지 않은 지면 작업본이 이 기기에 남아 있습니다.</p>
+      <p className="text-xs text-amber-900">이전 편집 내용은 자동으로 공개되지 않습니다. [편집 시작]을 누른 다음 복원할 수 있습니다.</p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={!started||busy||disabled} onClick={restoreDraft}
+          className="rounded-lg bg-amber-800 px-3 py-2 text-white text-xs disabled:opacity-40">이전 작업본 복원</button>
+        <button type="button" disabled={busy} onClick={discardDraft}
+          className="rounded-lg border border-amber-300 px-3 py-2 text-xs">이전 작업본 버리기</button>
+      </div>
+    </div>}
+    {draftWarning&&<p role="alert" className="text-xs text-amber-900">{draftWarning}</p>}
+
     {design&&preview?.slots?.length?<div className="grid grid-cols-1 xl:grid-cols-[190px_minmax(0,1fr)_180px] gap-3 items-start">
       <aside className="rounded-xl bg-white border p-3 space-y-3">
         <h3 className="text-xs font-extrabold">왼쪽 · 디자인 도구</h3>
