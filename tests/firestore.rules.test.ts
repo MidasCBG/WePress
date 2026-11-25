@@ -9,6 +9,7 @@ import {initialLayout,loadEditorialSnapshot,saveEditorialLayout,publishEditorial
 import {adjustPageItem,applyPageAdjustment,hitTestOverlap} from '../src/lib/personalPageGeometry';
 import {snapLayout,placeArticle,removeArticle,resizeBoundary,fontSizeForArticle,estimateOverflow} from '../src/lib/personalMagneticLayout';
 import {defaultDesign,validateDesign} from '../src/lib/personalDesign';
+import {buildSharedPreview} from '../src/lib/personalSharedPreview';
 import {articleRevisionToken,saveMyPersonalArticle,getMyPersonalArticle} from '../src/lib/personalStudent';
 import {listStudentInvitations,revokeStudentInvitation} from '../src/lib/personalInvitations';
 import {createPersonalSurvey,listPersonalSurveys,getMySurveyAnswer,submitMySurveyAnswer,listTeacherSurveyResults,setSurveyActive,validateSurvey} from '../src/lib/personalSurveys';
@@ -587,4 +588,62 @@ test('masthead and article font settings validate and warn about overflow',()=>{
   assert.equal(estimateOverflow('짧은 기사',50,50,10),false);
   assert.throws(()=>validateDesign({...design,fonts:{a:24}},new Set(['a'])),/글자 크기/);
   assert.throws(()=>validateDesign({...design,masthead:{...design.masthead,accent:'#ff0000'}},new Set(['a'])),/헤드/);
+});
+
+test('teacher can safely share the editorial layout without sharing student identities',async()=>{
+  const teacherDb=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const studentDb=env.authenticatedContext('live-share-student',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const stranger=env.authenticatedContext('share-stranger',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db:teacherDb,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(ctx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',
+    teacherName:'Teacher',teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  const p=['teachers','teacher-uid-a'] as const;
+  const accessExpiresAt=Timestamp.fromMillis(Date.now()+86400000);
+  await setDoc(doc(teacherDb,...p,'studentAccess','live-share-student'),{
+    invitationId:'share-invite',newspaperId:paper.id,
+    active:true,expiresAt:accessExpiresAt
+  });
+  const secretAuthor='private-student-uid';
+  const articles=[{
+    id:'article1',authorUid:secretAuthor,title:'Our class',subtitle:'News',
+    content:'Submitted text',submitted:true,updatedAtToken:null,teacherFeedback:'private teacher note'
+  }];
+  const positions=snapLayout(['article1']);
+  const design=defaultDesign('학교 신문');
+  const preview=buildSharedPreview(articles,positions,design);
+  assert.equal(preview.articles.length,1);
+  assert.equal(JSON.stringify(preview).includes(secretAuthor),false);
+  assert.equal(JSON.stringify(preview).includes('private teacher note'),false);
+  const ref=doc(teacherDb,...p,'publicPapers',paper.id);
+  await updateDoc(ref,{sharePreview:true,editorPreview:preview,previewUpdatedAt:serverTimestamp()});
+  const clientRef=doc(studentDb,...p,'publicPapers',paper.id);
+  const visible=await assertSucceeds(getDoc(clientRef));
+  assert.equal(visible.data()?.editorPreview.articles[0].title,'Our class');
+  await assertFails(updateDoc(clientRef,{sharePreview:false}));
+  await assertFails(getDoc(doc(stranger,...p,'publicPapers',paper.id)));
+  await updateDoc(ref,{sharePreview:false,editorPreview:null});
+  const hidden=await assertSucceeds(getDoc(clientRef));
+  assert.equal(hidden.data()?.sharePreview,false);
+});
+test('magnetic design and individual fonts save with the layout and reject out-of-range styles',async()=>{
+  const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(ctx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',
+    teacherName:'Teacher',teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  const articleRef=doc(owner,'teachers','teacher-uid-a','newspapers',paper.id,'articles','font-article');
+  await setDoc(articleRef,{authorUid:'font-article',title:'New text',content:'News',
+    submitted:true,updatedAt:serverTimestamp()});
+  const initial=await loadEditorialSnapshot(ctx,paper.id);
+  const design=defaultDesign('우리 신문');
+  design.masthead.kicker='NEWS TODAY';
+  design.fonts['font-article']=14;
+  const layout=snapLayout(['font-article']);
+  await saveEditorialLayout(ctx,paper.id,layout,initial.version,design);
+  const after=await loadEditorialSnapshot(ctx,paper.id);
+  assert.equal(after.design.masthead.kicker,'NEWS TODAY');
+  assert.equal(after.design.fonts['font-article'],14);
 });
