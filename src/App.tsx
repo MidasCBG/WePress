@@ -1546,7 +1546,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
 function TeacherFirebaseSetup({ session, showToast }) {
   const [open,setOpen] = useState(false);
   const [mode,setMode] = useState('create');
-  const [projectId,setProjectId] = useState('');
+  const [projectId,setProjectId] = useState(()=>'wepress-'+crypto.randomUUID().slice(0,8));
   const [busy,setBusy] = useState(false);
   const [progress,setProgress] = useState('');
   const [connection,setConnection] = useState(()=>getFirebaseConnection(session.userId));
@@ -1650,6 +1650,12 @@ function TeacherFirebaseSetup({ session, showToast }) {
                 value={projectId} onChange={e=>setProjectId(e.target.value)}
                 autoComplete="off" spellCheck={false} placeholder="예: wepress-class-12345"
                 className="min-w-0 flex-1 rounded-lg border border-slate-300 p-2.5 text-sm font-mono" />
+              {mode==='create' && (
+                <button type="button" disabled={busy} onClick={()=>setProjectId('wepress-'+crypto.randomUUID().slice(0,8))}
+                  className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-900">
+                  ID 다시 만들기
+                </button>
+              )}
               <button type="button" disabled={busy||driveBusy||!projectId.trim()} onClick={createOrConnect}
                 className="rounded-lg bg-indigo-800 hover:bg-indigo-900 text-white px-4 py-2.5 text-xs font-extrabold disabled:opacity-50">
                 {busy?'Google 확인 중…':mode==='create'?'프로젝트 생성하기':'기존 프로젝트 연결'}
