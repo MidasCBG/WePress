@@ -869,23 +869,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
       loggedInGoogle:true,googleEmail:googleUser.email,googleCredential:googleUser.credential
     });
   };
-  useEffect(()=>{
-    setExistingPaperCount(null);
-    setExistingPaperQueryStatus('idle');
-    setCreationIntent('manage');
-    if(!LIVE_API_ENABLED || !googleAuthed || !selectedSchool?.id)return;
-    let disposed=false;
-    setExistingPaperQueryStatus('loading');
-    requestWePress('teacher/state',{token:googleUser.credential})
-      .then(data=>{
-        if(disposed)return;
-        setExistingPaperCount((data.newspapers||[]).filter(np=>np.schoolId===selectedSchool.id).length);
-        setExistingPaperQueryStatus('ready');
-      }).catch(()=>{
-        if(!disposed)setExistingPaperQueryStatus('error');
-      });
-    return ()=>{disposed=true;};
-  },[googleAuthed,googleUser?.sub,selectedSchool?.id]);
+  // 3단계 신규 생성은 이전 시험용 D1 신문사 목록을 조회하지 않습니다.
 
   // 학생 전용 설정 상태 (학년·학급 기본 미선택)
   const [studentGrade, setStudentGrade] = useState('');
@@ -1430,7 +1414,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast }) {
 // 5. 교사 작업실: 신문 목록, 코드 관리, 학생 직접 배정, 실시간 검토·메모·Drive 저장
 // ============================================================================
 
-function TeacherFirebaseSetup({ session, showToast }) {
+function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
   const [open,setOpen] = useState(false);
   const [mode,setMode] = useState('create');
   const [projectId,setProjectId] = useState(()=>'wepress-'+crypto.randomUUID().slice(0,12));
@@ -1459,6 +1443,7 @@ function TeacherFirebaseSetup({ session, showToast }) {
       setConnection(verified);
       setFirestoreCheck('ready');
       setFirestoreMessage('개인 데이터베이스 및 본인 전용 보안 규칙 설정 완료');
+      onStorageChanged?.();
       showToast('내 저장 공간의 기본 보안 설정을 완료했습니다.','success');
     } catch(e) {
       setFirestoreCheck('error');
@@ -1503,6 +1488,7 @@ function TeacherFirebaseSetup({ session, showToast }) {
         ? await startTeacherFirebaseSetup({...args,displayName:'WePress - '+(session.schoolName||'교사 신문사')})
         : await connectExistingTeacherFirebase(args);
       setConnection(item);
+      onStorageChanged?.();
       setFirestoreCheck('idle');
       setSavedOnDrive(false);
       showToast('Firebase 연결 정보를 등록했습니다. 다음으로 개인 Drive에 연결 설정을 보관해 주세요.','success');
@@ -1529,6 +1515,7 @@ function TeacherFirebaseSetup({ session, showToast }) {
       if(!item){showToast('이 Google 계정에는 저장된 Firebase 연결 정보가 없습니다.','info');return;}
       setConnection(item);setFirestoreCheck('idle');setSavedOnDrive(true);setProjectId(item.projectId);
       setProgress('개인 Firebase 연결 정보 복원 완료');
+      onStorageChanged?.();
       showToast('Firebase 연결 정보를 복원했습니다.','success');
     }catch(e){showToast('Drive 복원 실패: '+e.message,'error');}
     finally{setDriveBusy(false);}
@@ -1645,7 +1632,7 @@ function TeacherFirebaseSetup({ session, showToast }) {
             </button>
             {firestoreMessage && <p role="status" className={`text-xs ${firestoreCheck==='ready'?'text-emerald-800':'text-amber-800'}`}>{firestoreMessage}</p>}
           </div>
-          {connection && <PersonalClassFolders connection={connection} session={session} showToast={showToast}/>}
+          {connection && <PersonalClassFolders connection={connection} session={session} showToast={showToast} onFolderAdded={onStorageChanged}/>}
           {progress && <p role="status" className="text-xs font-semibold text-indigo-700">{progress}</p>}
           <p className="border-t border-amber-200 bg-amber-50 rounded-lg p-3 text-xs text-amber-900 leading-relaxed break-keep">
             프로젝트를 생성한 뒤에는 데이터베이스와 학생 접근 권한이 올바르게 설정됐는지 확인해야 합니다. 설정을 마치지 않은 프로젝트에 학생 자료를 저장하지 마세요.
@@ -1657,6 +1644,8 @@ function TeacherFirebaseSetup({ session, showToast }) {
 }
 
 function TeacherWorkspace({ session, db, setDb, showToast }) {
+  const [storageRevision,setStorageRevision]=useState(0);
+  const refreshPersonalStorage=()=>setStorageRevision(v=>v+1);
   const [selectedNewspaperId, setSelectedNewspaperId] = useState(null);
   const [addCount, setAddCount] = useState(1);
   const [addingNewspapers,setAddingNewspapers] = useState(false);
@@ -1827,8 +1816,8 @@ function TeacherWorkspace({ session, db, setDb, showToast }) {
         <h1 className="text-2xl font-extrabold text-slate-900">{session.name}의 신문 제작실</h1>
         <p className="text-sm text-slate-600">개인 Firebase 연결을 확인하고 학년도·학급 보관함을 만든 뒤 신문사를 발급하세요. 이전 시험 신문사와 기사는 이동하지 않습니다.</p>
       </div>
-      <TeacherFirebaseSetup session={session} showToast={showToast}/>
-      <PersonalNewspapersPanel session={session} showToast={showToast}/>
+      <TeacherFirebaseSetup session={session} showToast={showToast} onStorageChanged={refreshPersonalStorage}/>
+      <PersonalNewspapersPanel key={storageRevision} session={session} showToast={showToast}/>
     </div>
   );
 
