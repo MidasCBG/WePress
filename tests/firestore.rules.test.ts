@@ -14,6 +14,7 @@ import {createNewspaperSlots,assignArticle,vacateSlot,restoreReserved,slotArticl
 import {validateMastheadLogo,MAX_MASTHEAD_LOGO_CHARS} from '../src/lib/personalDesign';
 import {setPersonalStudentEditor,submitEditorProposal,swapEditorSlots,readEditorProposal,applyEditorProposal,dismissEditorProposal} from '../src/lib/personalEditorDelegation';
 import {electSelfAsEditor,transferEditor,beginEditorSession,commitEditorDesign,editingIsActive,normalizeSharedView} from '../src/lib/personalEditorWorkspace';
+import {editorDraftKey,parseEditorDraft,EDITOR_DRAFT_FORMAT,EDITOR_DRAFT_LIFETIME_MS} from '../src/lib/personalEditorDraft';
 import {articleRevisionToken,saveMyPersonalArticle,getMyPersonalArticle} from '../src/lib/personalStudent';
 import {listStudentInvitations,revokeStudentInvitation} from '../src/lib/personalInvitations';
 import {createPersonalSurvey,listPersonalSurveys,getMySurveyAnswer,submitMySurveyAnswer,listTeacherSurveyResults,setSurveyActive,validateSurvey} from '../src/lib/personalSurveys';
@@ -899,4 +900,23 @@ test('student editor uses one final save to publish design and end editing statu
   await assert.rejects(()=>commitEditorDesign(watcher,publicPreview,slots,design,fresh.version,1));
   await assert.rejects(()=>commitEditorDesign(editor,publicPreview,slots,design,fresh.version,0),/다른 화면/);
   assert.equal((await getDoc(designRef)).data()?.revision,1);
+});
+
+test('editor draft recovery is scoped by student and exact published layout version',()=>{
+  const identity={projectId:'firebase-project',teacherUid:'teacher-1',
+    paperId:'paper-1',editorUid:'student-1'};
+  const slots=createNewspaperSlots(4);
+  const design=defaultDesign('6학년 신문');
+  const savedAt=Date.now()-4000;
+  const raw=JSON.stringify({format:EDITOR_DRAFT_FORMAT,...identity,savedAt,
+    baseVersion:4,committedRevision:2,slots,design});
+  assert.equal(parseEditorDraft(raw,identity,4,2).reason,'ok');
+  assert.equal(parseEditorDraft(raw,{...identity,editorUid:'student-2'},4,2).reason,'invalid');
+  assert.equal(parseEditorDraft(raw,{...identity,paperId:'paper-2'},4,2).reason,'invalid');
+  assert.equal(parseEditorDraft(raw,identity,5,2).reason,'outdated');
+  assert.equal(parseEditorDraft(raw,identity,4,3).reason,'outdated');
+  assert.equal(parseEditorDraft(raw,identity,4,2,savedAt+EDITOR_DRAFT_LIFETIME_MS+1).reason,'invalid');
+  assert.equal(parseEditorDraft('{not-json',identity,4,2).reason,'invalid');
+  assert.equal(parseEditorDraft(null,identity,4,2).reason,'missing');
+  assert.notEqual(editorDraftKey(identity),editorDraftKey({...identity,editorUid:'student-2'}));
 });
