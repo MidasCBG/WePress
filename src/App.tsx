@@ -475,6 +475,12 @@ export default function App() {
 
       {/* 메인 콘텐츠 영역 */}
       <main className="flex-1 flex flex-col">
+        {!LIVE_API_ENABLED && (
+          <div role="status" className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-amber-900 text-xs font-bold break-keep">
+            현재는 시연 모드입니다. 교사·학생 간 신문사 정보, 참여 명단, 기사와 발간 상태는 다른 기기와 공유되지 않습니다.
+            실제 학급 공동 사용은 Cloudflare D1 공유 서버를 연결한 뒤 가능합니다.
+          </div>
+        )}
         {selectedModule !== 'NEWSPAPER' ? (
           <FutureModulePlaceholder
             module={selectedModule}
@@ -2118,6 +2124,7 @@ function StudentClassLobby({ session, setSession, db, setDb, showToast }) {
 
   // 현재 학생의 학년(또는 학년+학급) 범위에 맞게 공개된 발급 신문사 목록 조회
   const visibleIssuedNewspapers = db.newspapers.filter((np) => {
+    if(LIVE_API_ENABLED && !np.code) return false;
     if (np.schoolId !== session.schoolId) return false;
     const scope = np.targetScope;
     if (!scope) return false;
@@ -3958,15 +3965,15 @@ function UserGuideModal({ onClose, showToast }) {
     {
       id: 'PART4',
       badge: 'PART 04 · 확정 · 교사 검토 · 저장',
-      title: '4. 전원 확정 후 발간 요청, 교사 포스트잇 메모 & 저장',
+      title: '4. 발간 요청 → 교사 최종 수정 → 최종 발간 및 편집본 저장',
       accent: 'text-purple-700',
       badgeBg: 'bg-purple-100 text-purple-800',
       summary: (
         <>
-          <strong className="text-emerald-700 font-extrabold">모둠원 전원이 [내 지면 확정]</strong>을 누르면 편집장 상단의{' '}
+          <strong className="text-emerald-700 font-extrabold">모둠원 전원이 [내 지면 확정]</strong>을 누르면 편집장 상단의{' '
           <strong className="text-amber-700 font-extrabold">[발간 요청]</strong> 버튼이 활성화됩니다.
           <br />• <strong className="text-purple-700 font-bold">교사 검토 및 수정 요청:</strong> 발간 요청이 되면 학생 쓰기가 잠기고, 교사는{' '}
-          <span className="text-amber-700 font-bold">지면 특정 위치를 클릭해 포스트잇 메모와 연결선</span>을 달아 수정 요청을 보낼 수 있습니다.
+          <span className="text-amber-700 font-bold">지면 특정 위치를 클릭해 포스트잇 메모와 연결선</span>을 달아 수정 요청을 보낼 수 있습니다. 교사가 기사 제목·본문과 지면 위치·크기를 직접 수정한 뒤 [교사 최종 발간]을 실행하면 학생 화면에서도 발간 완료 상태를 확인합니다(공유 서버 연동 시).
           <br />• <strong className="text-stone-900 font-bold">최종 저장:</strong> 편집장은 로컬(PNG/JPG/PDF)로, 교사는 로컬 및{' '}
           <span className="text-emerald-700 font-bold">Google Drive</span> 저장 버튼이 표시되지만, 현재는 시연용으로 완료 알림만 나타납니다. 실제 파일 생성 및 Drive 연동은 아직 구현되지 않았습니다.
         </>
@@ -3988,9 +3995,9 @@ function UserGuideModal({ onClose, showToast }) {
           <path d="M282 47 L300 47" stroke="#64748b" strokeWidth="2" />
 
           <rect x="305" y="16" width="103" height="62" rx="8" fill="#1c1917" />
-          <text x="315" y="36" fill="#fcd34d" fontSize="9" fontWeight="bold">③ 저장 버튼(시연)</text>
-          <text x="315" y="51" fill="#e7e5e4" fontSize="8">파일 출력 미연결</text>
-          <text x="315" y="65" fill="#6ee7b7" fontSize="8">Drive 연동 준비 중</text>
+          <text x="315" y="36" fill="#fcd34d" fontSize="9" fontWeight="bold">③ 이미지·편집본 저장</text>
+          <text x="315" y="51" fill="#e7e5e4" fontSize="8">PNG / PDF / JSON</text>
+          <text x="315" y="65" fill="#6ee7b7" fontSize="8">Drive OAuth 동의 후 이용</text>
 
           <rect x="12" y="92" width="396" height="68" rx="10" fill="#fffbeb" stroke="#fde68a" />
           <text x="24" y="112" fill="#92400e" fontSize="9.5" fontWeight="bold">
@@ -4076,11 +4083,11 @@ function UserGuideModal({ onClose, showToast }) {
     <ul>
       <li><span class="hl-green">모둠원 전원이 [내 지면 확정]</span>을 완료해야 편집장의 <span class="hl-amber">[발간 요청]</span> 버튼이 활성화됩니다.</li>
       <li>발간 요청 후 교사는 지면의 특정 위치를 클릭해 <span class="hl-amber">포스트잇 메모와 연결선</span>을 달아 수정 요청을 보낼 수 있습니다.</li>
-      <li>최종 완성된 지면은 편집장이 로컬(PNG/JPG/PDF)로, 교사가 로컬 및 <span class="hl-green">Google Drive</span> 저장 버튼을 볼 수 있지만, 현재 버튼은 실제 파일을 생성하거나 업로드하지 않고 완료 알림만 표시합니다. 파일 출력 및 Drive 저장은 추후 구현 예정입니다.</li>
+      <li>교사는 발간 요청을 받은 후 기사 제목·본문과 지면 위치·크기를 수정하고 <strong>[교사 최종 발간]</strong>을 누를 수 있습니다. 발간 상태는 공유 서버를 연결한 경우 학생에게 전달됩니다.</li><li>교사 지면 검토 화면에서 <strong>PNG·PDF 이미지</strong>와 <strong>편집 가능한 WePress JSON</strong> 파일을 다운로드할 수 있습니다. Google Drive에는 편집본을 저장하고 다시 불러올 수 있으며, Drive API 활성화·파일 접근 권한이 필요합니다.</li>
     </ul>
   </div>
 
-  <div class="card" style="background:#fffbeb;border-color:#fcd34d;"><strong>현재 기능 상태:</strong> 나이스 학교 검색 및 Google 계정 선택은 실제 외부 서비스와 연결됩니다(관리자 설정 필요). 반면 여러 기기 간 실시간 공동 작업·영구 저장·실제 파일 생성·Google Drive 업로드는 아직 구현되지 않은 시연 기능입니다. 실제 파일을 다운로드하지 않았는데 표시되는 완료 알림은 저장 성공이 아닙니다.</div>
+  <div class="card" style="background:#fffbeb;border-color:#fcd34d;"><strong>현재 기능 상태:</strong> 나이스 학교 검색과 Google 계정 선택은 실제 외부 서비스로 연결됩니다. 교사 검토 화면에서는 PNG/PDF 지면 및 편집 가능한 JSON을 내보내거나 JSON을 다시 열 수 있습니다. Google Drive에는 편집본을 저장·불러올 수 있으나 Drive API 활성화와 접근 권한 승인이 필요합니다. 여러 기기 간 신문사 공유 및 최종 발간 알림은 Cloudflare D1 서버를 구성하고 연결한 뒤에만 작동합니다.</div>
   <div class="footer">기리공작소 · WePress (위프레스) v1.1.0 사용자 가이드</div>
 </body>
 </html>`;
@@ -4142,9 +4149,9 @@ function UserGuideModal({ onClose, showToast }) {
 
         {/* 기능 상태를 명확하게 알리는 공통 안내 */}
         <div className="px-6 py-3 border-b border-amber-200 bg-amber-50 text-xs text-amber-950 leading-relaxed break-keep">
-          <strong>현재는 기능 시연용 버전입니다.</strong> 나이스 학교 검색 및 Google 계정 선택 화면은 실제 서비스와 연결되지만,
-          신문 데이터의 여러 기기 간 공유·실시간 동기화, 파일 출력과 Google Drive 저장은 아직 서버 연동이 완료되지 않았습니다.
-          화면에 표시되는 저장 완료 알림이 실제 파일 저장을 의미하지는 않습니다.
+          <strong>연동 상태 안내:</strong> 나이스 학교 검색과 Google 계정 선택은 외부 서비스로 연결됩니다.
+          교사 검토 화면의 PNG/PDF 내보내기, 편집본(JSON) 저장·복원, Google Drive 편집본 저장·불러오기는 구현했습니다.
+          다만 Cloudflare D1 공유 서버가 설정되지 않았다면 교사·학생 데이터 및 발간 완료 상태는 서로 다른 기기에 전달되지 않습니다.
         </div>
         {/* 파트 필터 탭 바 */}
         <div className="bg-slate-100 px-6 py-2.5 border-b border-slate-200 flex items-center gap-1.5 overflow-x-auto shrink-0">
