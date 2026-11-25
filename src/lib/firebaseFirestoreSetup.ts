@@ -91,18 +91,28 @@ service cloud.firestore {
         allow list, delete: if teacher();
         allow create: if teacher() || (hasPaperAccess(paperId)
           && paperEditable(paperId) && editorCandidate(paperId,request.auth.uid)
-          && request.resource.data.keys().hasOnly(['editorUid','updatedAt'])
-          && request.resource.data.keys().hasAll(['editorUid','updatedAt'])
+          && request.resource.data.keys().hasOnly(['editorUid','editingUntil','updatedAt'])
+          && request.resource.data.keys().hasAll(['editorUid','editingUntil','updatedAt'])
           && request.resource.data.editorUid == request.auth.uid
+          && request.resource.data.editingUntil == timestamp.date(1970,1,1)
           && request.resource.data.updatedAt == request.time);
         allow update: if teacher() || (hasPaperAccess(paperId)
           && paperEditable(paperId)
           && resource.data.editorUid == request.auth.uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['editorUid','updatedAt'])
-          && request.resource.data.editorUid is string
-          && request.resource.data.editorUid != request.auth.uid
-          && editorCandidate(paperId,request.resource.data.editorUid)
-          && request.resource.data.updatedAt == request.time);
+          && request.resource.data.keys().hasOnly(['editorUid','editingUntil','updatedAt'])
+          && request.resource.data.keys().hasAll(['editorUid','editingUntil','updatedAt'])
+          && request.resource.data.updatedAt == request.time
+          && (
+            (request.resource.data.editorUid != request.auth.uid
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['editorUid','editingUntil','updatedAt'])
+              && editorCandidate(paperId,request.resource.data.editorUid)
+              && request.resource.data.editingUntil == timestamp.date(1970,1,1))
+            ||
+            (request.resource.data.editorUid == request.auth.uid
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['editingUntil','updatedAt'])
+              && request.resource.data.editingUntil is timestamp
+              && request.resource.data.editingUntil <= request.time + duration.value(21,'m'))
+          ));
       }
       match /editorViews/{paperId} {
         function currentEditor() {
