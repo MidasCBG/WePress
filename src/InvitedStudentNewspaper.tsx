@@ -1,0 +1,84 @@
+import React,{useEffect,useState} from 'react';
+import { BookOpen, CheckCircle2, LogIn, Save } from 'lucide-react';
+import {
+  claimPersonalInvitation,getMyPersonalArticle,saveMyPersonalArticle,
+  type StudentPersonalContext
+} from './lib/personalStudent';
+
+export default function InvitedStudentNewspaper({encoded}:{encoded:string}){
+  const [ctx,setCtx]=useState<StudentPersonalContext|null>(null);
+  const [title,setTitle]=useState('');
+  const [content,setContent]=useState('');
+  const [submitted,setSubmitted]=useState(false);
+  const [error,setError]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [loading,setLoading]=useState(true);
+  useEffect(()=>{
+    let disposed=false;
+    (async()=>{
+      try{
+        const result=await claimPersonalInvitation(encoded);
+        const article=await getMyPersonalArticle(result);
+        if(disposed)return;
+        setCtx(result);
+        setTitle(article?.title||'');
+        setContent(article?.content||'');
+        setSubmitted(article?.submitted||false);
+      }catch(e:any){if(!disposed)setError(e?.message||'학생 접속에 실패했습니다.');}
+      finally{if(!disposed)setLoading(false);}
+    })();
+    return ()=>{disposed=true;};
+  },[encoded]);
+  const save=async(final:boolean)=>{
+    if(!ctx||busy)return;
+    setBusy(true);setError('');
+    try{
+      await saveMyPersonalArticle(ctx,{title,content,submitted:final});
+      setSubmitted(final);
+    }catch(e:any){setError(e?.message||'저장에 실패했습니다.');}
+    finally{setBusy(false);}
+  };
+  return <main className="min-h-screen bg-stone-100 p-4 sm:p-8">
+    <div className="mx-auto max-w-3xl rounded-3xl bg-white shadow-lg border border-stone-200 overflow-hidden">
+      <header className="bg-stone-900 text-white p-6 flex items-center gap-3">
+        <BookOpen className="w-7 h-7 text-amber-400"/>
+        <div>
+          <h1 className="text-xl font-extrabold">WePress · 초대받은 기자</h1>
+          <p className="text-xs text-stone-300 mt-1">교사가 발급한 개인 신문사 초대 링크로 접속합니다.</p>
+        </div>
+      </header>
+      <div className="p-6 space-y-4">
+        {loading && <p role="status" className="text-slate-600">초대 확인 및 자료 불러오는 중…</p>}
+        {error && <p role="alert" className="rounded-lg bg-rose-50 text-rose-800 p-3 text-sm">{error}</p>}
+        {ctx && <>
+          <p className="text-xs flex items-center gap-2 text-emerald-700 font-bold">
+            <CheckCircle2 className="w-4 h-4"/> 교사가 승인한 신문사 접속 완료
+          </p>
+          <label className="block text-sm font-bold text-slate-800">기사 제목
+            <input value={title} onChange={e=>setTitle(e.target.value)} maxLength={200}
+              className="mt-1 block w-full rounded-xl border border-slate-300 p-3 text-base" placeholder="기사 제목을 입력하세요"/>
+          </label>
+          <label className="block text-sm font-bold text-slate-800">기사 본문
+            <textarea value={content} onChange={e=>setContent(e.target.value)} rows={13}
+              className="mt-1 block w-full rounded-xl border border-slate-300 p-3 text-sm leading-relaxed"
+              placeholder="자신의 기사를 작성하세요"/>
+          </label>
+          <div className="flex flex-wrap gap-2 items-center">
+            <button type="button" disabled={busy||!title.trim()}
+              onClick={()=>save(false)}
+              className="inline-flex items-center gap-2 rounded-xl border border-indigo-300 bg-white text-indigo-900 px-5 py-2.5 text-sm font-bold disabled:opacity-40">
+              <Save className="w-4 h-4"/> 임시 저장
+            </button>
+            <button type="button" disabled={busy||!title.trim()}
+              onClick={()=>save(true)}
+              className="inline-flex items-center gap-2 rounded-xl bg-indigo-900 text-white px-5 py-2.5 text-sm font-bold disabled:opacity-40">
+              <LogIn className="w-4 h-4"/> 기사 제출
+            </button>
+            {submitted&&<span className="text-xs font-bold text-emerald-700">기사 제출 기록 있음</span>}
+          </div>
+          <p className="text-xs text-slate-500">이 기자 화면은 개인 Firestore에 글을 저장합니다. 초대 링크를 사용한 브라우저의 익명 인증 계정에 연결되며, 다른 브라우저에서는 이어쓰기를 보장하지 않습니다. 사진·지면 공동 편집은 아직 연결되지 않았습니다.</p>
+        </>}
+      </div>
+    </div>
+  </main>;
+}
