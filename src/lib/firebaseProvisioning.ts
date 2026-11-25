@@ -14,7 +14,7 @@ export type FirebaseConnection = {
   status: 'SETUP_REQUIRED';
 };
 
-const managementScope = 'https://www.googleapis.com/auth/cloud-platform';
+const managementScope = 'openid email profile https://www.googleapis.com/auth/cloud-platform';
 
 function ensureProjectId(projectId: string) {
   const cleaned = projectId.toLowerCase().trim();
@@ -60,6 +60,13 @@ function waitForGoogleOAuth(clientId: string): Promise<string> {
   });
 }
 
+async function confirmGoogleAccount(token:string,ownerSub:string) {
+  const response=await fetch('https://www.googleapis.com/oauth2/v3/userinfo',{headers:{Authorization:'Bearer '+token}});
+  if(!response.ok)throw Error('Google 계정 확인에 실패했습니다.');
+  const profile=await response.json();
+  if(profile.sub!==ownerSub)throw Error('프로젝트 관리 권한을 승인한 Google 계정이 WePress 로그인 계정과 다릅니다.');
+}
+
 async function googleApi(token: string, url: string, method='GET', body?: unknown): Promise<any> {
   const res = await fetch(url, {
     method,
@@ -97,6 +104,7 @@ export async function connectExistingTeacherFirebase(args:{
   const progress=(message:string)=>args.onProgress?.(message);
   progress('Google Cloud 프로젝트 권한 확인');
   const token=await waitForGoogleOAuth(args.clientId);
+  await confirmGoogleAccount(token,args.ownerSub);
   // Check actual project access with an authenticated Google Cloud request.
   await googleApi(token,'https://cloudresourcemanager.googleapis.com/v3/projects/'+projectId);
   progress('기존 Firebase 프로젝트 확인');
@@ -127,6 +135,7 @@ export async function startTeacherFirebaseSetup(args: {
   const progress=(s:string)=>args.onProgress?.(s);
   progress('Google 프로젝트 관리 권한 승인 대기');
   const token = await waitForGoogleOAuth(args.clientId);
+  await confirmGoogleAccount(token,args.ownerSub);
 
   progress('교사 소유 Google Cloud 프로젝트 생성');
   const result=await googleApi(token,'https://cloudresourcemanager.googleapis.com/v3/projects','POST',{
