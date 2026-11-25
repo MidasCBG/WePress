@@ -241,7 +241,7 @@ function generateUniqueSchoolCodes(existingNewspapers, schoolId, count) {
 // 3. 메인 애플리케이션 컴포넌트
 // ============================================================================
 
-export default function App({teacherEntry=false}:{teacherEntry?:boolean}={}) {
+export default function App({onClassroomJoin}:{onClassroomJoin?:(entry:{schoolId:string;schoolName:string;grade:number;classNum:number;name:string})=>Promise<void>}={}) {
   // 전역 상태 (DB 역할)
   const [db, setDb] = useState(LIVE_API_ENABLED ? {
     newspapers:[],articles:[],surveys:[],classLobbyStudents:[]
@@ -557,7 +557,7 @@ export default function App({teacherEntry=false}:{teacherEntry?:boolean}={}) {
           />
         ) : !session ? (
           <OnboardingLanding
-            teacherEntry={teacherEntry}
+            onClassroomJoin={onClassroomJoin}
             db={db}
             setDb={setDb}
             onCompleteSession={(newSession) => {
@@ -785,7 +785,7 @@ function GoogleAccountSignIn({ onAuthenticated, onError }) {
   return <div ref={buttonRef} aria-label="Google 계정으로 로그인" className="min-h-[40px] flex items-center" />;
 }
 
-function OnboardingLanding({ db, setDb, onCompleteSession, showToast, teacherEntry=false }) {
+function OnboardingLanding({ db, setDb, onCompleteSession, showToast, onClassroomJoin }) {
   const [schoolQuery, setSchoolQuery] = useState('');
   const [remoteSchools, setRemoteSchools] = useState([]);
   const [schoolSearchState, setSchoolSearchState] = useState('idle');
@@ -829,7 +829,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast, teacherEnt
   const [submittedQuery, setSubmittedQuery] = useState('');
   const [selectedSchool, setSelectedSchool] = useState(null);
   const [schoolDropdownOpen, setSchoolDropdownOpen] = useState(false);
-  const [role, setRole] = useState(teacherEntry?'TEACHER':'STUDENT'); // 학급 입장에서는 교사 화면을 우선 표시
+  const [role, setRole] = useState('STUDENT'); // 학생 기본 선택, 교사는 동일한 랜딩 페이지에서 전환
   const [userName, setUserName] = useState('');
 
   // 교사 전용 설정 상태 (학년·학급·교과 기본 미선택)
@@ -876,7 +876,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast, teacherEnt
   const [studentGrade, setStudentGrade] = useState('');
   const [studentClass, setStudentClass] = useState('');
   const [recoveryCodeInput,setRecoveryCodeInput] = useState('');
-  const [personalInviteUrl,setPersonalInviteUrl]=useState('');
+  const [classroomJoinBusy,setClassroomJoinBusy]=useState(false);
 
   const activeQuery = (submittedQuery || schoolQuery).trim();
   const filteredSchools = activeQuery.length >= 2 ? remoteSchools : [];
@@ -1045,7 +1045,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast, teacherEnt
             <span className="block"><span className="text-amber-300">한 장의 신문</span>이 됩니다</span>
           </h1>
           <p className="text-stone-300 text-sm leading-relaxed">
-            선생님이 학교·학급별 신문사를 만든 뒤 개인 초대 링크와 4자리 코드를 안내하면, 학생들이 각 신문사에 입장해 기사를 쓰고 편집할 수 있습니다.
+            선생님이 학교·학급별 신문사를 만들면, 학생은 학교·학년·반과 이름으로 입장합니다. 모둠별 신문사 코드를 입력하거나 개인 신문을 배정받아 기사를 쓰고 편집할 수 있습니다.
           </p>
 
           <div className="space-y-3 pt-2 border-t border-stone-800 text-xs text-stone-300">
@@ -1059,15 +1059,14 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast, teacherEnt
             </div>
             <div className="flex items-start gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-              <span>학생 초대와 코드 확인 → 기사 제출 → 편집장 저장·공유 → 교사 발간</span>
+              <span>학급 입장·모둠 코드 또는 개인 배정 → 기사 제출 → 편집장 저장·공유 → 교사 발간</span>
             </div>
           </div>
         </div>
 
         {/* 오른쪽 입장 폼 */}
         <div className="lg:col-span-7 bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-6">
-          {role==='TEACHER' && (<>
-          {/* 1단계: 학교 검색 및 선택 */}
+          {/* 1단계: 학생과 교사가 공통으로 학교 검색 및 선택 */}
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-1">
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
@@ -1163,13 +1162,12 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast, teacherEnt
 
           </div>
 
-          </>)}
           {/* 2단계: 역할 선택 (기본: 학생) */}
           <div className="space-y-2">
             <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-              {teacherEntry?'교사 정보 입력':'2단계 · 역할 선택 및 이름 입력'}
+              2단계 · 역할 선택 및 이름 입력
             </label>
-            <div className={teacherEntry?'hidden':'grid grid-cols-2 gap-3'}>
+            <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
                 onClick={() => setRole('STUDENT')}
@@ -1370,39 +1368,64 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast, teacherEnt
                   title={!googleAuthed ? 'Google 계정 인증 완료 후 작업실에 입장할 수 있습니다.' : '개인 Firebase 신문 제작실로 입장합니다.'}
                   className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-amber-300 font-extrabold text-sm shadow-sm flex items-center justify-center gap-2 whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
                 >
-                  개인 신문 제작실 열기
+                  신문 제작실 열기
                   <ChevronRight className="w-4 h-4 shrink-0" />
                 </button>
               </div>
             </form>
           ) : (
-            <form className="space-y-4 pt-2 border-t border-slate-100" onSubmit={e=>{
+            <form className="space-y-4 pt-2 border-t border-slate-100" onSubmit={async e=>{
               e.preventDefault();
+              if(!selectedSchool){showToast('학교를 먼저 선택해 주세요.','error');return;}
+              if(!studentGrade||!studentClass){showToast('학년과 반을 선택해 주세요.','error');return;}
+              if(!userName.trim()){showToast('학생 이름을 입력해 주세요.','error');return;}
+              if(!onClassroomJoin){showToast('학급 입장 기능을 확인할 수 없습니다.','error');return;}
+              setClassroomJoinBusy(true);
               try{
-                const url=new URL(personalInviteUrl.trim());
-                if(url.origin!==location.origin||url.pathname!==location.pathname||
-                  !/^#join=[A-Za-z0-9_-]{16,2000}$/.test(url.hash))
-                  throw Error('WePress에서 발급한 개인 초대 링크를 입력해 주세요.');
-                location.assign(url.href);
+                await onClassroomJoin({
+                  schoolId:selectedSchool.id,schoolName:selectedSchool.name,
+                  grade:Number(studentGrade),classNum:Number(studentClass),
+                  name:userName.trim()
+                });
               }catch(error){
-                showToast(error?.message||'올바른 개인 초대 링크를 입력해 주세요.','error');
-              }
+                showToast('학급 입장 실패: '+(error?.message||'교사에게 학급 등록을 확인해 주세요.'),'error');
+              }finally{setClassroomJoinBusy(false);}
             }}>
-              <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-4 space-y-2">
-                <h3 className="font-extrabold text-indigo-950">학생 신문사 입장</h3>
-                <p className="text-sm text-indigo-900 break-keep">
-                  선생님이 전달한 개인 초대 링크로 접속한 뒤 학교·학년·반과 신문사 4자리 코드를 확인합니다.
-                  이전 시험용 기사나 이어하기 코드는 이 새 신문사로 이전하지 않습니다.
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 space-y-1">
+                <h3 className="font-extrabold text-emerald-950">학생 학급 입장</h3>
+                <p className="text-sm text-emerald-900 break-keep">
+                  학교를 선택한 뒤 학년·반과 이름을 입력하세요. 모둠 신문은 4자리 코드로, 1인 1신문은 선생님의 배정으로 바로 시작합니다.
                 </p>
               </div>
-              <label className="block text-xs font-bold text-slate-700">선생님이 발급한 개인 초대 링크
-                <input type="url" value={personalInviteUrl} onChange={e=>setPersonalInviteUrl(e.target.value)}
-                  placeholder="https://midascbg.github.io/WePress/#join=..."
-                  required autoComplete="off" spellCheck={false}
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block text-xs font-bold text-slate-700">학년
+                  <select value={studentGrade} onChange={e=>setStudentGrade(e.target.value)} required
+                    className="block mt-2 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm">
+                    <option value="">학년 선택</option>
+                    {[1,2,3,4,5,6].map(n=><option key={n} value={n}>{n}학년</option>)}
+                  </select>
+                </label>
+                <label className="block text-xs font-bold text-slate-700">반
+                  <select value={studentClass} onChange={e=>setStudentClass(e.target.value)} required
+                    className="block mt-2 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm">
+                    <option value="">반 선택</option>
+                    {Array.from({length:99},(_,i)=>i+1).map(n=><option key={n} value={n}>{n}반</option>)}
+                  </select>
+                </label>
+              </div>
+              <label className="block text-xs font-bold text-slate-700">학생 이름
+                <input value={userName} onChange={e=>setUserName(e.target.value)}
+                  maxLength={40} required placeholder="예: 홍길동"
+                  autoComplete="off"
                   className="block mt-2 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm"/>
               </label>
-              <p className="text-xs text-slate-500">초대 링크는 개인별로 발급됩니다. 4자리 신문사 코드만으로 학생 신원을 확인하거나 다른 교사의 신문사에 입장할 수 없습니다.</p>
-              <button type="submit" className="w-full rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm py-3">개인 신문사 입장하기</button>
+              <p className="text-xs text-slate-500">
+                학생 이름은 입장 명단 확인에 사용됩니다. 신문사 접근은 해당 학급의 코드 또는 교사 배정에 따라 제한됩니다.
+              </p>
+              <button type="submit" disabled={classroomJoinBusy||!selectedSchool||!studentGrade||!studentClass||!userName.trim()}
+                className="w-full min-h-[48px] rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-sm py-3 disabled:opacity-40">
+                {classroomJoinBusy?'학급 확인 중…':'우리 반 입장하기'}
+              </button>
             </form>
           )}
         </div>
