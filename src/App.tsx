@@ -1751,7 +1751,7 @@ function TeacherFirebaseSetup({ session, showToast }) {
               </button>
               <button type="button" disabled={busy||driveBusy} onClick={restoreLinkFromDrive}
                 className="rounded-lg bg-white border border-slate-300 px-4 py-2 text-slate-800 text-xs font-bold disabled:opacity-40">
-                다른 기기에서 연결 정보 불러오기
+                기존 저장 공간 불러오기 (새 기기 권장)
               </button>
             </div>
           </div>
@@ -4794,7 +4794,7 @@ function UserGuideModal({ onClose, showToast }) {
         <div className="px-6 py-3 border-b border-amber-200 bg-amber-50 text-xs text-amber-950 leading-relaxed break-keep">
           <strong>연동 상태 안내:</strong> 학생 기사는 입력 후 약 3초가 지나면 서버와 브라우저에 임시저장을 시도합니다. 서버가 연결되지 않을 때에는 작업본(JSON)을 내려받아 다음 수업에 다시 불러올 수 있습니다. 처음 학급에 접속하면 학생별 24자리 이어하기 코드가 발급되며, 다시 접속할 때 해당 코드를 입력해야 기존 작업을 찾습니다. 이미지 첨부는 1600px / 950KB 이하로 자동 최적화합니다. 나이스 학교 검색과 Google 계정 선택은 외부 서비스로 연결됩니다.
           교사 검토 화면의 PNG/PDF 내보내기, 편집본(JSON) 저장·복원, Google Drive 편집본 저장·불러오기는 구현했습니다.
-          다만 Cloudflare D1 공유 서버가 설정되지 않았다면 교사·학생 데이터 및 발간 완료 상태는 서로 다른 기기에 전달되지 않습니다.
+          신문사와 원고의 교사 개인 데이터베이스 연동은 현재 전환·검증 중입니다. 실제 학급 운영 전 권한 및 동기화 상태를 확인해 주세요.
         </div>
         {/* 파트 필터 탭 바 */}
         <div className="bg-slate-100 px-6 py-2.5 border-b border-slate-200 flex items-center gap-1.5 overflow-x-auto shrink-0">
