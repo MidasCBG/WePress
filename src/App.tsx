@@ -3939,7 +3939,7 @@ function UserGuideModal({ onClose, showToast }) {
           첫 화면에서 <strong className="text-indigo-700 font-extrabold">학교 이름 두 글자 이상</strong>을 입력하면 검색창 아래에 나이스 학교 목록이 드롭다운으로 표시됩니다. 목록에서 학교를 선택한 뒤 역할을 고릅니다.
           <br />• <strong className="text-stone-900 font-bold">교사:</strong>{' '}
           <span className="text-indigo-700 font-bold">담임교사(단일 학년·학급)</span> 또는{' '}
-          <span className="text-indigo-700 font-bold">교과교사(복수 학년 + 반 대신 교과 선택)</span>를 설정한 뒤 <strong>Google 공식 계정 선택 버튼</strong>을 눌러 인증을 완료합니다. 버튼에 계정 이름이 미리 보이는 것만으로는 로그인이 완료된 것이 아닙니다. 인증 완료 후 [신문 생성 및 코드 발급] 버튼이 활성화됩니다. (Google Cloud OAuth 클라이언트 ID 설정 필요)
+          <span className="text-indigo-700 font-bold">교과교사(복수 학년 + 반 대신 교과 선택)</span>를 설정한 뒤 <strong>Google 공식 계정 선택 버튼</strong>을 눌러 인증을 완료합니다. 버튼에 계정 이름이 미리 보이는 것만으로는 로그인이 완료된 것이 아닙니다. 실제 인증이 완료되면 버튼 아래에 인증된 계정이 표시되고 [신문사 생성 및 코드 발급] 버튼이 활성화됩니다. 같은 탭의 새로고침에서는 인증 유효시간까지 로그인 상태가 유지되며, 이후에는 다시 Google 인증이 필요합니다. (Google Cloud OAuth 클라이언트 ID 설정 필요)
           <br />• <strong className="text-stone-900 font-bold">학생:</strong> 별도 로그인 없이{' '}
           <span className="text-emerald-700 font-bold">학년·학급·이름</span>으로 우리 반에 먼저 접속한 뒤,{' '}
           <span className="text-amber-700 font-bold">4자리 신문사 입장 코드</span>를 입력하거나{' '}
