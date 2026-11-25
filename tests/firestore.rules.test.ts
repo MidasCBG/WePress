@@ -17,6 +17,7 @@ import {electSelfAsEditor,transferEditor,beginEditorSession,commitEditorDesign,e
 import {editorDraftKey,parseEditorDraft,EDITOR_DRAFT_FORMAT,EDITOR_DRAFT_LIFETIME_MS} from '../src/lib/personalEditorDraft';
 import {normalizeNewspaperCode,confirmStudentNewspaperCode} from '../src/lib/personalJoinCode';
 import {preparePrintableNewspaper} from '../src/lib/personalPrint';
+import {measuredOverflow,inspectRenderedNewspaper,printOverflowMessage} from '../src/lib/personalPrintPreflight';
 import {articleRevisionToken,saveMyPersonalArticle,getMyPersonalArticle} from '../src/lib/personalStudent';
 import {listStudentInvitations,revokeStudentInvitation} from '../src/lib/personalInvitations';
 import {createPersonalSurvey,listPersonalSurveys,getMySurveyAnswer,submitMySurveyAnswer,listTeacherSurveyResults,setSurveyActive,validateSurvey} from '../src/lib/personalSurveys';
@@ -1000,4 +1001,28 @@ test('print model rejects invalid saved geometry and refuses duplicate stories',
   assert.throws(()=>preparePrintableNewspaper({...base,slots:illegal},{}),/좌표/);
   const repeated=slots.map(slot=>({...slot,articleId:'a'}));
   assert.throws(()=>preparePrintableNewspaper({...base,slots:repeated},{}),/두 번/);
+});
+
+test('actual A4 print preflight detects clipped masthead and newspaper articles',()=>{
+  assert.equal(measuredOverflow({clientWidth:200,scrollWidth:200,clientHeight:120,scrollHeight:121}),false);
+  assert.equal(measuredOverflow({clientWidth:200,scrollWidth:200,clientHeight:120,scrollHeight:145}),true);
+  assert.equal(measuredOverflow({clientWidth:200,scrollWidth:215,clientHeight:120,scrollHeight:120}),true);
+  const article=(id:string,overflow:boolean)=>({
+    clientWidth:300,scrollWidth:300,clientHeight:240,scrollHeight:overflow?295:240,
+    dataset:{printArticleId:id}
+  });
+  const root={
+    querySelector:(selector:string)=>selector==='.wepress-print-masthead'?{
+      clientWidth:600,scrollWidth:600,clientHeight:100,scrollHeight:114
+    }:null,
+    querySelectorAll:(selector:string)=>selector==='.wepress-print-tile'
+      ?[article('article-a',true),article('article-b',false)]:[]
+  } as unknown as Element;
+  const report=inspectRenderedNewspaper(root);
+  assert.equal(report.mastheadOverflow,true);
+  assert.deepEqual(report.articleIds,['article-a']);
+  assert.match(printOverflowMessage(report),/신문 헤드 영역/);
+  assert.match(printOverflowMessage(report),/1개 기사/);
+  assert.deepEqual(inspectRenderedNewspaper(null),{mastheadOverflow:false,articleIds:[]});
+  assert.equal(printOverflowMessage({mastheadOverflow:false,articleIds:[]}), '');
 });
