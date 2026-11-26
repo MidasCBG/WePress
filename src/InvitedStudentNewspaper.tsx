@@ -247,7 +247,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
     finally{setEditorBusy(false);}
   };
   const handover=async()=>{
-    if(!ctx||!accessReady||accessBlocked||!isEditor||editorBusy||!transferChoice)return;
+    if(!ctx||!accessReady||accessBlocked||!isEditor||editorBusy||!transferChoice||editing)return;
     setEditorBusy(true);setEditorError('');setEditorNotice('');
     try{
       const sender=classmates.find(item=>item.uid===ctx.uid);
@@ -550,6 +550,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             {isEditor&&!published&&<div className="space-y-2 rounded-lg border p-3">
               <p className="text-xs font-semibold">다른 학생에게 편집장 권한 넘기기</p>
               <p className="text-[11px] text-slate-500">같은 신문사에서 기사를 제출한 친구를 선택하세요. 친구가 수락해야 권한이 넘어갑니다.</p>
+              {editing&&<p className="text-xs font-semibold text-amber-800">현재 편집 중입니다. 지면을 먼저 저장 및 공유한 뒤 권한을 넘겨 주세요.</p>}
               {transferRequest?.status==='PENDING'&&transferRequest.fromUid===ctx.uid&&
                 <p role="status" className="bg-amber-50 p-2 rounded text-xs text-amber-900">
                   {transferRequest.toName} 학생의 응답을 기다리는 중입니다.
@@ -559,7 +560,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
                   item.status==='APPROVED'&&item.name)
                   .sort((a,b)=>a.name.localeCompare(b.name,'ko'))
                   .map(item=><button type="button" key={item.uid}
-                    disabled={editorBusy||publicationRequested||transferRequest?.status==='PENDING'}
+                    disabled={editorBusy||editing||publicationRequested||transferRequest?.status==='PENDING'}
                     onClick={()=>setTransferChoice({uid:item.uid,name:item.name})}
                     className="border border-indigo-200 bg-indigo-50 text-indigo-900 rounded-lg px-3 py-2 text-sm font-bold disabled:opacity-40">
                     {item.name}
