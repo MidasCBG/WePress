@@ -16,7 +16,7 @@ const validEntry=(raw:string):number|null=>{
   const trimmed=raw.trim().replace(/,/g,'');
   if(trimmed==='')return null;
   const value=Number(trimmed);
-  return /^\\d+(?:\\.\\d+)?$/.test(trimmed)&&Number.isFinite(value)&&value>=0?value:NaN;
+  return /^\d+(?:\.\d+)?$/.test(trimmed)&&Number.isFinite(value)&&value>=0?value:NaN;
 };
 const pstDay=()=>new Intl.DateTimeFormat('en-CA',{
   timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'
