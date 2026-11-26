@@ -1,9 +1,8 @@
 import React,{useEffect,useState} from 'react';
-import {collection,onSnapshot} from 'firebase/firestore';
 import {BarChart3,Plus,RefreshCcw,X,CheckCircle2,Download} from 'lucide-react';
 import type {StudentPersonalContext} from './lib/personalStudent';
 import {
-  watchClassSurveys,watchOwnSurveyReply,watchClassSurveyReplies,classSurveyFolder,
+  watchClassSurveys,watchOwnSurveyReply,watchClassSurveyReplies,
   createClassSurvey,submitClassSurvey,closeClassSurvey,aggregateClassSurvey,
   type ClassSurvey,type ClassSurveyQuestion,type ClassSurveyAnswer,type ClassSurveyResponse,type SurveyAudience
 } from './lib/studentClassSurveys';
@@ -20,7 +19,6 @@ export default function StudentClassSurveys({ctx,disabled,onChartReady}:{
   const [surveys,setSurveys]=useState<ClassSurvey[]>([]);
   const [ownReplies,setOwnReplies]=useState<Record<string,boolean>>({});
   const [replies,setReplies]=useState<Record<string,ClassSurveyResponse[]>>({});
-  const [classRoster,setClassRoster]=useState<Array<{id:string;name:string;status:string}>>([]);
   const [active,setActive]=useState<ClassSurvey|null>(null);
   const [answers,setAnswers]=useState<Record<string,ClassSurveyAnswer>>({});
   const [compose,setCompose]=useState(false);
@@ -34,16 +32,8 @@ export default function StudentClassSurveys({ctx,disabled,onChartReady}:{
   const [graphQuestions,setGraphQuestions]=useState<Record<string,string>>({});
   useEffect(()=>{
     if(!ctx.classroom)return;
-    return watchClassSurveys(ctx,setSurveys,e=>setError('설문 목록 동기화 실패: '+e.message));
+    return watchClassSurveys(ctx,setSurveys,e=>setError(e.message.includes('permission')?'설문 권한을 확인할 수 없습니다. 선생님이 Firebase 보안 규칙 최신 버전을 적용해야 합니다.':'설문 목록 동기화 실패: '+e.message));
   },[ctx.db,ctx.uid,ctx.paperId,ctx.classroom?.year,ctx.classroom?.classNum]);
-  useEffect(()=>{
-    if(!ctx.classroom)return;
-    const folderId=classSurveyFolder(ctx);
-    return onSnapshot(collection(ctx.db,'teachers',ctx.link.teacherUid,'classLobbies',folderId,'students'),
-      snapshot=>setClassRoster(snapshot.docs.map(d=>({
-        id:d.id,name:String(d.data().name||''),status:String(d.data().status||'')
-      }))),error=>setError('응답 대상 명단 동기화 실패: '+error.message));
-  },[ctx.db,ctx.uid,ctx.link.teacherUid,ctx.classroom?.year,ctx.classroom?.grade,ctx.classroom?.classNum]);
   useEffect(()=>{
     const stops=surveys.map(survey=>survey.creatorUid===ctx.uid
       ? watchClassSurveyReplies(ctx,survey.id,list=>setReplies(old=>({...old,[survey.id]:list})),
