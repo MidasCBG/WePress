@@ -2,6 +2,7 @@ import React,{useEffect,useMemo,useState} from 'react';
 import type {StudentPersonalContext} from './lib/personalStudent';
 import type {ArticleChart} from './lib/personalArticleCharts';
 import type {ArticleImagePosition} from './lib/articleImagePositions';
+import {applyTypoPatches,createTypoPatch} from './lib/editorProofs';
 import type {EditorialArticle} from './lib/personalEditorial';
 import type {SharedPreview} from './lib/personalSharedPreview';
 import type {NewspaperSlot} from './lib/personalSlots';
@@ -24,6 +25,7 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
   const [design,setDesign]=useState<NewspaperDesign|null>(null);
   const [selected,setSelected]=useState<string|null>(null);
   const [currentPage,setCurrentPage]=useState(1);
+  const [proofText,setProofText]=useState('');
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
@@ -119,6 +121,36 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
     }}:old);
     setDirty(true);
   };
+  const changeTypeface=(articleId:string,face:string)=>{
+    if(!started||disabled)return;
+    setDesign(old=>old?{...old,faces:{...(old.faces||{}),[articleId]:face}}:old);
+    setDirty(true);
+  };
+  const changeInk=(articleId:string,ink:string)=>{
+    if(!started||disabled)return;
+    setDesign(old=>old?{...old,ink:{...(old.ink||{}),[articleId]:ink}}:old);
+    setDirty(true);
+  };
+  const proofArticle=()=>{
+    if(!started||disabled||!design||!selected)return;
+    const article=articles.find(a=>a.id===selected);
+    if(!article)return;
+    try{
+      const previous=applyTypoPatches(article.content,design.proofs?.[selected]||[]);
+      const patch=createTypoPatch(previous,proofText);
+      const updated=[...(design.proofs?.[selected]||[]),patch];
+      applyTypoPatches(article.content,updated);
+      setDesign(old=>old?{...old,proofs:{...(old.proofs||{}),[selected]:updated}}:old);
+      setDirty(true);
+      setNotice('짧은 오타 수정만 임시 적용했습니다. 문장 축약이나 이미지 위치 변경은 기자에게 수정 요청하세요.');
+    }catch(e:any){setError(e?.message||'이 변경은 오타 수정 범위를 벗어났습니다.');}
+  };
+  useEffect(()=>{
+    const article=articles.find(a=>a.id===selected);
+    if(!article){setProofText('');return;}
+    try{setProofText(applyTypoPatches(article.content,design?.proofs?.[article.id]||[]));}
+    catch{setProofText(article.content);}
+  },[selected,design?.proofs,preview?.baseVersion]);
   const changeFont=(articleId:string,size:number)=>{
     if(!started||disabled)return;
     setDesign(old=>old?{...old,fonts:{...old.fonts,[articleId]:size}}:old);
@@ -271,6 +303,46 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
             disabled={!started||busy||disabled} onChange={e=>changeFont(selected,Number(e.target.value))}
             className="w-full"/>
         </label>}
+        {selected&&slots.some(s=>s.articleId===selected)&&<div className="rounded-lg border bg-white p-3 space-y-2">
+          <h3 className="font-bold text-xs">선택 기사 서식·오타 수정</h3>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="text-xs">글꼴
+              <select value={design.faces?.[selected]||'sans-serif'}
+                disabled={!started||busy||disabled}
+                onChange={e=>changeTypeface(selected,e.target.value)}
+                className="block w-full mt-1 border p-2 rounded bg-white">
+                <option value="sans-serif">기본 고딕</option>
+                <option value="serif">기본 명조</option>
+                <option value="Noto Serif KR">나눔·본명조 계열</option>
+                <option value="Georgia">Georgia</option>
+                <option value="monospace">고정폭</option>
+              </select>
+            </label>
+            <label className="text-xs">글자색
+              <select value={design.ink?.[selected]||'#111827'}
+                disabled={!started||busy||disabled}
+                onChange={e=>changeInk(selected,e.target.value)}
+                className="block w-full mt-1 border p-2 rounded bg-white">
+                <option value="#111827">검정</option>
+                <option value="#1e3a8a">남색</option>
+                <option value="#7c2d12">갈색</option>
+                <option value="#14532d">초록</option>
+                <option value="#6b21a8">보라</option>
+                <option value="#be123c">진홍</option>
+              </select>
+            </label>
+          </div>
+          <label className="block text-xs">오타·문장부호만 고치기
+            <textarea rows={5} value={proofText} disabled={!started||busy||disabled}
+              onChange={e=>setProofText(e.target.value)}
+              className="mt-1 block w-full border rounded p-2 text-xs"/>
+          </label>
+          <button type="button" disabled={!started||busy||disabled}
+            onClick={proofArticle} className="rounded bg-indigo-900 text-white px-3 py-2 text-xs font-bold disabled:opacity-40">
+            오타 수정 적용
+          </button>
+          <p className="text-[11px] text-slate-600">내용을 줄이거나 문단·이미지 위치를 바꾸려면 기자에게 수정 요청해야 합니다.</p>
+        </div>}
       </aside>
       <div className="min-w-0">
         <div className="flex flex-wrap gap-2 mb-2 items-center">
