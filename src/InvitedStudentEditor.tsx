@@ -39,7 +39,7 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
     if(started)return; // Never overwrite unsaved student changes.
     if(!current){setSlots([]);setDesign(null);return;}
     setSlots((current.slots||[]).map(slot=>({...slot,reservedArticleId:null})));
-    setDesign({masthead:current.masthead,fonts:current.fonts});
+    setDesign({masthead:current.masthead,fonts:current.fonts,media:current.media||{}});
     setDirty(false);
     const cached=readEditorDraft(draftIdentity,baseVersion,committedRevision);
     setRecoverable(cached.draft);
@@ -97,6 +97,13 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
   const changeHeader=(field:keyof NewspaperDesign['masthead'],value:string|number)=>{
     if(!started||disabled)return;
     setDesign(old=>old?{...old,masthead:{...old.masthead,[field]:value}}:old);
+    setDirty(true);
+  };
+  const changeMedia=(articleId:string,key:string,placement:{width:number;align:'left'|'right';order:number})=>{
+    if(!started||disabled)return;
+    setDesign(old=>old?{...old,media:{
+      ...(old.media||{}),[articleId]:{...(old.media?.[articleId]||{}),[key]:placement}
+    }}:old);
     setDirty(true);
   };
   const changeFont=(articleId:string,size:number)=>{
@@ -253,7 +260,7 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
         </label>}
       </aside>
       <div className="min-w-0">
-        <PersonalPageCanvas articles={articles} slots={slots} photos={{}} charts={charts} design={design}
+        <PersonalPageCanvas articles={articles} slots={slots} photos={{}} charts={charts} design={design} onMediaChange={changeMedia}
           selected={selected} onSelect={setSelected} onChange={changeSlots}
           disabled={!started||busy||disabled}/>
       </div>
