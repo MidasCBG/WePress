@@ -9,7 +9,7 @@ service cloud.firestore {
         && request.auth.token.firebase.sign_in_provider == 'google.com'
         && request.auth.token.email_verified == true;
     }
-    function validClass() {
+    function validClass(classId) {
       let data = request.resource.data;
       let route = data.route;
       return data.keys().hasOnly(['ownerUid','route','active','updatedAt'])
@@ -35,7 +35,7 @@ service cloud.firestore {
     match /classrooms/{classId} {
       allow get: if true;
       allow list: if false;
-      allow create: if verifiedTeacher() && validClass();
+      allow create: if verifiedTeacher() && validClass(classId);
       allow update: if verifiedTeacher() && resource.data.ownerUid == request.auth.uid
         && validClass();
       allow delete: if false;
