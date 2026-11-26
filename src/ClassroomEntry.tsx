@@ -32,8 +32,13 @@ function restoreClass():PreLobbyIdentity|null{
  * Firebase rules verify the anonymous student and teacher approval anew. */
 export default function ClassroomEntry(){
   const [path,setPath]=useState(classroomPath);
-  const [joined,setJoined]=useState<PreLobbyIdentity|null>(()=>
-    ['#/classroom','#/newspaper'].includes(classroomPath())?restoreClass():null);
+  const [joined,setJoined]=useState<PreLobbyIdentity|null>(restoreClass);
+  // Reopening the site's normal URL within seven days restores the student's
+  // waiting room without forcing another school/name/code entry. Direct
+  // teacher URLs (#/teacher) are never redirected.
+  useEffect(()=>{
+    if(joined&&classroomPath()==='#/home')navigateClassroom('#/classroom');
+  },[]);
   useEffect(()=>{
     const sync=()=>setPath(classroomPath());
     window.addEventListener('popstate',sync);
