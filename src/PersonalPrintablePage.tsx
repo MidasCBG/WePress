@@ -39,11 +39,20 @@ export default function PersonalPrintablePage({data,photos,charts={},paperSize='
           fontSize:story.fontSize+'pt'}}>
         <h2>{story.title}</h2>
         {story.subtitle&&<p className="wepress-print-subtitle">{story.subtitle}</p>}
-        {story.photo&&<img src={story.photo} alt={story.title+' 사진'}
-          className="wepress-print-photo"/>}
+        {[
+          ...(story.photo?[{key:'photo',src:story.photo,title:story.title+' 사진'}]:[]),
+          ...(charts[story.id]||[]).map(chart=>({key:chart.id,src:chart.imageData,title:chart.title}))
+        ].map((image,index)=>({
+          ...image,
+          placement:data.design.media?.[story.id]?.[image.key]||
+            {width:60,align:'left' as const,order:index}
+        })).sort((a,b)=>a.placement.order-b.placement.order).map(image=>
+          <img key={image.key} src={image.src} alt={image.title}
+            className="wepress-print-photo"
+            style={{width:image.placement.width+'%',float:image.placement.align,
+              margin:image.placement.align==='left'?'1mm 2mm 1mm 0':'1mm 0 1mm 2mm'}}/>
+        )}
         <p className="wepress-print-copy">{story.content}</p>
-        {(charts[story.id]||[]).map(chart=><img key={chart.id} src={chart.imageData} alt={chart.title}
-          className="wepress-print-photo"/>)}
       </article>)}
       {model.slots.filter(slot=>!model.stories.some(story=>story.slotId===slot.slotId))
         .map(slot=><div key={slot.slotId}
