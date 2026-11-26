@@ -18,6 +18,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
   const [students,setStudents]=useState<RosterRow[]>([]);
   const [busy,setBusy]=useState(false);
   const [registered,setRegistered]=useState(false);
+  const [localClassReady,setLocalClassReady]=useState(false);
   const [registrationPending,setRegistrationPending]=useState(true);
   const [problem,setProblem]=useState('');
   const connection=getFirebaseConnection(session.userId);
@@ -63,6 +64,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
     let cancelled=false;
     setRegistrationPending(true);
     setRegistered(false);
+    setLocalClassReady(false);
     void connect().then(async ctx=>{
       // A teacher entering a class automatically publishes the class directory.
       // No separate classroom registration action is required.
@@ -71,10 +73,11 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
         year:folder.year,grade:folder.grade,classNum:folder.classNum,
         id:folder.id,label:folder.label
       },{merge:true});
+      if(!cancelled)setLocalClassReady(true);
       await registerTeacherClass(connection!,session.googleCredential!,ctx.uid,
         session.schoolId,session.schoolName||session.schoolId,folder);
       if(!cancelled){setRegistered(true);setProblem('');}
-    }).catch(e=>{if(!cancelled)setProblem('학급 자동 개설 실패: '+e.message);})
+    }).catch(e=>{if(!cancelled)setProblem((localClassReady?'학생용 학급 연결 실패: ':'학급 준비 또는 학생용 연결 실패: ')+e.message);})
       .finally(()=>{if(!cancelled)setRegistrationPending(false);});
     return ()=>{cancelled=true;};
   },[folder.id,session.schoolId,session.schoolName,session.userId,session.googleCredential]);
@@ -138,7 +141,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
   return <section className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3">
     <h4 className="font-extrabold text-lg text-indigo-950">우리 반 실시간 현황 · {folder.label}</h4>
     <p className="text-sm text-slate-700">학생이 학교·학년·반·이름을 입력하면 아래 대기 학생 명단에 표시됩니다. 학생이 신문사 코드를 입력하면 해당 신문사(모둠)로 자동 이동합니다.</p>
-    <p role="status" className={`text-xs font-bold ${registered?'text-emerald-800':'text-amber-800'}`}>{registrationPending?'학급 공간을 자동으로 준비하는 중…':registered?'학급 개설 완료 · 학생 입장 가능':'학급 연결 확인 필요 · 아래 오류를 점검해 주세요'}</p>
+    <p role="status" className={`text-xs font-bold ${registered?'text-emerald-800':'text-amber-800'}`}>{registrationPending?'학급 공간과 학생 입장 연결을 준비하는 중…':registered?'학급 개설 완료 · 학생 입장 가능':localClassReady?'학급 대기실 저장 완료 · 학생용 서버 연결 점검 필요':'학급 준비 상태 확인 필요 · 아래 오류를 점검해 주세요'}</p>
     <div className="flex flex-wrap items-center gap-2">
       <button type="button" disabled={busy||students.length===0} onClick={()=>void allocateOnePerStudent()} className="bg-emerald-800 text-white rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-40">
         1인 1신문 일괄 생성·자동 배정
