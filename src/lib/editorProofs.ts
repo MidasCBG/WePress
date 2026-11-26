@@ -38,3 +38,11 @@ export function createTypoPatch(before:string,after:string):TypoPatch{
   applyTypoPatches(before,[patch]);
   return patch;
 }
+
+/** Read-only display never crashes when a teacher has since revised the original.
+ * A stale proof is ignored; the teacher must refresh and approve the new text.
+ */
+export function displayTypoPatches(text:string,patches:TypoPatch[]=[]):string{
+  try{return applyTypoPatches(text,patches);}
+  catch{return text;}
+}
