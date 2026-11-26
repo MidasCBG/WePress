@@ -29,9 +29,15 @@ export default function InvitedStudentSharedPreview({preview,charts={},published
             <div className="p-1 whitespace-pre-wrap break-words overflow-hidden"
               style={{fontSize:Math.max(8,Math.min(18,preview.fonts[item.articleId||'']||11))+'px',lineHeight:1.35}}>
               {article?.subtitle&&<p className="italic font-bold">{article.subtitle}</p>}
+              {(charts[item.articleId||'']||[]).map((chart,index)=>({
+                ...chart,placement:preview.media?.[item.articleId||'']?.[chart.id]||
+                  {width:60,align:'left' as const,order:index}
+              })).sort((a,b)=>a.placement.order-b.placement.order).map(chart=>
+                <img key={chart.id} src={chart.imageData} alt={chart.title}
+                  style={{width:chart.placement.width+'%',float:chart.placement.align,
+                    margin:chart.placement.align==='left'?'0 6px 4px 0':'0 0 4px 6px'}}
+                  className="h-auto max-h-24 object-contain"/>)}
               {article?.content}
-              {(charts[item.articleId||'']||[]).map(chart=><img key={chart.id} src={chart.imageData}
-                alt={chart.title} className="w-full h-auto max-h-24 object-contain mt-1"/>)}
             </div>
           </div>;
         })}
