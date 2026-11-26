@@ -10,7 +10,7 @@ export function ownerPinnedRules(uid: string): string {
   if (!/^[A-Za-z0-9:_-]{1,128}$/.test(uid)) throw Error('잘못된 Firebase 사용자 식별자입니다.');
   return `rules_version = '2';
 // WEPRESS_OWNER_UID:${uid}
-// WEPRESS_RULES_V7: student editor transfer by consent, article charts and image layout
+// WEPRESS_RULES_V8: journalist survey audiences, private other answers, editorial workspace
 service cloud.firestore {
   match /databases/{database}/documents {
     function teacher() {
@@ -115,8 +115,9 @@ service cloud.firestore {
         allow create: if allowedMember()
           && request.resource.data.keys().hasOnly([
             'title','questions','folderId','newspaperId',
-            'creatorUid','creatorName','active','createdAt'
+            'creatorUid','creatorName','active','createdAt','audience'
           ])
+          && request.resource.data.audience in ['NEWSPAPER','CLASS']
           && request.resource.data.folderId == folderId
           && request.resource.data.newspaperId == get(studentRef()).data.newspaperId
           && request.resource.data.creatorUid == request.auth.uid
@@ -139,12 +140,17 @@ service cloud.firestore {
         );
         allow delete: if teacher();
         match /responses/{studentUid} {
-          allow get: if teacher() || (allowedMember() &&
-            (studentUid == request.auth.uid || get(surveyDoc()).data.creatorUid == request.auth.uid));
-          allow list: if teacher() || (allowedMember() &&
-            get(surveyDoc()).data.creatorUid == request.auth.uid);
+          // Only the responding student and the survey author can read a
+          // personal answer, including private "Other" written details.
+          allow get: if allowedMember() &&
+            (studentUid == request.auth.uid || get(surveyDoc()).data.creatorUid == request.auth.uid);
+          allow list: if allowedMember() &&
+            get(surveyDoc()).data.creatorUid == request.auth.uid;
           allow create: if allowedMember()
             && studentUid == request.auth.uid
+            && (get(surveyDoc()).data.get('audience','CLASS') == 'CLASS'
+                || (get(surveyDoc()).data.audience == 'NEWSPAPER'
+                    && get(surveyDoc()).data.newspaperId == get(studentRef()).data.newspaperId))
             && get(surveyDoc()).data.active == true
             && get(surveyDoc()).data.creatorUid != request.auth.uid
             && request.resource.data.keys().hasOnly(['answers','answeredAt'])
