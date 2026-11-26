@@ -2,12 +2,18 @@ import React from 'react';
 import type {EditorialSnapshot} from './lib/personalEditorial';
 import {preparePrintableNewspaper} from './lib/personalPrint';
 
-export default function PersonalPrintablePage({data,photos}:{
-  data:EditorialSnapshot;photos:Record<string,string>;
+export type NewspaperPaperSize='A4'|'A3';
+export const PAPER_DIMENSIONS={A4:{widthMm:210,heightMm:297},A3:{widthMm:297,heightMm:420}} as const;
+export const PAPER_EXPORT_DPI=300;
+
+export default function PersonalPrintablePage({data,photos,paperSize='A4'}:{
+  data:EditorialSnapshot;photos:Record<string,string>;paperSize?:NewspaperPaperSize;
 }){
   const model=preparePrintableNewspaper(data,photos);
   const header=data.design.masthead;
-  return <div className="wepress-print-sheet" role="document" aria-label={model.title+' 저장된 신문 지면'}>
+  return <div className={'wepress-print-sheet wepress-print-'+paperSize.toLowerCase()}
+    role="document" aria-label={model.title+' '+paperSize+' 저장된 신문 지면'}>
+    <div className="wepress-print-content">
     <header className="wepress-print-masthead"
       style={{color:header.accent,borderColor:header.accent,textAlign:header.align,
         background:header.background}}>
@@ -42,6 +48,7 @@ export default function PersonalPrintablePage({data,photos}:{
           style={{left:slot.x+'%',top:slot.y+'%',width:slot.width+'%',height:slot.height+'%'}}/>)}
     </div>
     <div className="wepress-print-footer">WePress · {model.title}</div>
+    </div>
   </div>;
 }
 
@@ -54,6 +61,12 @@ export const personalPrintableCss=`
     print-color-adjust: exact; -webkit-print-color-adjust: exact;
     break-inside: avoid; page-break-inside: avoid;
   }
+  .wepress-print-content {
+    width:210mm; height:297mm; position:relative; background:#fff;
+    transform-origin:top left; box-sizing:border-box;
+  }
+  .wepress-print-a3 { width:297mm; height:420mm; }
+  .wepress-print-a3 > .wepress-print-content { transform:scale(1.4142857142857144); }
   .wepress-print-masthead {
     position: absolute; left: 7mm; right: 7mm; top: 7mm; height: 64mm;
     box-sizing: border-box; padding: 3mm 4mm;
