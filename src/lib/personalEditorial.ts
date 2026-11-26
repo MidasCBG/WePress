@@ -137,10 +137,16 @@ export async function publishEditorial(
 ):Promise<void>{
   const ref=newspaperRef(ctx,paperId);
   const requestRef=doc(ctx.db,'teachers',ctx.uid,'publicationRequests',paperId);
+  const assignmentRef=doc(ctx.db,'teachers',ctx.uid,'editorAssignments',paperId);
   await runTransaction(ctx.db,async tx=>{
-    const [snap,request]=await Promise.all([tx.get(ref),tx.get(requestRef)]);
+    const [snap,request,assignment]=await Promise.all([
+      tx.get(ref),tx.get(requestRef),tx.get(assignmentRef)
+    ]);
     if(!snap.exists())throw Error('신문사를 찾을 수 없습니다.');
-    if(!request.exists())throw Error('학생 편집장의 발간 요청이 먼저 필요합니다.');
+    // Teacher-only legacy newspapers can still be published. Once the class
+    // appoints a student editor, that student must explicitly hand off first.
+    if(assignment.exists()&&!request.exists())
+      throw Error('학생 편집장의 발간 요청이 먼저 필요합니다.');
     const data=snap.data(),version=Number(data.version||1);
     if(version!==expectedVersion)throw Error('편집 내용이 갱신되었습니다. 확인 후 다시 발간해 주세요.');
     if(data.status==='PUBLISHED')throw Error('이미 발간된 신문입니다.');
