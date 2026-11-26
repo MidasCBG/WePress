@@ -9,6 +9,7 @@ import { getFirebaseConnection } from './lib/firebaseProvisioning';
 import {createStudentInvitation,makeInvitationLink} from './lib/personalInvitations';
 import PersonalNewspaperReview from './PersonalNewspaperReview';
 import TeacherClassLobby from './TeacherClassLobby';
+import {currentSchoolYear} from './lib/teacherRecentClasses';
 
 /**
  * Transitional teacher-only personal data view.
@@ -22,7 +23,7 @@ export default function PersonalNewspapersPanel({
 }:{
   session:{
     userId:string;googleCredential?:string;googleEmail?:string;
-    schoolId:string;schoolName?:string;name:string;teacherType:string;grade?:number|null;
+    schoolId:string;schoolName?:string;name:string;teacherType:string;year?:number;grade?:number|null;
     classNum?:number|null;grades?:number[];subjects?:string[];
   };
   showToast:(message:string,kind:string)=>void;
@@ -30,7 +31,8 @@ export default function PersonalNewspapersPanel({
   const [ready,setReady]=useState(false);
   const [papers,setPapers]=useState<PersonalNewspaper[]>([]);
   const [folders,setFolders]=useState<ClassFolder[]>([]);
-  const folderSelectionKey='wepress-teacher-folder-v1:'+session.userId;
+  const selectedYear=session.year||currentSchoolYear();
+  const folderSelectionKey=['wepress-teacher-folder-v2',session.userId,session.schoolId,selectedYear,session.teacherType,session.grade,session.classNum].join(':');
   const [selectedFolder,setSelectedFolder]=useState(()=>{
     try{return sessionStorage.getItem(folderSelectionKey)||'';}catch{return '';}
   });
@@ -101,7 +103,7 @@ export default function PersonalNewspapersPanel({
       // Stable document IDs make this idempotent; it creates no newspapers.
       let entranceFolderId='';
       if(session.grade && session.classNum && session.schoolId) {
-        const year=new Date().getFullYear();
+        const year=selectedYear;
         entranceFolderId=year+'-g'+session.grade+'-c'+session.classNum;
         if(!allFolders.some(f=>f.id===entranceFolderId && f.schoolId===session.schoolId)){
           await addClassFolder(ctx,year,session.grade,session.classNum,session.schoolId);
@@ -110,7 +112,7 @@ export default function PersonalNewspapersPanel({
       }
       if(seq!==refreshSeqRef.current)return;
       setPapers(allPapers.filter(x=>x.schoolId===session.schoolId));
-      const schoolFolders=allFolders.filter(f=>f.schoolId===session.schoolId);
+      const schoolFolders=allFolders.filter(f=>f.schoolId===session.schoolId&&f.year===selectedYear);
       setFolders(schoolFolders);
       setSelectedFolder(previous=>schoolFolders.some(x=>x.id===previous)?previous:
         (schoolFolders.some(x=>x.id===entranceFolderId)?entranceFolderId:schoolFolders[0]?.id||''));
@@ -122,7 +124,7 @@ export default function PersonalNewspapersPanel({
     }finally{
       if(seq===refreshSeqRef.current)setBusy(false);
     }
-  },[connect,session.schoolId,session.grade,session.classNum]);
+  },[connect,session.schoolId,session.grade,session.classNum,selectedYear]);
   useEffect(()=>{
     if(getFirebaseConnection(session.userId)?.status==='READY')void refresh();
     return ()=>{refreshSeqRef.current++;};
