@@ -8,15 +8,15 @@ import {slotArticles,assignArticle,vacateSlot} from './lib/personalSlots';
 import type {NewspaperDesign} from './lib/personalDesign';
 import {compressMastheadLogo} from './lib/personalDesign';
 import {
-  beginEditorSession,commitEditorDesign,normalizeSharedView,cleanCommittedDesign,
+  beginEditorSession,commitEditorDesign,requestStudentPublication,normalizeSharedView,cleanCommittedDesign,
   type EditorCommittedDesign
 } from './lib/personalEditorWorkspace';
 import PersonalPageCanvas from './PersonalPageCanvas';
 import {readEditorDraft,writeEditorDraft,clearEditorDraft,type EditorDraft} from './lib/personalEditorDraft';
 
-export default function InvitedStudentEditor({ctx,preview,committed,disabled,charts={}}:{
+export default function InvitedStudentEditor({ctx,preview,committed,disabled,charts={},publicationRequested=false}:{
   ctx:StudentPersonalContext;preview:SharedPreview|null;
-  committed:EditorCommittedDesign|null;disabled:boolean;charts?:Record<string,ArticleChart[]>;
+  committed:EditorCommittedDesign|null;disabled:boolean;charts?:Record<string,ArticleChart[]>;publicationRequested?:boolean;
 }){
   const [started,setStarted]=useState(false);
   const [slots,setSlots]=useState<NewspaperSlot[]>([]);
@@ -126,7 +126,21 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
     }catch(e:any){setError(e?.message||'신문 디자인을 저장하지 못했습니다. 변경 내용을 유지한 채 다시 확인해 주세요.');}
     finally{setBusy(false);}
   };
-  const mark=async(file:File|null)=>{
+  const requestPublish=async()=>{
+    if(disabled||publicationRequested||started||busy||!preview||!committed)return;
+    if(committed.editorUid!==ctx.uid||committed.baseVersion!==baseVersion||committed.revision<1){
+      setError('내가 마지막으로 저장 및 공유한 지면이 있어야 발간 요청이 가능합니다.');
+      return;
+    }
+    if(!window.confirm('신문을 선생님께 발간 요청할까요? 요청 후에는 학생의 기사·지면 편집이 잠깁니다.'))return;
+    setBusy(true);setError('');setNotice('');
+    try{
+      await requestStudentPublication(ctx,committed.baseVersion,committed.revision);
+      setNotice('발간 요청을 보냈습니다. 이제 선생님이 지면을 검토하고 최종 발간합니다.');
+    }catch(e:any){setError(e?.message||'발간 요청이 실패했습니다.');}
+    finally{setBusy(false);}
+  };
+    const mark=async(file:File|null)=>{
     if(!file||!started)return;
     try{
       const image=await compressMastheadLogo(file);
@@ -154,6 +168,15 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
           onClick={()=>void save()} className="rounded-lg bg-emerald-700 text-white px-4 py-2 text-sm font-bold disabled:opacity-40">
           {busy?'저장 중…':'저장 및 공유'}
         </button>}
+      {!started&&committed?.editorUid===ctx.uid&&committed?.baseVersion===baseVersion&&
+        committed.revision>0&&!publicationRequested&&
+        <button type="button" disabled={disabled||busy} onClick={()=>void requestPublish()}
+          className="rounded-lg bg-amber-400 text-stone-900 px-4 py-2 text-sm font-extrabold disabled:opacity-40">
+          선생님께 발간 요청
+        </button>}
+      {publicationRequested&&<span className="rounded-lg bg-emerald-100 text-emerald-900 px-3 py-2 text-xs font-bold">
+        발간 요청 완료 · 교사 검토 중
+      </span>}
     </div>
     <p className="text-xs text-indigo-950">
       {started?'드래그·경계선·글자 크기 조절은 이 화면에만 적용됩니다. 마지막에 [저장 및 공유]를 한 번 눌러 친구들과 공유하세요.':
