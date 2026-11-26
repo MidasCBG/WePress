@@ -77,14 +77,19 @@ export function watchTeacherRooms(entry:YearClassIdentity,
   update:(rooms:TeacherRoom[])=>void,error:(error:Error)=>void){
   const db=getFirestore(preLobbyStudentApp());
   const lists:{[key:string]:TeacherRoom[]}={CLASS:[],GRADE:[]};
-  const fire=()=>update([...lists.CLASS,...lists.GRADE]
+  const first:{[key:string]:boolean}={CLASS:false,GRADE:false};
+  const fire=()=>{
+    if(!first.CLASS||!first.GRADE)return;
+    update([...lists.CLASS,...lists.GRADE]
     .filter(room=>room.active&&room.route.year===entry.year&&
       room.route.schoolId===entry.schoolId&&room.route.grade===entry.grade&&
       (room.scope==='GRADE'||room.route.classNum===entry.classNum))
     .sort((a,b)=>a.teacherName.localeCompare(b.teacherName,'ko')));
+  };
   const listeners=(['CLASS','GRADE'] as const).map(scope=>
     onSnapshot(collection(db,...path(entry,scope),'rooms'),snapshot=>{
       lists[scope]=snapshot.docs.map(d=>({id:d.id,...d.data()} as TeacherRoom));
+      first[scope]=true;
       fire();
     },error));
   return ()=>listeners.forEach(stop=>stop());
