@@ -62,6 +62,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
   },[folder.id,session.userId,session.googleCredential]);
   useEffect(()=>{
     let cancelled=false;
+    let classroomSaved=false;
     setRegistrationPending(true);
     setRegistered(false);
     setLocalClassReady(false);
@@ -73,11 +74,12 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
         year:folder.year,grade:folder.grade,classNum:folder.classNum,
         id:folder.id,label:folder.label
       },{merge:true});
+      classroomSaved=true;
       if(!cancelled)setLocalClassReady(true);
       await registerTeacherClass(connection!,session.googleCredential!,ctx.uid,
         session.schoolId,session.schoolName||session.schoolId,folder);
       if(!cancelled){setRegistered(true);setProblem('');}
-    }).catch(e=>{if(!cancelled)setProblem((localClassReady?'학생용 학급 연결 실패: ':'학급 준비 또는 학생용 연결 실패: ')+e.message);})
+    }).catch(e=>{if(!cancelled)setProblem((classroomSaved?'학생용 학급 연결 실패: ':'학급 준비 또는 학생용 연결 실패: ')+e.message);})
       .finally(()=>{if(!cancelled)setRegistrationPending(false);});
     return ()=>{cancelled=true;};
   },[folder.id,session.schoolId,session.schoolName,session.userId,session.googleCredential]);
