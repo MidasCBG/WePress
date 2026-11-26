@@ -23,6 +23,8 @@ import {listStudentInvitations,revokeStudentInvitation} from '../src/lib/persona
 import {createPersonalSurvey,listPersonalSurveys,getMySurveyAnswer,submitMySurveyAnswer,listTeacherSurveyResults,setSurveyActive,validateSurvey} from '../src/lib/personalSurveys';
 import {validatePreviewImageData,saveMyArticlePhoto,getMyArticlePhoto,deleteMyArticlePhoto,MAX_IMAGE_DATA_URL_CHARS,listTeacherArticlePhotos} from '../src/lib/personalPhotos';
 import {validateClassSurvey,validateClassAnswers} from '../src/lib/studentClassSurveys';
+import {defaultImagePosition,validateImagePositions,mapPositions} from '../src/lib/articleImagePositions';
+import {createTypoPatch,applyTypoPatches} from '../src/lib/editorProofs';
 
 const projectId='demo-wepress-owner-security';
 let env:any;
@@ -1484,4 +1486,25 @@ test('newspaper page two keeps independent article positions and media layouts',
     'story-p2':{'photo':{width:101,align:'right',order:1}}
   }},new Set(['story-p1','story-p2'])),/이미지/);
   assert.throws(()=>createNewspaperSlots(2,4),/최대 3개/);
+});
+
+test('reporter image anchors default to article end and preserve wrap after edits',()=>{
+  const body='첫 문단\n두 번째 문단\n마지막 문단';
+  const initial=defaultImagePosition('photo',body);
+  assert.equal(initial.afterParagraph,3);
+  assert.equal(initial.flow,'ROW');
+  const moved=validateImagePositions([
+    {...initial,afterParagraph:1,flow:'WRAP',side:'right',gap:12,width:45}
+  ],body,['photo']);
+  assert.equal(mapPositions(moved).photo.afterParagraph,1);
+  assert.equal(mapPositions(moved).photo.side,'right');
+  assert.throws(()=>validateImagePositions([{...initial,afterParagraph:5}],body,['photo']),/위치/);
+  assert.throws(()=>validateImagePositions([initial],body,[]),/첨부하지/);
+});
+test('editor typo proof only allows short substitutions and leaves paragraphs intact',()=>{
+  const original='오늘은 학교에 갔슴니다.\n즐거웠습니다.';
+  const patch=createTypoPatch(original,'오늘은 학교에 갔습니다.\n즐거웠습니다.');
+  assert.equal(applyTypoPatches(original,[patch]),'오늘은 학교에 갔습니다.\n즐거웠습니다.');
+  assert.throws(()=>createTypoPatch(original,'오늘은 즐거웠습니다.'),/오타/);
+  assert.throws(()=>createTypoPatch(original,original),/수정한 내용/);
 });
