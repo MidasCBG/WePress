@@ -23,7 +23,7 @@ import {listStudentInvitations,revokeStudentInvitation} from '../src/lib/persona
 import {createPersonalSurvey,listPersonalSurveys,getMySurveyAnswer,submitMySurveyAnswer,listTeacherSurveyResults,setSurveyActive,validateSurvey} from '../src/lib/personalSurveys';
 import {validatePreviewImageData,saveMyArticlePhoto,getMyArticlePhoto,deleteMyArticlePhoto,MAX_IMAGE_DATA_URL_CHARS,listTeacherArticlePhotos} from '../src/lib/personalPhotos';
 import {validateClassSurvey,validateClassAnswers} from '../src/lib/studentClassSurveys';
-import {defaultImagePosition,validateImagePositions,mapPositions} from '../src/lib/articleImagePositions';
+import {defaultImagePosition,validateImagePositions,mapPositions,saveMyImagePositions,loadMyImagePositions,listTeacherImagePositions} from '../src/lib/articleImagePositions';
 import {createTypoPatch,applyTypoPatches} from '../src/lib/editorProofs';
 
 const projectId='demo-wepress-owner-security';
@@ -529,6 +529,15 @@ test('photo previews are accessible only to author and teacher, bounded and froz
   assert.throws(()=>validatePreviewImageData('data:image/jpeg;base64,'+'a'.repeat(MAX_IMAGE_DATA_URL_CHARS)));
   await saveMyArticlePhoto(personal,preview);
   assert.equal(await getMyArticlePhoto(personal),preview);
+  const imagePosition={...defaultImagePosition('photo','기사 문단'),afterParagraph:0,flow:'WRAP' as const,side:'right' as const,width:45,gap:9};
+  await saveMyImagePositions(personal,[imagePosition],'기사 문단',['photo']);
+  assert.deepEqual(await loadMyImagePositions(personal),[imagePosition]);
+  assert.equal((await listTeacherImagePositions(ctx,paper.id))['photo-student'][0].afterParagraph,0);
+  await assertFails(getDoc(doc(other,...root,'newspapers',paper.id,'articleMedia','photo-student')));
+  await assertFails(setDoc(doc(student,...root,'newspapers',paper.id,'articleMedia','photo-other'),{
+    items:[imagePosition],updatedAt:serverTimestamp()
+  }));
+
   assert.equal((await listTeacherArticlePhotos(ctx,paper.id)).length,1);
   await assertFails(getDoc(doc(other,...root,'newspapers',paper.id,'articleImages','photo-student')));
   assert.equal((await assertSucceeds(getDocs(collection(student,...root,'newspapers',paper.id,'articleImages')))).size,1);
