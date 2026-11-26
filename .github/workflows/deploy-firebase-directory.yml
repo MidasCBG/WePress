@@ -25,6 +25,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Set up Java for Firestore emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
       - name: Validate required Firebase credentials
         env:
           SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_WEPRESS_515805 }}
@@ -36,7 +41,7 @@ jobs:
           echo "::notice::Using dedicated Firebase service-account secret (never printed)."
       - name: Install dependencies
         run: |
-          npm ci --no-audit --no-fund
+          npm install --no-audit --no-fund
           npm --prefix functions install --no-audit --no-fund
       - name: Test Firestore security rules before deployment
         run: |
