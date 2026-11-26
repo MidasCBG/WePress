@@ -2,21 +2,25 @@ import type {PaperLayoutItem} from './personalEditorial';
 
 export type NewspaperSlot={
   slotId:string;articleId:string|null;reservedArticleId?:string|null;
-  x:number;y:number;width:number;height:number;
+  x:number;y:number;width:number;height:number;page?:number;
 };
-export const MAX_NEWSPAPER_SLOTS=12;
+export const MAX_NEWSPAPER_SLOTS=36;
+export const SLOTS_PER_PAGE=12;
+export const MAX_NEWSPAPER_PAGES=3;
 
 const round=(n:number)=>Math.round(n*100)/100;
 function checkedCount(count:number){
   if(!Number.isInteger(count)||count<1||count>MAX_NEWSPAPER_SLOTS)
-    throw Error('신문 영역은 1~12개로 설정해 주세요.');
+    throw Error('신문 영역은 총 1~36개로 설정해 주세요.');
 }
-export function createNewspaperSlots(count:number):NewspaperSlot[]{
-  checkedCount(count);
+export function createNewspaperSlots(count:number,page=1):NewspaperSlot[]{
+  if(!Number.isInteger(page)||page<1||page>MAX_NEWSPAPER_PAGES||
+    !Number.isInteger(count)||count<1||count>SLOTS_PER_PAGE)
+    throw Error('지면은 최대 3개, 페이지당 기사 영역은 1~12개로 설정해 주세요.');
   const rows=Math.ceil(count/2),height=100/rows;
   return Array.from({length:count},(_,i)=>{
     const row=Math.floor(i/2),last=i===count-1&&count%2===1;
-    return {slotId:'slot-'+(i+1),articleId:null,x:i%2?50:0,
+    return {slotId:'slot-'+((page-1)*12+i+1),articleId:null,...(page>1?{page}:{}),x:i%2?50:0,
       y:round(row*height),width:last?100:50,
       height:round((row===rows-1?100-row*height:height))};
   });
@@ -38,7 +42,7 @@ export function migrateToSlots(articles:PaperLayoutItem[],count?:number):Newspap
 }
 export function slotArticles(slots:NewspaperSlot[]):PaperLayoutItem[]{
   return slots.filter(s=>!!s.articleId)
-    .map(({articleId,x,y,width,height})=>({articleId:articleId!,x,y,width,height}));
+    .map(({articleId,x,y,width,height,page})=>({articleId:articleId!,x,y,width,height,...(page&&page>1?{page}:{})}));
 }
 export function assignArticle(slots:NewspaperSlot[],articleId:string,slotId:string):NewspaperSlot[]{
   const target=slots.find(s=>s.slotId===slotId);
@@ -65,9 +69,14 @@ export function validateSlots(slots:NewspaperSlot[],allowedArticles:Set<string>)
   checkedCount(slots.length);
   const ids=new Set<string>(),articles=new Set<string>();
   for(const s of slots){
-    if(!/^slot-([1-9]|1[0-2])$/.test(s.slotId)||ids.has(s.slotId))
+    if(!/^slot-([1-9]|[12][0-9]|3[0-6])$/.test(s.slotId)||ids.has(s.slotId))
       throw Error('신문 영역 번호가 잘못되었거나 중복되었습니다.');
     ids.add(s.slotId);
+    const page=Number(s.page||1);
+    if(!Number.isInteger(page)||page<1||page>MAX_NEWSPAPER_PAGES||
+      Math.ceil(Number(s.slotId.slice(5))/SLOTS_PER_PAGE)!==page)
+      throw Error('페이지 번호와 기사 영역 번호가 일치하지 않습니다.');
+
     if(s.articleId!==null){
       if(!allowedArticles.has(s.articleId)||articles.has(s.articleId))
         throw Error('아직 제출하지 않았거나 중복된 기사입니다.');
@@ -82,6 +91,7 @@ export function validateSlots(slots:NewspaperSlot[],allowedArticles:Set<string>)
   }
   for(let i=0;i<slots.length;i++)for(let j=i+1;j<slots.length;j++){
     const a=slots[i],b=slots[j];
+    if((a.page||1)!==(b.page||1))continue;
     if(Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x)>0.02&&
        Math.min(a.y+a.height,b.y+b.height)-Math.max(a.y,b.y)>0.02)
       throw Error('신문 영역이 서로 겹칩니다.');
@@ -113,6 +123,7 @@ export function resizeSlotEdge(slots:NewspaperSlot[],slotId:string,
     next.height=round(Math.max(10,Math.min(100-target.y,target.height+change)));
   }else throw Error('지원하지 않는 경계선입니다.');
   const collision=slots.some(other=>other.slotId!==slotId
+    && (other.page||1)===(target.page||1)
     && Math.min(next.x+next.width,other.x+other.width)-Math.max(next.x,other.x)>0.02
     && Math.min(next.y+next.height,other.y+other.height)-Math.max(next.y,other.y)>0.02);
   if(collision)return slots;
