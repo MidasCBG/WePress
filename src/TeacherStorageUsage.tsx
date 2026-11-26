@@ -92,14 +92,14 @@ async function googleJson(url:string,token:string){
   if(!response.ok)throw Error(data?.error?.message||'Google API 응답 오류 ('+response.status+')');
   return data;
 }
-async function queryMetric(projectId:string,token:string,metric:string,start:Date,end:Date){
+async function queryMetric(projectId:string,token:string,metric:string,start:Date,end:Date):Promise<number|null>{
   const url=new URL('https://monitoring.googleapis.com/v3/projects/'+encodeURIComponent(projectId)+'/timeSeries');
   url.searchParams.set('filter','metric.type="firestore.googleapis.com/'+metric+'" AND resource.type="firestore.googleapis.com/Database"');
   url.searchParams.set('interval.startTime',start.toISOString());
   url.searchParams.set('interval.endTime',end.toISOString());
   url.searchParams.set('view','FULL');
   url.searchParams.set('pageSize','1000');
-  let next='',sum=0,latest:Map<string,{date:number;value:number}>=new Map();
+  let next='',sum=0,observed=false,latest:Map<string,{date:number;value:number}>=new Map();
   let pages=0;
   do{
     if(next)url.searchParams.set('pageToken',next);else url.searchParams.delete('pageToken');
@@ -110,6 +110,7 @@ async function queryMetric(projectId:string,token:string,metric:string,start:Dat
       for(const point of series.points||[]){
         const value=Number(point.value?.int64Value??point.value?.doubleValue);
         if(!Number.isFinite(value))continue;
+        observed=true;
         if(metric.startsWith('storage/')){
           const date=Date.parse(point.interval?.endTime||'');
           if(!latest.has(key)||date>(latest.get(key)?.date||0))latest.set(key,{date,value});
@@ -120,11 +121,12 @@ async function queryMetric(projectId:string,token:string,metric:string,start:Dat
     pages++;
     if(pages>=10&&next)throw Error('사용량 결과가 많아 전부 조회하지 못했습니다. Firebase 콘솔에서 확인해 주세요.');
   }while(next);
+  if(!observed)return null;
   return metric.startsWith('storage/')?
     [...latest.values()].reduce((total,v)=>total+v.value,0):sum;
 }
 export default function TeacherStorageUsage({projectId,clientId,ownerSub}:Props){
-  const [firestore,setFirestore]=useState<{reads:number;writes:number;bytes:number}|null>(null);
+  const [firestore,setFirestore]=useState<{reads:number|null;writes:number|null;bytes:number|null}|null>(null);
   const [drive,setDrive]=useState<DriveQuota|null>(null);
   const [fireBusy,setFireBusy]=useState(false);
   const [driveBusy,setDriveBusy]=useState(false);
@@ -182,7 +184,7 @@ export default function TeacherStorageUsage({projectId,clientId,ownerSub}:Props)
         note:'현재 데이터+인덱스 용량 · 1 GiB 무료 기준'}}/>
     </div>
     {fireError&&<p role="alert" className="text-xs text-rose-800">사용량 조회 실패: {fireError} · 프로젝트의 Cloud Monitoring API 및 읽기 권한을 확인하세요.</p>}
-    <p className="text-[11px] text-slate-500">일일 무료 사용량 기준은 표준 Firestore 프로젝트에 대한 참고값입니다. 모니터링 수치에는 지연·집계 차이가 있으므로 실제 청구 및 정확한 잔여 할당량을 보증하지 않습니다. 조회는 버튼을 눌렀을 때만 수행하며 데이터베이스에 사용 기록을 저장하지 않습니다.</p>
+    <p className="text-[11px] text-slate-500">Cloud Monitoring에 측정 데이터가 없으면 0 대신 '측정 전'으로 표시합니다. 일일 무료 사용량 기준은 표준 Firestore 프로젝트에 대한 참고값입니다. 모니터링 수치에는 지연·집계 차이가 있으므로 실제 청구 및 정확한 잔여 할당량을 보증하지 않습니다. 조회는 버튼을 눌렀을 때만 수행하며 데이터베이스에 사용 기록을 저장하지 않습니다.</p>
     {updated.fire&&<p className="text-[11px] text-slate-500">마지막 Firebase 측정: {updated.fire}</p>}
     <a href={DOCS.firestore+encodeURIComponent(projectId)+'/firestore/databases/-default-/usage'}
       target="_blank" rel="noopener noreferrer" className="text-xs text-indigo-700 underline inline-flex items-center gap-1">
@@ -202,7 +204,7 @@ export default function TeacherStorageUsage({projectId,clientId,ownerSub}:Props)
           <UsageRing meter={{label:'Google 계정 전체 사용량',value:drive?.usage??null,limit:drive?.limit??1,unit:'bytes',
             note:'Drive뿐 아니라 Gmail 등 전체 계정 사용량'}}/>
         </div>}
-      {!drive&&<p className="text-xs text-slate-500">Google 저장 용량은 별도 조회 동의 후 숫자와 원형 계기판으로 표시됩니다.</p>}
+      {!drive&&<p className="text-xs text-slate-500">Google 저장 용량은 별도 조회 동의 후 숫자와 원형 계기판으로 표시됩니다. 조직 공동 저장소를 사용하는 계정에서는 조직 전체 기준 수치일 수 있습니다.</p>}
       {drive&&<p className="text-xs text-slate-600">이 중 Drive 파일 사용량: {size(drive.usageInDrive)} (WePress 파일만의 용량은 아님)</p>}
       {driveError&&<p role="alert" className="text-xs text-rose-800">Google 용량 조회 실패: {driveError}</p>}
       {updated.drive&&<p className="text-[11px] text-slate-500">마지막 Google 용량 조회: {updated.drive}</p>}
