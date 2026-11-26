@@ -59,7 +59,7 @@ export default function PersonalPageCanvas({articles,slots,photos,charts={},onCh
   };
   return <section className="space-y-2 min-w-0" aria-label="신문 기사 편집 지면">
     <p className="text-xs text-slate-600">{disabled?'신문 지면 읽기':'기사 제목 막대를 잡아 다른 기사 위로 놓으면 순서를 바꾸고 빈틈없이 붙습니다. 경계선에 마우스를 대면 크기를 조절할 수 있습니다.'}</p>
-    <div className="w-full aspect-[1/1.414] border border-stone-400 shadow-md overflow-hidden relative"
+    <div className={"w-full aspect-[1/1.414] border border-stone-400 shadow-md overflow-hidden relative "+(masthead.background==="#f8f3e8"?"wepress-newsprint-sheet":"")}
       style={{background:masthead.background}} onDragOver={e=>e.preventDefault()} onDrop={onPageDrop}>
       <div className="absolute inset-x-0 top-0 px-[5%] pt-[4%] pb-[2%] border-b-2" style={{borderColor:masthead.accent,
         height:'24%',color:masthead.accent,textAlign:masthead.align}}>
