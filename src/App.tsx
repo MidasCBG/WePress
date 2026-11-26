@@ -1523,39 +1523,30 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
       return;
     }
     if(preparingFirestore)return;
-    if(connection.status!=='READY'&&!window.confirm(
-      '현재 연결된 개인 프로젝트에 데이터베이스·인증·보안 규칙을 준비한 후 읽기·쓰기 검증을 수행합니다. 다른 형식의 기존 보안 규칙은 덮어쓰지 않습니다. 계속할까요?'
+    if(!window.confirm(
+      connection.status==='READY'
+        ? '승인된 학생만 신문사에 접근하도록 개인 Firebase 보안 규칙을 업데이트합니다. 기존 신문사·기사 데이터는 보존됩니다. Google 관리 권한 승인 후 진행할까요?'
+        : '현재 연결된 개인 프로젝트에 데이터베이스·인증·보안 규칙을 준비합니다. 기존 사용자 지정 규칙은 덮어쓰지 않습니다. 계속할까요?'
     ))return;
     setPreparingFirestore(true);
     setFirestoreCheck('checking');
     setFirestoreMessage('');
     setProgress(connection.status==='READY'?'기존 저장 공간 인증 및 실제 저장 확인':'Google 권한 요청 및 저장 공간 준비');
     try{
-      if(connection.status==='READY'){
-        const ctx=await connectTeacherFirestore(connection,session.googleCredential,session.googleEmail);
-        setProgress('기존 신문사 목록 읽기');
-        const papers=await Promise.race([
-          listPersonalNewspapers(ctx),
-          new Promise((_,reject)=>setTimeout(()=>reject(Error('신문사 목록 조회가 30초 이상 응답하지 않습니다. Firestore 데이터베이스·보안 규칙과 네트워크 상태를 확인해 주세요.')),30000))
-        ]);
-        setProgress('임시 데이터 쓰기·읽기·삭제 검증');
-        await Promise.race([
-          verifyPersonalFirestoreWrites(ctx),
-          new Promise((_,reject)=>setTimeout(()=>reject(Error('Firestore 쓰기·읽기 검증이 30초 이상 완료되지 않았습니다. 보안 규칙과 네트워크를 확인해 주세요.')),30000))
-        ]);
-        setFirestoreMessage('기존 저장 공간 인증 및 읽기·쓰기 점검 완료 · 저장된 신문사 '+papers.length+'개');
-      }else{
-        await preparePersonalFirestore({
-          connection,clientId:GOOGLE_CLIENT_ID,ownerSub:session.userId,
-          googleIdToken:session.googleCredential,email:session.googleEmail,
-          region:'asia-northeast3',onProgress:setProgress
-        });
-        const ready={...connection,status:'READY'};
-        saveFirebaseConnection(ready);
-        setConnection(ready);
-        setFirestoreMessage('개인 데이터베이스, 인증, 보안 규칙 및 실제 읽기·쓰기 확인 완료');
-        onStorageChanged?.();
-      }
+      // Existing teacher projects must upgrade their pinned security rules
+      // before the new waiting-room approval workflow can be enabled.
+      // This is an explicit Google-authorized operation, never an automatic
+      // silent replacement of arbitrary Firestore rules.
+      await preparePersonalFirestore({
+        connection,clientId:GOOGLE_CLIENT_ID,ownerSub:session.userId,
+        googleIdToken:session.googleCredential,email:session.googleEmail,
+        region:'asia-northeast3',onProgress:setProgress
+      });
+      const ready={...connection,status:'READY'};
+      saveFirebaseConnection(ready);
+      setConnection(ready);
+      setFirestoreMessage('개인 데이터베이스·승인 전 접근 차단 보안 규칙(V3)·저장 검증 완료');
+      onStorageChanged?.();
       setFirestoreCheck('ready');
       setProgress('모든 저장 공간 점검 완료');
       showToast('저장 공간 준비 및 검증이 완료되었습니다.','success');
@@ -1646,7 +1637,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
           <div className="font-bold">내 저장 공간 연결됨 · {connection.projectId} <StorageTip topic="project"/></div>
           <p className="mt-1 text-slate-600">
             {savedOnDrive?'개인 Google Drive에 연결 정보 보관 완료':'현재 브라우저에 연결 정보가 보관되었습니다.'}
-            {' '}{connection.status==='READY'?'개인 데이터베이스 준비 기록이 있습니다. 연결 점검으로 최신 권한을 확인할 수 있습니다.':'데이터베이스와 접근 권한 설정을 확인한 뒤 신문 제작에 사용하세요.'}
+            {' '}{connection.status==='READY'?'개인 데이터베이스 준비 기록이 있습니다. 저장 공간 점검에서 최신 학생 승인 보안 규칙을 적용할 수 있습니다.':'데이터베이스와 접근 권한 설정을 확인한 뒤 신문 제작에 사용하세요.'}
           </p>
         </div>
       )}
@@ -1773,7 +1764,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
             <button type="button" disabled={!connection||!session.googleCredential||preparingFirestore}
               onClick={runStorageCheck}
               className="rounded-lg bg-indigo-900 px-4 py-2.5 text-white text-xs font-extrabold disabled:opacity-40">
-              {preparingFirestore?'저장 공간 준비·점검 중…':connection?.status==='READY'?'저장 공간 다시 점검':'저장 공간 준비 및 연결 확인'}
+              {preparingFirestore?'저장 공간 준비·점검 중…':connection?.status==='READY'?'학생 승인 보안 규칙 업데이트·점검':'저장 공간 준비 및 연결 확인'}
             </button>
             {preparingFirestore&&<p role="status" className="text-xs text-indigo-800">현재 단계: {progress||'준비 중…'} · 완료 전까지 창을 닫지 마세요.</p>}
             {firestoreMessage && <p role="status" className={`text-xs ${firestoreCheck==='ready'?'text-emerald-800':'text-amber-800'}`}>{firestoreMessage}</p>}
