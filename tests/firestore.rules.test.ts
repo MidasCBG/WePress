@@ -13,7 +13,7 @@ import {buildSharedPreview} from '../src/lib/personalSharedPreview';
 import {createNewspaperSlots,assignArticle,vacateSlot,restoreReserved,slotArticles,validateSlots,resizeSlotEdge} from '../src/lib/personalSlots';
 import {validateMastheadLogo,MAX_MASTHEAD_LOGO_CHARS} from '../src/lib/personalDesign';
 import {setPersonalStudentEditor,submitEditorProposal,swapEditorSlots,readEditorProposal,applyEditorProposal,dismissEditorProposal} from '../src/lib/personalEditorDelegation';
-import {electSelfAsEditor,transferEditor,beginEditorSession,commitEditorDesign,editingIsActive,normalizeSharedView} from '../src/lib/personalEditorWorkspace';
+import {electSelfAsEditor,transferEditor,beginEditorSession,commitEditorDesign,requestStudentPublication,editingIsActive,normalizeSharedView} from '../src/lib/personalEditorWorkspace';
 import {editorDraftKey,parseEditorDraft,EDITOR_DRAFT_FORMAT,EDITOR_DRAFT_LIFETIME_MS} from '../src/lib/personalEditorDraft';
 import {normalizeNewspaperCode,confirmStudentNewspaperCode,matchesInvitedClass} from '../src/lib/personalJoinCode';
 import {preparePrintableNewspaper} from '../src/lib/personalPrint';
@@ -907,6 +907,15 @@ test('student editor uses one final save to publish design and end editing statu
   await assert.rejects(()=>commitEditorDesign(watcher,publicPreview,slots,design,fresh.version,1));
   await assert.rejects(()=>commitEditorDesign(editor,publicPreview,slots,design,fresh.version,0),/다른 화면/);
   assert.equal((await getDoc(designRef)).data()?.revision,1);
+  await requestStudentPublication(editor,fresh.version,1);
+  const requestDoc=await getDoc(doc(teacher,...root,'publicationRequests',paper.id));
+  assert.equal(requestDoc.data()?.editorUid,'manual-editor');
+  await assert.rejects(()=>requestStudentPublication(editor,fresh.version,1),/이미/);
+  await assertFails(updateDoc(doc(studentDb,...root,'newspapers',paper.id,'articles','manual-editor'),{
+    title:'요청 후 불법 수정'
+  }));
+  await publishEditorial(tc,paper.id,fresh.version);
+  assert.equal((await getDoc(doc(teacher,...root,'newspapers',paper.id))).data()?.status,'PUBLISHED');
 });
 
 test('editor draft recovery is scoped by student and exact published layout version',()=>{
