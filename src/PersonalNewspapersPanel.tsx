@@ -189,7 +189,7 @@ export default function PersonalNewspapersPanel({
         teacherType:session.teacherType,grade:folder.grade,
         classNum:folder.classNum,grades:[folder.grade],subjects:session.subjects,
       },remaining,requestId,Math.max(live.length,...live.map(p=>{
-        const match=String(p.title||'').match(/^\\s*(\\d+)\\s*번\\s*신문사/);
+        const match=String(p.title||'').match(/^\s*(\d+)\s*번\s*신문사/);
         return match?Number(match[1]):0;
       })));
       if(created.length!==remaining)throw Error('생성 확인 결과가 요청 수량과 다릅니다.');
