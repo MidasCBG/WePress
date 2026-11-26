@@ -16,7 +16,7 @@ import {preparePersonalFirestore} from './lib/firebaseFirestoreSetup';
 import PersonalClassFolders, {StorageTip} from './PersonalClassFolders';
 import PersonalNewspapersPanel from './PersonalNewspapersPanel';
 import {draftKey, loadStudentDraft, saveStudentDraft, clearStudentDraft, approximateRequestLength, compressArticleImage, downloadStudentDraft, parseStudentBackup, ARTICLE_REQUEST_MAX_CHARS} from './lib/studentDraft';
-import {searchSchoolsFirebase} from './lib/schoolLookupFirebase';
+import {searchSchoolsCloudflare} from './lib/schoolLookupFirebase';
 
 // ============================================================================
 // 1. 초기 모의 데이터 및 디자인 상수 (요구사항 명세서 기반)
@@ -866,13 +866,13 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast, onClassroo
         const cacheKey = 'wepress:schools:v1:' + query.replace(/\s+/g,' ').toLocaleLowerCase('ko-KR');
         let data=null;
         try {
-          const cached=JSON.parse(sessionStorage.getItem(cacheKey)||'null');
+          const cached=JSON.parse(localStorage.getItem(cacheKey)||'null');
           if(cached?.timestamp && Date.now()-cached.timestamp<24*60*60*1000)data=cached.data;
         } catch { /* Browser session storage may be unavailable. */ }
         if(!data) {
-          data = await searchSchoolsFirebase(query,controller.signal);
+          data = await searchSchoolsCloudflare(query,controller.signal);
           if(Array.isArray(data.schools))try {
-            sessionStorage.setItem(cacheKey,JSON.stringify({timestamp:Date.now(),data}));
+            localStorage.setItem(cacheKey,JSON.stringify({timestamp:Date.now(),data}));
           } catch { /* Cache miss next time. */ }
         }
         if (!Array.isArray(data.schools)) throw new Error(data.error || '학교 검색 결과 형식이 올바르지 않습니다');
