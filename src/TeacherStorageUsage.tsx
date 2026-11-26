@@ -12,7 +12,7 @@ type SavedFirestoreUsage={
   reads:number|null;writes:number|null;storageMiB:number|null;
   recordedAt:string;pacificDay:string;
 };
-const validEntry=(raw:string):number|null=>{
+export const validEntry=(raw:string):number|null=>{
   const trimmed=raw.trim().replace(/,/g,'');
   if(trimmed==='')return null;
   const value=Number(trimmed);
