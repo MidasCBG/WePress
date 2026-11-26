@@ -15,6 +15,7 @@ import {connectTeacherFirestore, listPersonalNewspapers, verifyPersonalFirestore
 import {preparePersonalFirestore} from './lib/firebaseFirestoreSetup';
 import PersonalClassFolders, {StorageTip} from './PersonalClassFolders';
 import PersonalNewspapersPanel from './PersonalNewspapersPanel';
+import TeacherStorageUsage from './TeacherStorageUsage';
 import {draftKey, loadStudentDraft, saveStudentDraft, clearStudentDraft, approximateRequestLength, compressArticleImage, downloadStudentDraft, parseStudentBackup, ARTICLE_REQUEST_MAX_CHARS} from './lib/studentDraft';
 import {searchSchoolsCloudflare} from './lib/schoolLookupFirebase';
 
@@ -1769,6 +1770,8 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
             {preparingFirestore&&<p role="status" className="text-xs text-indigo-800">현재 단계: {progress||'준비 중…'} · 완료 전까지 창을 닫지 마세요.</p>}
             {firestoreMessage && <p role="status" className={`text-xs ${firestoreCheck==='ready'?'text-emerald-800':'text-amber-800'}`}>{firestoreMessage}</p>}
           </div>
+          {connection?.status==='READY'&&<TeacherStorageUsage
+            projectId={connection.projectId} clientId={GOOGLE_CLIENT_ID} ownerSub={session.userId}/>}
           {connection?.status==='READY' && <PersonalClassFolders connection={connection} session={session} showToast={showToast} onFolderAdded={onStorageChanged}/>}
           {progress && <p role="status" className="text-xs font-semibold text-indigo-700">{progress}</p>}
           <p className="border-t border-amber-200 bg-amber-50 rounded-lg p-3 text-xs text-amber-900 leading-relaxed break-keep">
