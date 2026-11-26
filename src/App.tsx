@@ -3830,6 +3830,24 @@ function StudentLayoutEditor({
 }) {
   const [draggingState, setDraggingState] = useState(null); // { type: 'MOVE'|'RESIZE', layoutId, startX, startY, origX, origY, origW, origH }
   const [previewArticle, setPreviewArticle] = useState(null);
+  const [mastheadDrag,setMastheadDrag] = useState(null);
+  const headerHeight = Math.max(100,Math.min(235,Number(newspaper.headerHeight)||150));
+  const editorMember = (newspaper.members||[]).find(m=>m.id===(newspaper.lastEditorId||newspaper.editorId));
+  const reporterNames = [...new Set(db.articles.filter(article=>article.newspaperId===newspaper.id && article.submitted)
+    .map(article=>String(article.authorName||'').trim()).filter(Boolean))]
+    .sort((x,y)=>x.localeCompare(y,'ko'));
+  const isPublished = newspaper.status==='PUBLISHED';
+  useEffect(()=>{
+    if(!mastheadDrag)return;
+    const move=(e)=>setMastheadDrag(prev=>prev?{...prev,next:Math.max(100,Math.min(235,prev.origin+e.clientY-prev.startY))}:null);
+    const end=()=>{
+      if(mastheadDrag.next!==mastheadDrag.origin)updateNewspaperField({headerHeight:mastheadDrag.next});
+      setMastheadDrag(null);
+    };
+    window.addEventListener('mousemove',move);
+    window.addEventListener('mouseup',end);
+    return ()=>{window.removeEventListener('mousemove',move);window.removeEventListener('mouseup',end);};
+  },[mastheadDrag]);
   const latestLayoutPaper = useRef(newspaper);
   useEffect(()=>{latestLayoutPaper.current=newspaper;},[newspaper]);
   const syncLayout = (paper) => {
@@ -3879,7 +3897,7 @@ function StudentLayoutEditor({
       id: 'LAY-' + Date.now(),
       articleId: article.id,
       x: 30 + (newspaper.layoutItems.length % 2) * 370,
-      y: 170 + Math.floor(newspaper.layoutItems.length / 2) * 200,
+      y: headerHeight + 40 + Math.floor(newspaper.layoutItems.length / 2) * 200,
       width: 350,
       height: 260,
     };
@@ -3908,13 +3926,13 @@ function StudentLayoutEditor({
                 return {
                   ...item,
                   x: Math.max(12, Math.min(760 - item.width, draggingState.origX + dx)),
-                  y: Math.max(145, Math.min(620 - item.height, draggingState.origY + dy)),
+                  y: Math.max(headerHeight + 20, Math.min(1200 - item.height, draggingState.origY + dy)),
                 };
               } else {
                 return {
                   ...item,
                   width: Math.max(180, Math.min(740 - item.x, draggingState.origW + dx)),
-                  height: Math.max(140, Math.min(600 - item.y, draggingState.origH + dy)),
+                  height: Math.max(140, Math.min(1190 - item.y, draggingState.origH + dy)),
                 };
               }
             }),
@@ -4091,37 +4109,31 @@ function StudentLayoutEditor({
 
         <div
           style={{ color: newspaper.fontColor }}
-          className={`relative w-[760px] min-h-[620px] shrink-0 rounded-sm shadow-2xl border-2 p-6 transition-colors ${paperObj.bg} ${paperObj.border} ${styleObj.fontFamily}`}
+          className={`relative w-[760px] min-h-[1220px] shrink-0 rounded-sm shadow-2xl border-2 p-6 transition-colors ${paperObj.bg} ${paperObj.border} ${styleObj.fontFamily}`}
         >
-          {/* 신문 기본 항목 입력란 (제목, 발간일, 발간 참여자) */}
-          <div className={`pb-3 mb-4 ${styleObj.headerStyle}`}>
-            <div className="flex items-center justify-between gap-2 text-[11px] opacity-80 mb-1 font-sans">
-              <input
-                type="text"
-                disabled={!isEditor}
-                value={newspaper.publishDate}
-                onChange={(e) => updateNewspaperField({ publishDate: e.target.value })}
-                className="bg-transparent border-b border-transparent focus:border-stone-500 focus:outline-none w-48"
-              />
-              <div className="flex items-center gap-1">
-                <span>발간 참여:</span>
-                <input
-                  type="text"
-                  disabled={!isEditor}
-                  value={newspaper.participants}
-                  onChange={(e) => updateNewspaperField({ participants: e.target.value })}
-                  placeholder="참여 모둠원 이름"
-                  className="bg-transparent border-b border-transparent focus:border-stone-500 focus:outline-none text-right w-52"
-                />
-              </div>
+          {/* 실물 신문 제호와 날짜 표시 관례를 적용한 조절식 머리글 */}
+          <div className={`relative mb-4 ${styleObj.headerStyle}`}
+            style={{height:mastheadDrag?.next||headerHeight}}>
+
+
+            <div className="text-center text-[11px] opacity-70 font-sans tracking-[0.16em] pt-1 uppercase">
+              우리 반 신문
             </div>
-            <input
-              type="text"
-              disabled={!isEditor}
-              value={newspaper.title}
-              onChange={(e) => updateNewspaperField({ title: e.target.value })}
-              className="w-full bg-transparent text-3xl font-black tracking-tight py-1 text-inherit focus:outline-none text-center"
+            <input type="text" disabled={!isEditor} value={newspaper.title}
+              onChange={(e)=>updateNewspaperField({title:e.target.value})}
+              aria-label="신문 제목"
+              className="w-full bg-transparent text-[49px] leading-[1.16] font-black tracking-tight text-inherit text-center focus:outline-none px-2"
             />
+            <div className="flex items-center justify-between gap-3 px-2 text-[11px] opacity-85 font-sans mt-1 border-t border-current/30 pt-1">
+              <input type="text" disabled={!isEditor} value={newspaper.publishDate||''}
+                onChange={e=>updateNewspaperField({publishDate:e.target.value})}
+                aria-label="발간일"
+                className="bg-transparent w-[42%] focus:outline-none"/>
+              <span className="truncate text-right">편집장: {editorMember?.name||'미정'} · 기자: {reporterNames.join(' · ')||'원고 작성 전'}</span>
+            </div>
+            {isEditor && <div role="separator" aria-label="신문 제호 아래 구분선 높이 조절" title="끌어서 제호 아래 검은 줄 위치 조정"
+              onMouseDown={e=>{e.preventDefault();setMastheadDrag({origin:headerHeight,startY:e.clientY,next:headerHeight});}}
+              className="absolute bottom-0 left-0 right-0 h-2 cursor-ns-resize hover:bg-amber-300/50"/>}
           </div>
 
           {/* 배치된 기사 카드들 */}
@@ -4216,7 +4228,7 @@ function StudentLayoutEditor({
                     )}
                   </div>
 
-                  <div className="flex items-center justify-between pt-1 text-[10px] opacity-75 font-sans">
+                  <div className="flex items-center justify-end gap-2 pt-1 text-[10px] opacity-75 font-sans">
                     <span>{art.authorName} 기자</span>
                     {isEditor && (
                       <div
@@ -4243,6 +4255,11 @@ function StudentLayoutEditor({
             })
           )}
 
+          {isPublished && <div aria-label="발간 확정" className="pointer-events-none absolute inset-0 z-30 flex justify-center items-center">
+            <div className="-rotate-12 rounded-xl border-[8px] border-red-700/65 text-red-700/65 px-9 py-5 text-6xl font-black tracking-widest shadow-sm">
+              발간 확정
+            </div>
+          </div>}
           {/* 교사 메모 타겟 표시 */}
           {activeMemos.map((memo, idx) => (
             <div
