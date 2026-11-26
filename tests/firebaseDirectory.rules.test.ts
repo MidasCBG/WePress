@@ -50,3 +50,53 @@ test('Firebase directory: reject class ID mismatch and unverified Google account
     ownerUid:'unverified',route:{...route,schoolId:'B10003'},active:true,updatedAt:serverTimestamp()
   }));
 });
+
+test('student can create a private waiting-room entry before teacher first registers',async()=>{
+  const classId='B20001-g5-c1';
+  const student=env.authenticatedContext('early-student',{
+    firebase:{sign_in_provider:'anonymous'}
+  });
+  const outsider=env.authenticatedContext('early-outsider',{
+    firebase:{sign_in_provider:'anonymous'}
+  });
+  const teacher=env.authenticatedContext('teacher-one',{
+    firebase:{sign_in_provider:'google.com'},email_verified:true
+  });
+  const otherTeacher=env.authenticatedContext('another-teacher',{
+    firebase:{sign_in_provider:'google.com'},email_verified:true
+  });
+  const waiting=doc(student.firestore(),'preLobbies',classId,'students','early-student');
+  await assertSucceeds(setDoc(waiting,{
+    name:'미리입장학생',schoolId:'B20001',year:2026,grade:5,classNum:1,
+    status:'WAITING',personalUid:null,createdAt:serverTimestamp()
+  }));
+  assert.equal((await assertSucceeds(getDoc(waiting))).data()?.status,'WAITING');
+  await assertFails(getDocs(collection(student.firestore(),'preLobbies',classId,'students')));
+  await assertFails(getDoc(doc(outsider.firestore(),'preLobbies',classId,'students','early-student')));
+  await assertFails(getDocs(collection(otherTeacher.firestore(),'preLobbies',classId,'students')));
+  await assertFails(updateDoc(waiting,{status:'APPROVED'}));
+  await assertFails(updateDoc(waiting,{personalUid:'another-uid'}));
+  await assertFails(setDoc(doc(outsider.firestore(),'preLobbies',classId,'students','early-student'),{
+    name:'학생도용',schoolId:'B20001',year:2026,grade:5,classNum:1,
+    status:'APPROVED',personalUid:null,createdAt:serverTimestamp()
+  }));
+  // The class did not exist when the student arrived. A Google teacher
+  // registers it later and can then list and approve the saved student.
+  const dir=doc(teacher.firestore(),'classrooms',classId);
+  await assertSucceeds(setDoc(dir,{
+    ownerUid:'teacher-one',route:{...route,schoolId:'B20001',grade:5,classNum:1},
+    active:true,updatedAt:serverTimestamp()
+  }));
+  await assertSucceeds(getDocs(collection(teacher.firestore(),'preLobbies',classId,'students')));
+  await assertFails(getDocs(collection(otherTeacher.firestore(),'preLobbies',classId,'students')));
+  await assertSucceeds(updateDoc(doc(teacher.firestore(),'preLobbies',classId,'students','early-student'),{
+    status:'APPROVED'
+  }));
+  await assertFails(updateDoc(waiting,{name:'위조학생'}));
+  await assertSucceeds(updateDoc(waiting,{personalUid:'anonymous-student-in-teacher-project'}));
+  await assertFails(updateDoc(waiting,{personalUid:'stolen-account'}));
+  await assertSucceeds(updateDoc(doc(teacher.firestore(),'preLobbies',classId,'students','early-student'),{
+    status:'BLOCKED'
+  }));
+  await assertFails(updateDoc(waiting,{status:'WAITING'}));
+});
