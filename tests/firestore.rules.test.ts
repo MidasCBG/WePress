@@ -22,6 +22,7 @@ import {articleRevisionToken,saveMyPersonalArticle,getMyPersonalArticle} from '.
 import {listStudentInvitations,revokeStudentInvitation} from '../src/lib/personalInvitations';
 import {createPersonalSurvey,listPersonalSurveys,getMySurveyAnswer,submitMySurveyAnswer,listTeacherSurveyResults,setSurveyActive,validateSurvey} from '../src/lib/personalSurveys';
 import {validatePreviewImageData,saveMyArticlePhoto,getMyArticlePhoto,deleteMyArticlePhoto,MAX_IMAGE_DATA_URL_CHARS,listTeacherArticlePhotos} from '../src/lib/personalPhotos';
+import {validateClassSurvey,validateClassAnswers} from '../src/lib/studentClassSurveys';
 
 const projectId='demo-wepress-owner-security';
 let env:any;
@@ -1421,4 +1422,27 @@ test('teacher school-scoped folder IDs prevent same year/grade/class collision a
   assert.notEqual(first,nextYear);
   assert.match(first,/^[-A-Za-z0-9_]{1,128}$/);
   assert.throws(()=>schoolClassFolderId('BAD/SCHOOL',2026,6,2),/학교 식별자/);
+});
+
+test('student-created survey validates questions and answer types before Firestore',()=>{
+  const raw=[
+    {id:'q1',type:'SINGLE' as const,text:'우리 반에서 좋아하는 음식은?',required:true,options:['김밥','떡볶이'],maxSelect:1},
+    {id:'q2',type:'MULTIPLE' as const,text:'좋아하는 과목은?',required:true,options:['국어','음악','체육'],maxSelect:2},
+    {id:'q3',type:'TEXT' as const,text:'더 하고 싶은 활동은?',required:false,options:[],maxSelect:1}
+  ];
+  const checked=validateClassSurvey('우리 반 조사',raw);
+  assert.equal(checked.questions.length,3);
+  assert.throws(()=>validateClassSurvey(' ',raw),/제목/);
+  assert.throws(()=>validateClassSurvey('중복 선택지',[{...raw[0],options:['같음','같음']}]),/서로 다른/);
+  const form={id:'survey-1',folderId:'school-2027-g6-c2',newspaperId:'paper1',
+    creatorUid:'student-1',creatorName:'홍길동',title:'우리 반 조사',active:true,
+    questions:checked.questions};
+  const good=validateClassAnswers(form,[
+    {id:'q1',choice:0},{id:'q2',choices:[0,2]},{id:'q3',text:'재미있는 활동'}
+  ]);
+  assert.equal(good.length,3);
+  assert.throws(()=>validateClassAnswers(form,[{id:'q1',choice:9},{id:'q2',choices:[0]}]),/선택지/);
+  assert.throws(()=>validateClassAnswers(form,[{id:'q1',choice:0},{id:'q2',choices:[0,1,2]}]),/복수/);
+  assert.throws(()=>validateClassAnswers(form,[{id:'q1',choice:0}]),/필수/);
+  assert.throws(()=>validateClassAnswers(form,[{id:'q1',choice:0},{id:'q1',choice:1},{id:'q2',choices:[0]}]),/중복/);
 });
