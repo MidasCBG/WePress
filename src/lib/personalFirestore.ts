@@ -154,6 +154,9 @@ export async function createPersonalNewspapers(
       throw Error('학급 보관함의 학년도·학년·반 정보가 올바르지 않습니다.');
     const ownerSnapshot = await transaction.get(ownerRef);
     const previousCount = Number(ownerSnapshot.data()?.newspaperSequence || 0);
+    const classSequence = folderRef
+      ? Number(folderSnapshot?.data()?.newspaperSequence || 0)
+      : previousCount;
     const codeRefs = planned.map(p => doc(ctx.db, 'teachers', ctx.uid, 'newspaperCodes', p.code));
     const codeDocs = await Promise.all(codeRefs.map(ref => transaction.get(ref)));
     if (codeDocs.some(snapshot => snapshot.exists())) {
@@ -161,13 +164,16 @@ export async function createPersonalNewspapers(
     }
 
     const items = planned.map((item, index) => ({
-      ...item, title: (previousCount + index + 1) + '번 신문사'
+      ...item, title: (classSequence + index + 1) + '번 신문사'
     }));
     // All reads precede writes, required by Firestore transactions.
     transaction.set(ownerRef, {
       newspaperSequence: previousCount + count,
       updatedAt: serverTimestamp(),
     }, {merge:true});
+    if(folderRef)transaction.set(folderRef,{
+      newspaperSequence: classSequence + count
+    },{merge:true});
     items.forEach((item, index) => {
       transaction.set(doc(newspaperCollection(ctx), item.id), {
         ...draft, ...item, teacherId:ctx.uid,
