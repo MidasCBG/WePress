@@ -352,7 +352,14 @@ export default function App() {
   const [selectedNewspaperId, setSelectedNewspaperId] = useState(null);
   const navigationReplayRef = useRef(false);
   const sessionRef = useRef(session);
+  const lastAuthorizedSessionRef = useRef(session);
   sessionRef.current = session;
+  if(session) lastAuthorizedSessionRef.current = session;
+  const leaveWorkspace = () => {
+    lastAuthorizedSessionRef.current = null;
+    setSelectedNewspaperId(null);
+    setSession(null);
+  };
 
   // Keep browser history in sync with the actual page, not just the initial URL.
   // Tokens and student recovery codes must never be placed in history.state or URL.
@@ -370,13 +377,15 @@ export default function App() {
       const target=event.state?.wepressNav;
       if(!target) return;
       navigationReplayRef.current=true;
-      const current=sessionRef.current;
-      if(target.role==='TEACHER' && current?.role==='TEACHER') {
+      const current=sessionRef.current || lastAuthorizedSessionRef.current;
+      if(target.role==='TEACHER' && current?.role==='TEACHER' &&
+         isCurrentGoogleLogin({credential:current.googleCredential,sub:current.userId,email:current.googleEmail})) {
+        setSession(current);
         setSelectedNewspaperId(target.teacherPaperId||null);
-      } else if(target.role==='STUDENT' && current?.role==='STUDENT') {
+      } else if(target.role==='STUDENT' && current?.role==='STUDENT' && current.studentToken) {
         setSession({...current,newspaperId:target.newspaperId||null});
         setActiveTab(target.activeTab==='EDIT'?'EDIT':'WRITE');
-      } else if(target.role===null && current) {
+      } else if(target.role===null && sessionRef.current) {
         // Retain validated credentials in memory for browser Forward navigation.
         setSession(null);
       }
@@ -440,7 +449,7 @@ export default function App() {
         <div className="max-w-[1600px] mx-auto px-3 sm:px-4 min-h-16 py-2 flex flex-wrap xl:flex-nowrap items-center justify-between gap-x-4 gap-y-2">
           <div className="flex flex-wrap lg:flex-nowrap items-center gap-x-3 gap-y-2 min-w-0">
             <button
-              onClick={() => setSession(null)}
+              onClick={leaveWorkspace}
               className="flex shrink-0 items-center gap-2.5 text-left group"
               title="첫 화면으로 이동"
             >
@@ -527,7 +536,7 @@ export default function App() {
                   </div>
                 </div>
                 <button
-                  onClick={() => setSession(null)}
+                  onClick={leaveWorkspace}
                   className="p-2 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
                   title="로그아웃 / 처음으로"
                 >
