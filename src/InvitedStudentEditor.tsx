@@ -1,5 +1,6 @@
 import React,{useEffect,useMemo,useState} from 'react';
 import type {StudentPersonalContext} from './lib/personalStudent';
+import type {ArticleChart} from './lib/personalArticleCharts';
 import type {EditorialArticle} from './lib/personalEditorial';
 import type {SharedPreview} from './lib/personalSharedPreview';
 import type {NewspaperSlot} from './lib/personalSlots';
@@ -13,9 +14,9 @@ import {
 import PersonalPageCanvas from './PersonalPageCanvas';
 import {readEditorDraft,writeEditorDraft,clearEditorDraft,type EditorDraft} from './lib/personalEditorDraft';
 
-export default function InvitedStudentEditor({ctx,preview,committed,disabled}:{
+export default function InvitedStudentEditor({ctx,preview,committed,disabled,charts={}}:{
   ctx:StudentPersonalContext;preview:SharedPreview|null;
-  committed:EditorCommittedDesign|null;disabled:boolean;
+  committed:EditorCommittedDesign|null;disabled:boolean;charts?:Record<string,ArticleChart[]>;
 }){
   const [started,setStarted]=useState(false);
   const [slots,setSlots]=useState<NewspaperSlot[]>([]);
@@ -229,7 +230,7 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled}:{
         </label>}
       </aside>
       <div className="min-w-0">
-        <PersonalPageCanvas articles={articles} slots={slots} photos={{}} design={design}
+        <PersonalPageCanvas articles={articles} slots={slots} photos={{}} charts={charts} design={design}
           selected={selected} onSelect={setSelected} onChange={changeSlots}
           disabled={!started||busy||disabled}/>
       </div>
