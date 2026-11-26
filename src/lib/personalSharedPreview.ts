@@ -31,7 +31,7 @@ export function buildSharedPreview(articles:EditorialArticle[],items:PaperLayout
       ...(page&&page>1?{page}:{})}))}:{}),
     articles:visible.map(a=>({
       id:a.id,title:a.title.slice(0,200),
-      authorName:bylines[a.authorUid]?.slice(0,40)||undefined,
+      ...(bylines[a.authorUid]?{authorName:bylines[a.authorUid].slice(0,40)}:{}),
       subtitle:a.subtitle.slice(0,250),
       content:a.content.slice(0,1500)
     }))
