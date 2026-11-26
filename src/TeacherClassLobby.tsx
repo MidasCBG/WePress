@@ -155,7 +155,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
     }catch(e:any){setProblem('학생 승인 실패: '+e.message);}
     finally{setBusy(false);}
   };
-  const approveOne=async(row:PreLobbyRow)=>{
+  const approveOne=async(row:RoomStudent)=>{
     if(!window.confirm(row.name+' 학생이 실제 이 학급에 소속된 학생인지 확인하셨습니까?'))return;
     setBusy(true);setProblem('');
     try{
@@ -166,7 +166,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
     }catch(e:any){setProblem('학생 승인 실패: '+e.message);}
     finally{setBusy(false);}
   };
-  const blockPre=async(row:PreLobbyRow)=>{
+  const blockPre=async(row:RoomStudent)=>{
     if(!window.confirm(row.name+' 학생의 학급 입장을 차단하시겠습니까?'))return;
     setBusy(true);setProblem('');
     try{
