@@ -7,7 +7,7 @@
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "test:firestore": "node --import tsx --test tests/firestore.rules.test.ts",
+    "test:firestore": "node --import tsx --test tests/firestore.rules.test.ts tests/firebaseDirectory.rules.test.ts",
     "test:print-browser": "node tests/stage2-print-browser.mjs"
   },
   "dependencies": {
