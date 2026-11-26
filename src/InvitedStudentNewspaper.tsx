@@ -16,8 +16,9 @@ import {electSelfAsEditor,transferEditor,editingIsActive,normalizeSharedView,typ
 import type {SharedPreview} from './lib/personalSharedPreview';
 import {compressArticlePhoto,getMyArticlePhoto,saveMyArticlePhoto,deleteMyArticlePhoto} from './lib/personalPhotos';
 import {saveMyArticleChart,listMyArticleCharts,type ArticleChart} from './lib/personalArticleCharts';
+import type {ArticleImagePosition} from './lib/articleImagePositions';
 import {loadMyImagePositions,saveMyImagePositions,mapPositions,
-  defaultImagePosition,type ArticleImagePosition} from './lib/articleImagePositions';
+  defaultImagePosition} from './lib/articleImagePositions';
 import ArticleVisualBody from './ArticleVisualBody';
 
 export default function InvitedStudentNewspaper({encoded,classroomSession}:{encoded?:string;classroomSession?:StudentPersonalContext}){
@@ -60,6 +61,8 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   const [imagePositions,setImagePositions]=useState<ArticleImagePosition[]>([]);
   const [imagePositionBusy,setImagePositionBusy]=useState(false);
   const [allCharts,setAllCharts]=useState<Record<string,ArticleChart[]>>({});
+  const [allPhotos,setAllPhotos]=useState<Record<string,string>>({});
+  const [allImagePositions,setAllImagePositions]=useState<Record<string,ArticleImagePosition[]>>({});
   const [sharedPreview,setSharedPreview]=useState<SharedPreview|null>(null);
   const [assignment,setAssignment]=useState<EditorAssignment|null>(null);
   const [committedView,setCommittedView]=useState<EditorCommittedDesign|null>(null);
@@ -74,6 +77,19 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
     return onSnapshot(ref,snap=>{
       setAllCharts(Object.fromEntries(snap.docs.map(d=>[d.id,Array.isArray(d.data().charts)?d.data().charts:[]])));
     },e=>setEditorError('첨부 설문 이미지 불러오기 실패: '+e.message));
+  },[ctx?.uid,ctx?.paperId,ctx?.link.teacherUid,accessReady,revoked]);
+  useEffect(()=>{
+    if(!ctx||!accessReady||revoked)return;
+    const root=['teachers',ctx.link.teacherUid,'newspapers',ctx.paperId] as const;
+    const unsubscribePhotos=onSnapshot(collection(ctx.db,...root,'articleImages'),snap=>{
+      setAllPhotos(Object.fromEntries(snap.docs.filter(d=>typeof d.data().dataUrl==='string')
+        .map(d=>[d.id,d.data().dataUrl as string])));
+    },e=>setEditorError('기자 사진 공유 오류: '+e.message));
+    const unsubscribePositions=onSnapshot(collection(ctx.db,...root,'articleMedia'),snap=>{
+      setAllImagePositions(Object.fromEntries(snap.docs.map(d=>[d.id,
+        Array.isArray(d.data().items)?d.data().items as ArticleImagePosition[]:[]])));
+    },e=>setEditorError('기자 이미지 배치 동기화 오류: '+e.message));
+    return ()=>{unsubscribePhotos();unsubscribePositions();};
   },[ctx?.uid,ctx?.paperId,ctx?.link.teacherUid,accessReady,revoked]);
   const photoInput=useRef<HTMLInputElement|null>(null);
   const importRef=useRef<HTMLInputElement|null>(null);
@@ -493,9 +509,9 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             {editorNotice&&<p role="status" className="text-xs text-emerald-900">{editorNotice}</p>}
             {editorError&&<p role="alert" className="text-xs text-red-800">{editorError}</p>}
           </section>}
-          {!revoked&&<InvitedStudentSharedPreview preview={sharingView} charts={allCharts} published={published}/>}
+          {!revoked&&<InvitedStudentSharedPreview preview={sharingView} charts={allCharts} photos={allPhotos} imagePositions={allImagePositions} published={published}/>}
           {ctx&&isEditor&&submitted&&!revoked&&
-            <InvitedStudentEditor ctx={ctx} preview={sharedPreview} committed={committedView} charts={allCharts} publicationRequested={publicationRequested}
+            <InvitedStudentEditor ctx={ctx} preview={sharedPreview} committed={committedView} charts={allCharts} photos={allPhotos} imagePositions={allImagePositions} publicationRequested={publicationRequested}
               disabled={busy||published||publicationRequested||revoked}/>}
           {ctx.classroom
             ? <StudentClassSurveys ctx={ctx} disabled={busy||published||publicationRequested||revoked}
