@@ -5,13 +5,13 @@ import type {StudentPersonalContext} from './lib/personalStudent';
 import {
   watchClassSurveys,watchOwnSurveyReply,watchClassSurveyReplies,classSurveyFolder,
   createClassSurvey,submitClassSurvey,closeClassSurvey,aggregateClassSurvey,
-  type ClassSurvey,type ClassSurveyQuestion,type ClassSurveyAnswer,type ClassSurveyResponse
+  type ClassSurvey,type ClassSurveyQuestion,type ClassSurveyAnswer,type ClassSurveyResponse,type SurveyAudience
 } from './lib/studentClassSurveys';
 import {renderSurveyChartPng,type SurveyChartKind} from './lib/surveyCharts';
 
 const newQuestion=():ClassSurveyQuestion=>({
   id:'q'+crypto.randomUUID().replace(/-/g,'').slice(0,20),
-  type:'SINGLE',text:'',required:true,options:['',''],maxSelect:2
+  type:'SINGLE',text:'',required:true,options:['',''],maxSelect:2,allowOther:false
 });
 export default function StudentClassSurveys({ctx,disabled,onChartReady}:{
   ctx:StudentPersonalContext;disabled:boolean;
@@ -25,6 +25,7 @@ export default function StudentClassSurveys({ctx,disabled,onChartReady}:{
   const [answers,setAnswers]=useState<Record<string,ClassSurveyAnswer>>({});
   const [compose,setCompose]=useState(false);
   const [title,setTitle]=useState('');
+  const [audience,setAudience]=useState<SurveyAudience>('CLASS');
   const [questions,setQuestions]=useState<ClassSurveyQuestion[]>([newQuestion()]);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
@@ -51,7 +52,8 @@ export default function StudentClassSurveys({ctx,disabled,onChartReady}:{
           e=>setError('응답 확인 실패: '+e.message)));
     return ()=>stops.forEach(stop=>stop());
   },[ctx.db,ctx.uid,ctx.paperId,surveys.map(s=>s.id+':'+s.creatorUid).join('|')]);
-  const received=surveys.filter(s=>s.creatorUid!==ctx.uid&&s.active&&!ownReplies[s.id]);
+  const received=surveys.filter(s=>s.creatorUid!==ctx.uid&&s.active&&!ownReplies[s.id]
+    &&(s.audience!=='NEWSPAPER'||s.newspaperId===ctx.paperId));
   const created=surveys.filter(s=>s.creatorUid===ctx.uid);
   const updateQuestion=(id:string,patch:Partial<ClassSurveyQuestion>)=>
     setQuestions(old=>old.map(q=>q.id===id?{...q,...patch}:q));
@@ -59,9 +61,9 @@ export default function StudentClassSurveys({ctx,disabled,onChartReady}:{
     e.preventDefault();if(busy||disabled)return;
     setBusy(true);setError('');setNotice('');
     try{
-      await createClassSurvey(ctx,title,questions);
+      await createClassSurvey(ctx,title,questions,audience);
       setCompose(false);setTitle('');setQuestions([newQuestion()]);
-      setNotice('우리 반 학생들에게 설문 요청이 전달되었습니다.');
+      setNotice((audience==='NEWSPAPER'?'신문사 직원':'같은 학급 학생')+'에게 설문 요청이 전달되었습니다.');
     }catch(e:any){setError(e?.message||'설문 생성 실패');}
     finally{setBusy(false);}
   };
@@ -112,8 +114,8 @@ export default function StudentClassSurveys({ctx,disabled,onChartReady}:{
       </button>
     </div>
     <p className="text-xs text-slate-600">
-      설문은 기자 학생이 만들고 같은 교사 대기실의 승인된 학급 학생에게만 전달됩니다.
-      교사나 다른 학생은 개별 답변을 볼 수 없으며, 설문을 만든 기자만 응답을 집계합니다.
+      설문은 기자가 만들고 선택한 범주에 전달합니다. 기타 답변의 상세 내용은 설문 기자에게만 보이며,
+      차트에는 ‘기타’ 총 응답 수만 표시됩니다.
     </p>
     {error&&<p role="alert" className="rounded-lg bg-rose-50 p-3 text-xs text-rose-800">{error}</p>}
     {notice&&<p role="status" className="rounded-lg bg-emerald-50 p-3 text-xs text-emerald-900">{notice}</p>}
@@ -122,7 +124,18 @@ export default function StudentClassSurveys({ctx,disabled,onChartReady}:{
         <input required value={title} maxLength={100} onChange={e=>setTitle(e.target.value)}
           className="block mt-1 w-full rounded border p-2" placeholder="예: 우리 반의 가장 좋아하는 급식"/>
       </label>
-      <p className="text-xs text-indigo-800">대상: {ctx.classroom.year}학년도 {ctx.classroom.grade}학년 {ctx.classroom.classNum}반 전체</p>
+      <label className="block text-xs font-bold">설문 대상 범주
+        <select className="block mt-1 w-full p-2 rounded border bg-white" value={audience}
+          onChange={e=>setAudience(e.target.value as SurveyAudience)}>
+          <option value="NEWSPAPER">우리 신문사 직원</option>
+          <option value="CLASS">우리 반 전체</option>
+          <option value="GRADE" disabled>우리 학년 전체 · 학교 공동 연결 준비 중</option>
+          <option value="SCHOOL" disabled>우리 학교 전체 · 학교 공동 연결 준비 중</option>
+        </select>
+      </label>
+      <p className="text-xs text-indigo-800">학년도 {ctx.classroom.year} · {ctx.classroom.grade}학년 {ctx.classroom.classNum}반
+        {audience==='NEWSPAPER'?' · 같은 신문사 학생만 응답':' · 이 교사 대기실의 승인된 학생만 응답'}
+      </p>
       {questions.map((q,index)=><fieldset key={q.id} className="bg-white rounded-lg border p-3 space-y-2">
         <div className="flex justify-between">
           <legend className="text-xs font-bold">질문 {index+1}</legend>
@@ -138,7 +151,7 @@ export default function StudentClassSurveys({ctx,disabled,onChartReady}:{
             className="rounded border p-2 text-xs">
             <option value="SINGLE">객관식 단일 선택</option>
             <option value="MULTIPLE">객관식 복수 선택</option>
-            <option value="TEXT">서술형</option>
+            <option value="TEXT" disabled>서술형 단독 문항 · 차트 전용 설문에서는 제외</option>
           </select>
           <label className="text-xs flex items-center gap-1">
             <input type="checkbox" checked={q.required} onChange={e=>updateQuestion(q.id,{required:e.target.checked})}/> 필수
@@ -152,14 +165,22 @@ export default function StudentClassSurveys({ctx,disabled,onChartReady}:{
         {q.type!=='TEXT'&&<div className="space-y-1">
           {q.options.map((opt,i)=><div className="flex gap-1" key={i}>
             <input value={opt} maxLength={100} placeholder={'보기 '+(i+1)}
+              disabled={q.allowOther&&i===q.options.length-1}
               onChange={e=>updateQuestion(q.id,{options:q.options.map((x,j)=>i===j?e.target.value:x)})}
               className="flex-1 min-w-0 rounded border p-2 text-xs"/>
-            <button type="button" disabled={q.options.length<=2}
+            <button type="button" disabled={q.options.length<=2||(q.allowOther&&i===q.options.length-1)}
               onClick={()=>updateQuestion(q.id,{options:q.options.filter((_,j)=>j!==i)})}
               className="text-rose-700 px-1 disabled:opacity-30">×</button>
           </div>)}
-          {q.options.length<8&&<button type="button" onClick={()=>updateQuestion(q.id,{options:[...q.options,'']})}
+          {q.options.length<30&&<button type="button" onClick={()=>updateQuestion(q.id,{options:q.allowOther?
+            [...q.options.slice(0,-1),'','기타 (직접 입력)']:[...q.options,'']})}
             className="text-xs font-bold text-indigo-700">+ 보기 추가</button>}
+          <label className="block text-xs text-slate-700"><input type="checkbox" checked={q.allowOther===true}
+            onChange={e=>updateQuestion(q.id,{
+              allowOther:e.target.checked,
+              options:e.target.checked?[...q.options,'기타 (직접 입력)']:q.options.slice(0,-1)
+            })}/> 마지막 보기에 기타(직접 입력) 추가
+          </label>}
         </div>}
       </fieldset>)}
       {questions.length<10&&<button type="button" onClick={()=>setQuestions(old=>[...old,newQuestion()])}
@@ -187,15 +208,12 @@ export default function StudentClassSurveys({ctx,disabled,onChartReady}:{
             <strong className="block text-xs">{survey.title}</strong>
             <p className="text-xs text-slate-600">{survey.active?'진행 중':'결과 확정'} · 응답 {(replies[survey.id]||[]).length}명</p>
             <div className="rounded-lg bg-slate-50 border p-2 space-y-1 text-[11px] text-slate-700">
-              <strong>학급 대상 {classRoster.filter(st=>st.status==='APPROVED'&&st.id!==survey.creatorUid).length}명 ·
-                응답 {(replies[survey.id]||[]).length}명</strong>
-              <p>아직 응답하지 않은 학생: {classRoster.filter(st=>st.status==='APPROVED'&&
-                st.id!==survey.creatorUid&&!(replies[survey.id]||[]).some(reply=>reply.id===st.id))
-                .map(st=>st.name).sort((a,b)=>a.localeCompare(b,'ko')).join(', ')||'없음'}</p>
-              <p className="text-slate-500">대상 명단은 현재 승인된 학생을 기준으로 표시합니다.</p>
+              <strong>{survey.audience==='NEWSPAPER'?'신문사 직원':'우리 반'} · 응답 {(replies[survey.id]||[]).length}명</strong>
+              <p className="text-slate-500">대상은 개별 학생을 지정하지 않고 범주로 선택합니다.</p>
             </div>
             {results.map(result=><div className="text-[11px] border-t pt-2" key={result.question.id}>
               <strong>{result.question.text}</strong>
+              {result.otherDetails.length>0&&<p className="text-[11px] rounded bg-amber-50 p-2">기타 상세 응답(설문 작성자만 확인): {result.otherDetails.join(' / ')}</p>}
               {result.question.type==='TEXT'
                 ?<p className="mt-1 whitespace-pre-wrap">{result.texts.join(' / ')||'서술형 답변 없음'}</p>
                 :result.question.options.map((name,i)=><p className="flex justify-between" key={i}><span>{name}</span><span>{result.counts[i]}표</span></p>)}
@@ -238,8 +256,12 @@ export default function StudentClassSurveys({ctx,disabled,onChartReady}:{
           <legend className="text-sm font-bold">{index+1}. {q.text}{q.required?' *':''}</legend>
           {q.type==='SINGLE'&&q.options.map((option,i)=><label key={i} className="flex items-center gap-2 text-xs">
             <input type="radio" name={q.id} checked={answers[q.id]?.choice===i}
-              onChange={()=>setAnswer(q,{choice:i})}/>{option}
+              onChange={()=>setAnswer(q,{choice:i,otherText:''})}/>{option}
           </label>)}
+          {q.type==='SINGLE'&&q.allowOther&&answers[q.id]?.choice===q.options.length-1&&
+            <input required value={answers[q.id]?.otherText||''} maxLength={200}
+              onChange={e=>setAnswer(q,{otherText:e.target.value})}
+              placeholder="기타 내용을 입력하세요" className="block w-full border rounded p-2 text-xs"/>}
           {q.type==='MULTIPLE'&&q.options.map((option,i)=>{
             const selected=answers[q.id]?.choices||[];
             return <label key={i} className="flex items-center gap-2 text-xs">
@@ -249,6 +271,10 @@ export default function StudentClassSurveys({ctx,disabled,onChartReady}:{
               }}/>{option}
             </label>;
           })}
+          {q.type==='MULTIPLE'&&q.allowOther&&answers[q.id]?.choices?.includes(q.options.length-1)&&
+            <input required value={answers[q.id]?.otherText||''} maxLength={200}
+              onChange={e=>setAnswer(q,{otherText:e.target.value})}
+              placeholder="기타 내용을 입력하세요" className="block w-full border rounded p-2 text-xs"/>}
           {q.type==='TEXT'&&<textarea rows={3} maxLength={500}
             value={answers[q.id]?.text||''} onChange={e=>setAnswer(q,{text:e.target.value})}
             placeholder="답변을 입력하세요" className="w-full border rounded p-2 text-xs"/>}
