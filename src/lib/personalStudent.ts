@@ -12,7 +12,7 @@ export type StudentPersonalContext={
   db:ReturnType<typeof getFirestore>;
   paperId:string;
   invitationId:string;
-  classroom?:{schoolId:string;schoolName:string;year:number;grade:number;classNum:number};
+  classroom?:{schoolId:string;schoolName:string;year:number;grade:number;classNum:number;folderId?:string};
 };
 
 function studentApp(link:InvitationLink){
