@@ -92,7 +92,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
         apiKey:connection!.apiKey,authDomain:connection!.authDomain,
         teacherUid:ctx.uid,schoolId:session.schoolId,
         schoolName:session.schoolName||session.schoolId,
-        year:folder.year,grade:folder.grade,classNum:folder.classNum
+        year:folder.year,grade:folder.grade,classNum:folder.classNum,folderId:folder.id
       },session.name,session.teacherType,session.teacherType==='SUBJECT'?'GRADE':'CLASS');
       if(!cancelled){setRoom(published);setRegistered(true);setProblem('');}
     }).catch(e=>{if(!cancelled)setProblem((classroomSaved?'학생용 학급 연결 실패: ':'학급 준비 또는 학생용 연결 실패: ')+e.message);})
