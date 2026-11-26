@@ -6,15 +6,16 @@ import {
 import type {StudentPersonalContext} from './personalStudent';
 import {schoolClassFolderId} from './personalFirestore';
 
+export type SurveyAudience='NEWSPAPER'|'CLASS'|'GRADE'|'SCHOOL';
 export type ClassSurveyQuestion={
   id:string;type:'SINGLE'|'MULTIPLE'|'TEXT';text:string;required:boolean;
-  options:string[];maxSelect:number;
+  options:string[];maxSelect:number;allowOther?:boolean;
 };
 export type ClassSurvey={
   id:string;folderId:string;newspaperId:string;creatorUid:string;creatorName:string;
-  title:string;active:boolean;questions:ClassSurveyQuestion[];createdAt?:unknown;closedAt?:unknown;
+  title:string;active:boolean;questions:ClassSurveyQuestion[];audience?:SurveyAudience;createdAt?:unknown;closedAt?:unknown;
 };
-export type ClassSurveyAnswer={id:string;choice?:number;choices?:number[];text?:string};
+export type ClassSurveyAnswer={id:string;choice?:number;choices?:number[];text?:string;otherText?:string};
 export type ClassSurveyResponse={
   id:string;answers:ClassSurveyAnswer[];answeredAt?:unknown;
 };
@@ -48,15 +49,18 @@ export function validateClassSurvey(title:string,questions:ClassSurveyQuestion[]
     ids.add(item.id);
     const options=item.type==='TEXT'?[]:(item.options||[]).map(v=>String(v).trim());
     if(item.type!=='TEXT'&&(
-      options.length<2||options.length>8||options.some(v=>!v||v.length>100)
+      options.length<2||options.length>30||options.some(v=>!v||v.length>100)
       ||new Set(options).size!==options.length))
-      throw Error((index+1)+'번 질문에는 서로 다른 보기 2~8개가 필요합니다.');
+      throw Error((index+1)+'번 질문에는 서로 다른 보기 2~30개가 필요합니다.');
     const maxSelect=item.type==='MULTIPLE'?Number(item.maxSelect):1;
     if(!Number.isInteger(maxSelect)||maxSelect<1||
        (item.type==='MULTIPLE'&&maxSelect>options.length))
       throw Error('복수 선택 가능한 개수를 확인해 주세요.');
+    const allowOther=item.allowOther===true && item.type!=='TEXT';
+    if(allowOther&&options[options.length-1]!=='기타 (직접 입력)')
+      throw Error('기타 항목은 보기의 마지막에 배치해 주세요.');
     return {id:item.id,type:item.type,text:item.text.trim(),required:item.required!==false,
-      options,maxSelect} as ClassSurveyQuestion;
+      options,maxSelect,...(allowOther?{allowOther:true}:{})} as ClassSurveyQuestion;
   });
   return {title:title.trim(),questions:list};
 }
@@ -74,13 +78,19 @@ export function validateClassAnswers(
     if(q.type==='SINGLE'){
       if(!Number.isInteger(a.choice)||a.choice!<0||a.choice!>=q.options.length)
         throw Error('객관식 선택지를 확인해 주세요.');
-      safe.push({id:q.id,choice:a.choice});
+      const selectedOther=q.allowOther&&a.choice===q.options.length-1;
+      const otherText=String(a.otherText||'').trim();
+      if(selectedOther&&(!otherText||otherText.length>200))throw Error('기타 항목의 답변을 200자 이내로 입력해 주세요.');
+      safe.push({id:q.id,choice:a.choice,...(selectedOther?{otherText}:{})});
     }else if(q.type==='MULTIPLE'){
       if(!Array.isArray(a.choices)||a.choices.length<1||a.choices.length>q.maxSelect||
         new Set(a.choices).size!==a.choices.length||
         a.choices.some(v=>!Number.isInteger(v)||v<0||v>=q.options.length))
         throw Error('복수 선택 가능한 보기를 확인해 주세요.');
-      safe.push({id:q.id,choices:[...a.choices].sort((x,y)=>x-y)});
+      const selectedOther=q.allowOther&&a.choices.includes(q.options.length-1);
+      const otherText=String(a.otherText||'').trim();
+      if(selectedOther&&(!otherText||otherText.length>200))throw Error('기타 항목의 답변을 200자 이내로 입력해 주세요.');
+      safe.push({id:q.id,choices:[...a.choices].sort((x,y)=>x-y),...(selectedOther?{otherText}:{})});
     }else{
       const text=String(a.text||'').trim();
       if(text.length>500)throw Error('서술형 응답은 500자 이내로 입력해 주세요.');
@@ -100,8 +110,10 @@ export function watchClassSurveys(
   },onError);
 }
 export async function createClassSurvey(
-  ctx:StudentPersonalContext,title:string,questions:ClassSurveyQuestion[]
+  ctx:StudentPersonalContext,title:string,questions:ClassSurveyQuestion[],audience:SurveyAudience='CLASS'
 ):Promise<void>{
+  if(!['NEWSPAPER','CLASS'].includes(audience))
+    throw Error('학년·학교 전체 설문은 학교 공동 인증·접근 체계가 마련된 뒤 사용할 수 있습니다.');
   const cleaned=validateClassSurvey(title,questions);
   const folderId=classSurveyFolder(ctx);
   const myLobby=doc(ctx.db,'teachers',ctx.link.teacherUid,'classLobbies',folderId,'students',ctx.uid);
@@ -110,7 +122,7 @@ export async function createClassSurvey(
     throw Error('교사가 승인한 학급 학생만 설문을 만들 수 있습니다.');
   const id=doc(classSurveys(ctx)).id;
   await setDoc(surveyRef(ctx,id),{
-    ...cleaned,folderId,newspaperId:ctx.paperId,creatorUid:ctx.uid,
+    ...cleaned,audience,folderId,newspaperId:ctx.paperId,creatorUid:ctx.uid,
     creatorName:String(lobby.data().name||'').slice(0,40),
     active:true,createdAt:serverTimestamp()
   });
@@ -126,6 +138,8 @@ export async function submitClassSurvey(
     if(prior.exists())throw Error('이미 제출한 설문에는 다시 응답할 수 없습니다.');
     const survey={id:surveyId,...surveySnap.data()} as ClassSurvey;
     if(survey.creatorUid===ctx.uid)throw Error('자신이 만든 설문에는 응답할 수 없습니다.');
+    if(survey.audience==='NEWSPAPER'&&survey.newspaperId!==ctx.paperId)
+      throw Error('해당 신문사 학생만 응답할 수 있는 설문입니다.');
     const safe=validateClassAnswers(survey,answers);
     tx.set(reply,{answers:safe,answeredAt:serverTimestamp()});
   });
@@ -148,12 +162,15 @@ export function watchOwnSurveyReply(ctx:StudentPersonalContext,id:string,
 export function aggregateClassSurvey(survey:ClassSurvey,responses:ClassSurveyResponse[]){
   return survey.questions.map(q=>{
     const counts=q.options.map(()=>0);
+    const otherDetails:string[]=[];
     const texts:string[]=[];
     responses.forEach(entry=>{
       const answer=entry.answers.find(x=>x.id===q.id);
       if(!answer)return;
       if(q.type==='SINGLE'&&Number.isInteger(answer.choice)&&answer.choice!>=0&&answer.choice!<counts.length)
         counts[answer.choice!]++;
+      if(q.allowOther&&typeof answer.otherText==='string'&&answer.otherText.trim())
+        otherDetails.push(answer.otherText.trim().slice(0,200));
       if(q.type==='MULTIPLE'&&Array.isArray(answer.choices)){
         [...new Set(answer.choices)].forEach(choice=>{
           if(Number.isInteger(choice)&&choice>=0&&choice<counts.length)counts[choice]++;
@@ -162,6 +179,6 @@ export function aggregateClassSurvey(survey:ClassSurvey,responses:ClassSurveyRes
       if(q.type==='TEXT'&&typeof answer.text==='string'&&answer.text.trim())
         texts.push(answer.text.trim().slice(0,500));
     });
-    return {question:q,counts,texts,total:responses.length};
+    return {question:q,counts,texts,otherDetails,total:responses.length};
   });
 }
