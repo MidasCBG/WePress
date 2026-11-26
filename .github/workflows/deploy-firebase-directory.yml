@@ -1,6 +1,12 @@
 name: Deploy WePress shared Firebase backend (manual)
 
 on:
+  # One-time rule deployment after testing the student-first waiting room.
+  # Ordinary website changes do not redeploy shared Firebase rules.
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/deploy-firebase-directory.yml'
   workflow_dispatch:
     inputs:
       deploy_functions:
