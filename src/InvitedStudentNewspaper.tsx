@@ -15,6 +15,7 @@ import InvitedStudentEditor from './InvitedStudentEditor';
 import {electSelfAsEditor,transferEditor,editingIsActive,normalizeSharedView,type EditorAssignment,type EditorCommittedDesign} from './lib/personalEditorWorkspace';
 import type {SharedPreview} from './lib/personalSharedPreview';
 import {compressArticlePhoto,getMyArticlePhoto,saveMyArticlePhoto,deleteMyArticlePhoto} from './lib/personalPhotos';
+import {saveMyArticleChart,listMyArticleCharts,type ArticleChart} from './lib/personalArticleCharts';
 
 export default function InvitedStudentNewspaper({encoded,classroomSession}:{encoded?:string;classroomSession?:StudentPersonalContext}){
   const [ctx,setCtx]=useState<StudentPersonalContext|null>(null);
@@ -51,6 +52,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   const recoveryRef=useRef(false);
   const [photo,setPhoto]=useState<string|null>(null);
   const [photoBusy,setPhotoBusy]=useState(false);
+  const [myCharts,setMyCharts]=useState<ArticleChart[]>([]);
   const [sharedPreview,setSharedPreview]=useState<SharedPreview|null>(null);
   const [assignment,setAssignment]=useState<EditorAssignment|null>(null);
   const [committedView,setCommittedView]=useState<EditorCommittedDesign|null>(null);
@@ -75,6 +77,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
         setEnteredGrade('');setEnteredClass('');setSchoolConfirmed(false);
         setAccessReady(false);setAccessExpiresAt(null);setRevoked(false);
         setPhoto(photoUrl);
+        void listMyArticleCharts(result).then(value=>{if(!disposed)setMyCharts(value);}).catch(()=>{});
         setTitle(article?.title||'');
         setSubtitle(article?.subtitle||'');
         setContent(article?.content||'');
@@ -445,9 +448,22 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             <InvitedStudentEditor ctx={ctx} preview={sharedPreview} committed={committedView}
               disabled={busy||published||revoked}/>}
           {ctx.classroom
-            ? <StudentClassSurveys ctx={ctx} disabled={busy||published||revoked}/>
+            ? <StudentClassSurveys ctx={ctx} disabled={busy||published||revoked}
+                onChartReady={async(survey,question,image)=>{
+                  await saveMyArticleChart(ctx,survey.title+' · '+question.text,image);
+                  setMyCharts(await listMyArticleCharts(ctx));
+                }}/>
             : <InvitedStudentSurveys ctx={ctx} disabled={busy||published||revoked}/>}
 
+          {myCharts.length>0&&<div className="rounded-xl bg-indigo-50 border border-indigo-200 p-3 space-y-2">
+            <strong className="text-xs text-indigo-900">기사에 첨부한 설문 결과 이미지 ({myCharts.length}개)</strong>
+            <div className="grid sm:grid-cols-2 gap-2">
+              {myCharts.map(chart=><figure key={chart.id} className="bg-white p-2 rounded-lg border">
+                <img src={chart.imageData} alt={chart.title} className="w-full h-auto"/>
+                <figcaption className="text-[11px]">{chart.title}</figcaption>
+              </figure>)}
+            </div>
+          </div>}
           <p className="text-xs text-slate-500">이 기자 화면은 개인 Firestore에 글을 저장합니다. 초대 링크를 사용한 브라우저의 익명 인증 계정에 연결되며, 다른 브라우저에서는 이어쓰기를 보장하지 않습니다. 신문 편집장은 작업을 로컬에서 진행하고 [저장 및 공유]를 눌렀을 때만 완성된 배치를 다른 학생들과 공유합니다.</p>
         </>}
       </div>
