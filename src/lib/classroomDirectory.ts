@@ -120,7 +120,7 @@ export function classroomStudentContext(student:ClassStudent,paperId:string):Stu
     classroom:{
       schoolId:student.route.schoolId,schoolName:student.route.schoolName,
       year:student.route.year,grade:student.route.grade,
-      classNum:student.route.classNum
+      classNum:student.route.classNum,folderId:classFolderId(student.route)
     }
   };
 }
