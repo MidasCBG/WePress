@@ -133,7 +133,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
   const approveAll=async()=>{
     const waiting=preRows.filter(x=>x.status==='WAITING');
     if(!waiting.length)return;
-    const names=preRows.filter(r=>r.status!=='BLOCKED').map(r=>r.name);
+    const names=preRows.map(r=>r.name);
     const duplicateNames=new Set(names.filter((name,i)=>names.indexOf(name)!==i));
     const safe=waiting.filter(row=>!duplicateNames.has(row.name));
     if(!safe.length){setProblem('동일한 이름으로 중복 입장한 학생이 있습니다. 학생을 확인하고 개별 승인하거나 잘못 들어온 학생을 퇴장시켜 주세요.');return;}
