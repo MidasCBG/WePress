@@ -1,8 +1,9 @@
 import React,{useEffect,useState} from 'react';
+import {collection,onSnapshot} from 'firebase/firestore';
 import {BarChart3,Plus,RefreshCcw,X,CheckCircle2,Download} from 'lucide-react';
 import type {StudentPersonalContext} from './lib/personalStudent';
 import {
-  watchClassSurveys,watchOwnSurveyReply,watchClassSurveyReplies,
+  watchClassSurveys,watchOwnSurveyReply,watchClassSurveyReplies,classSurveyFolder,
   createClassSurvey,submitClassSurvey,closeClassSurvey,aggregateClassSurvey,
   type ClassSurvey,type ClassSurveyQuestion,type ClassSurveyAnswer,type ClassSurveyResponse
 } from './lib/studentClassSurveys';
@@ -19,6 +20,7 @@ export default function StudentClassSurveys({ctx,disabled,onChartReady}:{
   const [surveys,setSurveys]=useState<ClassSurvey[]>([]);
   const [ownReplies,setOwnReplies]=useState<Record<string,boolean>>({});
   const [replies,setReplies]=useState<Record<string,ClassSurveyResponse[]>>({});
+  const [classRoster,setClassRoster]=useState<Array<{id:string;name:string;status:string}>>([]);
   const [active,setActive]=useState<ClassSurvey|null>(null);
   const [answers,setAnswers]=useState<Record<string,ClassSurveyAnswer>>({});
   const [compose,setCompose]=useState(false);
@@ -33,6 +35,14 @@ export default function StudentClassSurveys({ctx,disabled,onChartReady}:{
     if(!ctx.classroom)return;
     return watchClassSurveys(ctx,setSurveys,e=>setError('설문 목록 동기화 실패: '+e.message));
   },[ctx.db,ctx.uid,ctx.paperId,ctx.classroom?.year,ctx.classroom?.classNum]);
+  useEffect(()=>{
+    if(!ctx.classroom)return;
+    const folderId=classSurveyFolder(ctx);
+    return onSnapshot(collection(ctx.db,'teachers',ctx.link.teacherUid,'classLobbies',folderId,'students'),
+      snapshot=>setClassRoster(snapshot.docs.map(d=>({
+        id:d.id,name:String(d.data().name||''),status:String(d.data().status||'')
+      }))),error=>setError('응답 대상 명단 동기화 실패: '+error.message));
+  },[ctx.db,ctx.uid,ctx.link.teacherUid,ctx.classroom?.year,ctx.classroom?.grade,ctx.classroom?.classNum]);
   useEffect(()=>{
     const stops=surveys.map(survey=>survey.creatorUid===ctx.uid
       ? watchClassSurveyReplies(ctx,survey.id,list=>setReplies(old=>({...old,[survey.id]:list})),
@@ -176,6 +186,14 @@ export default function StudentClassSurveys({ctx,disabled,onChartReady}:{
           return <div key={survey.id} className="rounded-lg border p-3 space-y-2">
             <strong className="block text-xs">{survey.title}</strong>
             <p className="text-xs text-slate-600">{survey.active?'진행 중':'결과 확정'} · 응답 {(replies[survey.id]||[]).length}명</p>
+            <div className="rounded-lg bg-slate-50 border p-2 space-y-1 text-[11px] text-slate-700">
+              <strong>학급 대상 {classRoster.filter(st=>st.status==='APPROVED'&&st.id!==survey.creatorUid).length}명 ·
+                응답 {(replies[survey.id]||[]).length}명</strong>
+              <p>아직 응답하지 않은 학생: {classRoster.filter(st=>st.status==='APPROVED'&&
+                st.id!==survey.creatorUid&&!(replies[survey.id]||[]).some(reply=>reply.id===st.id))
+                .map(st=>st.name).sort((a,b)=>a.localeCompare(b,'ko')).join(', ')||'없음'}</p>
+              <p className="text-slate-500">대상 명단은 현재 승인된 학생을 기준으로 표시합니다.</p>
+            </div>
             {results.map(result=><div className="text-[11px] border-t pt-2" key={result.question.id}>
               <strong>{result.question.text}</strong>
               {result.question.type==='TEXT'
