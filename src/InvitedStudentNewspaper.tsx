@@ -30,6 +30,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   const [subtitle,setSubtitle]=useState('');
   const [content,setContent]=useState('');
   const [submitted,setSubmitted]=useState(false);
+  const [hasSubmittedOnce,setHasSubmittedOnce]=useState(false);
   const [teacherFeedback,setTeacherFeedback]=useState('');
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
@@ -363,6 +364,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
     }catch(e:any){setCodeError(e?.message||'코드를 확인할 수 없습니다. 연결을 확인해 주세요.');}
     finally{setCodeBusy(false);}
   };
+  useEffect(()=>{if(submitted)setHasSubmittedOnce(true);},[submitted]);
   const save=async(final:boolean)=>{
     if(!ctx||!accessReady||busy||busyRef.current||published||accessBlocked)return;
     busyRef.current=true;setBusy(true);setError('');
@@ -516,7 +518,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             <button type="button" disabled={busy||!title.trim()||published||revoked||!hydrated}
               onClick={()=>save(true)}
               className="inline-flex items-center gap-2 rounded-xl bg-indigo-900 text-white px-5 py-2.5 text-sm font-bold disabled:opacity-40">
-              <LogIn className="w-4 h-4"/> 기사 제출
+              <LogIn className="w-4 h-4"/> {hasSubmittedOnce?'기사 다시 제출':'기사 제출'}
             </button>
             {submitted&&<span className="text-xs font-bold text-emerald-700">기사 제출 기록 있음</span>}
           </div>
@@ -549,7 +551,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3" aria-label="내 기사 작성 및 미리보기">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-base font-extrabold text-indigo-950">내 기사 작성</h2>
-                {submitted&&<span className="text-xs text-emerald-700 font-bold">제출됨 · 수정 후 다시 제출 가능</span>}
+                {hasSubmittedOnce&&<span className="text-xs text-emerald-700 font-bold">편집장 권한을 유지하면서 내 기사 직접 수정·재제출 가능</span>}
               </div>
           <label className="block text-sm font-bold text-slate-800">기사 제목
             <input value={title} disabled={published||revoked||busy} onChange={e=>{setTitle(e.target.value);markDirty();}} maxLength={200}
