@@ -459,14 +459,14 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
           {!revoked&&<InvitedStudentSharedPreview preview={sharingView} charts={allCharts} published={published}/>}
           {ctx&&isEditor&&submitted&&!revoked&&
             <InvitedStudentEditor ctx={ctx} preview={sharedPreview} committed={committedView} charts={allCharts} publicationRequested={publicationRequested}
-              disabled={busy||published||revoked}/>}
+              disabled={busy||published||publicationRequested||revoked}/>}
           {ctx.classroom
-            ? <StudentClassSurveys ctx={ctx} disabled={busy||published||revoked}
+            ? <StudentClassSurveys ctx={ctx} disabled={busy||published||publicationRequested||revoked}
                 onChartReady={async(survey,question,image)=>{
                   await saveMyArticleChart(ctx,survey.title+' · '+question.text,image);
                   setMyCharts(await listMyArticleCharts(ctx));
                 }}/>
-            : <InvitedStudentSurveys ctx={ctx} disabled={busy||published||revoked}/>}
+            : <InvitedStudentSurveys ctx={ctx} disabled={busy||published||publicationRequested||revoked}/>}
 
           {myCharts.length>0&&<div className="rounded-xl bg-indigo-50 border border-indigo-200 p-3 space-y-2">
             <strong className="text-xs text-indigo-900">기사에 첨부한 설문 결과 이미지 ({myCharts.length}개)</strong>
