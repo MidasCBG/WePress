@@ -1,0 +1,47 @@
+rules_version = '2';
+// Shared WePress classroom directory: public routing metadata ONLY.
+// Publish this to the SINGLE shared directory Firebase project, never to
+// an individual teacher project. The directory does not hold student data.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function verifiedTeacher() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true;
+    }
+    function validClass() {
+      let data = request.resource.data;
+      let route = data.route;
+      return data.keys().hasOnly(['ownerUid','route','active','updatedAt'])
+        && data.ownerUid == request.auth.uid
+        && data.active == true
+        && data.updatedAt == request.time
+        && route.keys().hasOnly([
+          'schoolId','schoolName','grade','classNum','year','teacherUid',
+          'projectId','appId','apiKey','authDomain'
+        ])
+        && route.schoolId is string && route.schoolId.matches('[A-Za-z0-9_-]{2,100}')
+        && route.schoolName is string && route.schoolName.size() <= 100
+        && route.grade is int && route.grade >= 1 && route.grade <= 6
+        && route.classNum is int && route.classNum >= 1 && route.classNum <= 99
+        && route.year is int && route.year >= 2020 && route.year <= 2100
+        && route.teacherUid is string && route.teacherUid.size() > 0
+        && route.projectId is string && route.projectId.matches('[a-z][a-z0-9-]{4,28}[a-z0-9]')
+        && route.appId is string && route.appId.size() > 5
+        && route.apiKey is string && route.apiKey.size() > 10
+        && route.authDomain == route.projectId + '.firebaseapp.com'
+        && classId == route.schoolId + '-g' + string(route.grade) + '-c' + string(route.classNum);
+    }
+    match /classrooms/{classId} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if verifiedTeacher() && validClass();
+      allow update: if verifiedTeacher() && resource.data.ownerUid == request.auth.uid
+        && validClass();
+      allow delete: if false;
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
