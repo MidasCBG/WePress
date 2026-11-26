@@ -1,10 +1,11 @@
 import React,{useEffect,useState} from 'react';
 import App from './App';
 import ClassroomStudentLobby from './ClassroomStudentLobby';
-import {findSchoolClass,type ClassroomRoute} from './lib/classroomDirectory';
+import {enterPreLobby,type PreLobbyIdentity} from './lib/preClassLobby';
 
-type JoinedClass={route:ClassroomRoute;name:string};
-const SESSION_KEY='wepress-classroom-view-v1';
+const SESSION_KEY='wepress-classroom-view-v2';
+const SEVEN_DAYS=7*24*60*60*1000;
+type SavedClass={identity:PreLobbyIdentity;expiresAt:number};
 export const classroomPath=()=>{
   const hash=window.location.hash;
   return hash==='#/teacher'||hash.startsWith('#/teacher/review/')||hash==='#/classroom'||hash==='#/newspaper'?(hash.startsWith('#/teacher/review/')?'#/teacher':hash):'#/home';
@@ -13,24 +14,26 @@ export const navigateClassroom=(path:'#/home'|'#/teacher'|'#/classroom'|'#/newsp
   if(classroomPath()!==path)window.history.pushState({wepressStep:path},'',path);
   window.dispatchEvent(new Event('wepress:navigate'));
 };
-function restoreClass():JoinedClass|null{
+function restoreClass():PreLobbyIdentity|null{
   try{
-    const value=JSON.parse(sessionStorage.getItem(SESSION_KEY)||'null');
-    const r=value?.route;
-    if(!r||typeof value.name!=='string'||!value.name.trim()||
-      typeof r.projectId!=='string'||typeof r.teacherUid!=='string'||
-      typeof r.schoolId!=='string'||typeof r.grade!=='number'||
-      typeof r.classNum!=='number')return null;
-    return value;
+    const value=JSON.parse(localStorage.getItem(SESSION_KEY)||'null') as SavedClass|null;
+    const r=value?.identity;
+    if(!r||typeof value?.expiresAt!=='number'||value.expiresAt<Date.now()||
+      typeof r.uid!=='string'||typeof r.schoolId!=='string'||
+      typeof r.name!=='string'||typeof r.year!=='number'||
+      typeof r.grade!=='number'||typeof r.classNum!=='number'){
+      localStorage.removeItem(SESSION_KEY);
+      return null;
+    }
+    return r;
   }catch{return null;}
 }
-/** Navigation is local history, not authorization: Firebase validates every
- * restored classroom and newspaper membership against the current user. */
+/** A saved browser route is only a navigation convenience. The shared
+ * Firebase rules verify the anonymous student and teacher approval anew. */
 export default function ClassroomEntry(){
   const [path,setPath]=useState(classroomPath);
-  const [joined,setJoined]=useState<JoinedClass|null>(()=>{
-    return ['#/classroom','#/newspaper'].includes(classroomPath())?restoreClass():null;
-  });
+  const [joined,setJoined]=useState<PreLobbyIdentity|null>(()=>
+    ['#/classroom','#/newspaper'].includes(classroomPath())?restoreClass():null);
   useEffect(()=>{
     const sync=()=>setPath(classroomPath());
     window.addEventListener('popstate',sync);
@@ -43,13 +46,12 @@ export default function ClassroomEntry(){
     };
   },[]);
   const leave=()=>{
-    sessionStorage.removeItem(SESSION_KEY);
+    localStorage.removeItem(SESSION_KEY);
     setJoined(null);
     navigateClassroom('#/home');
   };
   if((path==='#/classroom'||path==='#/newspaper')&&joined){
-    return <ClassroomStudentLobby
-      route={joined.route} name={joined.name}
+    return <ClassroomStudentLobby identity={joined}
       showNewspaper={path==='#/newspaper'}
       onNewspaperReady={()=>navigateClassroom('#/newspaper')}
       onBackToClassroom={()=>{
@@ -62,10 +64,11 @@ export default function ClassroomEntry(){
       onExit={leave}/>;
   }
   return <App onClassroomJoin={async entry=>{
-    const route=await findSchoolClass(entry.schoolId,entry.grade,entry.classNum);
-    const value={route,name:entry.name};
-    sessionStorage.setItem(SESSION_KEY,JSON.stringify(value));
-    setJoined(value);
+    const identity=await enterPreLobby({...entry,year:new Date().getFullYear()});
+    localStorage.setItem(SESSION_KEY,JSON.stringify({
+      identity,expiresAt:Date.now()+SEVEN_DAYS
+    }));
+    setJoined(identity);
     navigateClassroom('#/classroom');
   }}/>;
 }
