@@ -39,7 +39,14 @@ export default function ClassroomStudentLobby({route,name,onExit,showNewspaper,o
       }
     },e=>setError(e.message));
     const stopAccess=onSnapshot(studentAccessRef(student),snapshot=>{
-      if(!snapshot.exists())return;
+      if(!snapshot.exists()){
+        // After a teacher archives a group, the student's access is revoked.
+        // The teacher-owned article remains saved, but the student returns
+        // to the waiting lobby and may enter a different active group.
+        setAssignedPaperId('');
+        navigatedPaperRef.current='';
+        return;
+      }
       const data=snapshot.data();
       if(data.active===false){
         navigatedPaperRef.current='';
