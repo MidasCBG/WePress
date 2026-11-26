@@ -377,6 +377,22 @@ service cloud.firestore {
           );
         }
 
+        // Image placement belongs to the reporting student; editors can only
+        // resize the containing article and may not rewrite the reporter's
+        // paragraph anchors, text-wrap mode, or image order.
+        match /articleMedia/{studentUid} {
+          allow get, list: if teacher() || hasPaperAccess(paperId);
+          allow create, update: if hasPaperAccess(paperId)
+            && paperEditable(paperId)
+            && studentUid == request.auth.uid
+            && request.resource.data.keys().hasOnly(['items','updatedAt'])
+            && request.resource.data.items is list
+            && request.resource.data.items.size() <= 5
+            && request.resource.data.updatedAt == request.time;
+          allow delete: if teacher() || (hasPaperAccess(paperId)
+            && paperEditable(paperId) && studentUid == request.auth.uid);
+        }
+
         match /articleImages/{studentUid} {
           allow get: if teacher() || (hasPaperAccess(paperId) && studentUid == request.auth.uid);
           allow list: if teacher();
