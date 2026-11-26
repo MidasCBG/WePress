@@ -247,8 +247,23 @@ export default function App({onClassroomJoin}:{onClassroomJoin?:(entry:{schoolId
     newspapers:[],articles:[],surveys:[],classLobbyStudents:[]
   } : INITIAL_DB);
 
+  // Restore only an existing teacher login in this browser tab. The saved
+  // school/class choice is presentation state, never a replacement for Firebase
+  // Auth or database security rules.
+  const restoreTeacherSession=()=>{
+    if(window.location.hash!=='#/teacher')return null;
+    try{
+      const meta=JSON.parse(sessionStorage.getItem('wepress-teacher-view-v1')||'null');
+      const google=readGoogleLoginSession();
+      if(!meta||!google||meta.role!=='TEACHER'||meta.userId!==google.sub||
+         typeof meta.schoolId!=='string'||!meta.schoolId)return null;
+      return {...meta,googleCredential:google.credential,googleEmail:google.email,loggedInGoogle:true};
+    }catch{return null;}
+  };
   // 현재 사용자 세션 상태
   const [session, setSession] = useState(() => {
+    const teacher=restoreTeacherSession();
+    if(teacher)return teacher;
     if (!LIVE_API_ENABLED) return null;
     try {
       const raw=sessionStorage.getItem('wepress-student-session-v1');
@@ -263,6 +278,50 @@ export default function App({onClassroomJoin}:{onClassroomJoin?:(entry:{schoolId
       else sessionStorage.removeItem('wepress-student-session-v1');
     }catch{/* restricted browser session storage */}
   },[session]);
+  useEffect(()=>{
+    if(session?.role==='TEACHER'&&isCurrentGoogleLogin({
+      credential:session.googleCredential,sub:session.userId,email:session.googleEmail
+    })){
+      const {googleCredential,googleEmail,loggedInGoogle,...meta}=session;
+      try{sessionStorage.setItem('wepress-teacher-view-v1',JSON.stringify(meta));}
+      catch{/* storage disabled */}
+    }
+  },[session]);
+  useEffect(()=>{
+    const sync=()=>{
+      if(window.location.hash==='#/home'&&session?.role==='TEACHER'){
+        setSession(null);
+      }else if(window.location.hash==='#/teacher'&&!session){
+        const restored=restoreTeacherSession();
+        if(restored)setSession(restored);
+      }
+    };
+    window.addEventListener('popstate',sync);
+    window.addEventListener('hashchange',sync);
+    window.addEventListener('wepress:navigate',sync);
+    return ()=>{
+      window.removeEventListener('popstate',sync);
+      window.removeEventListener('hashchange',sync);
+      window.removeEventListener('wepress:navigate',sync);
+    };
+  },[session]);
+  useEffect(()=>{
+    if(session?.role!=='TEACHER')return;
+    const verify=()=>{
+      if(!isCurrentGoogleLogin({credential:session.googleCredential,
+        sub:session.userId,email:session.googleEmail})){
+        setSession(null);
+      }
+    };
+    const timer=window.setInterval(verify,30_000);
+    return ()=>window.clearInterval(timer);
+  },[session]);
+  const leaveTeacher=()=>{
+    sessionStorage.removeItem('wepress-teacher-view-v1');
+    setSession(null);
+    if(window.location.hash!=='#/home')window.history.pushState({wepressStep:'#/home'},'','#/home');
+    window.dispatchEvent(new Event('wepress:navigate'));
+  };
   // session 구조:
   // 교사: { role: 'TEACHER', userId, name, schoolId, teacherType: 'HOMEROOM'|'SUBJECT', grade, classNum, grades: [], subject, loggedInGoogle: true }
   // 학생: { role: 'STUDENT', userId, name, schoolId, grade, classNum, newspaperId: null | string }
@@ -383,7 +442,7 @@ export default function App({onClassroomJoin}:{onClassroomJoin?:(entry:{schoolId
         <div className="max-w-[1600px] mx-auto px-3 sm:px-4 min-h-16 py-2 flex flex-wrap xl:flex-nowrap items-center justify-between gap-x-4 gap-y-2">
           <div className="flex flex-wrap lg:flex-nowrap items-center gap-x-3 gap-y-2 min-w-0">
             <button
-              onClick={() => setSession(null)}
+              onClick={leaveTeacher}
               className="flex shrink-0 items-center gap-2.5 text-left group"
               title="첫 화면으로 이동"
             >
@@ -470,7 +529,7 @@ export default function App({onClassroomJoin}:{onClassroomJoin?:(entry:{schoolId
                   </div>
                 </div>
                 <button
-                  onClick={() => setSession(null)}
+                  onClick={leaveTeacher}
                   className="p-2 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
                   title="로그아웃 / 처음으로"
                 >
@@ -562,6 +621,11 @@ export default function App({onClassroomJoin}:{onClassroomJoin?:(entry:{schoolId
             setDb={setDb}
             onCompleteSession={(newSession) => {
               setSession(newSession);
+              if(newSession.role==='TEACHER'){
+                if(window.location.hash!=='#/teacher')
+                  window.history.pushState({wepressStep:'#/teacher'},'','#/teacher');
+                window.dispatchEvent(new Event('wepress:navigate'));
+              }
               if (newSession.role === 'STUDENT' && newSession.newspaperId) {
                 setActiveTab('WRITE');
               }

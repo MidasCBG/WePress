@@ -1,19 +1,64 @@
-import React,{useState} from 'react';
+import React,{useEffect,useState} from 'react';
 import App from './App';
 import ClassroomStudentLobby from './ClassroomStudentLobby';
 import {findSchoolClass,type ClassroomRoute} from './lib/classroomDirectory';
 
-/**
- * Both roles begin on the same two-column WePress landing page.
- * App handles the shared school search and role-specific details;
- * a student continues only into their selected classroom.
- */
+type JoinedClass={route:ClassroomRoute;name:string};
+const SESSION_KEY='wepress-classroom-view-v1';
+export const classroomPath=()=>{
+  const hash=window.location.hash;
+  return hash==='#/teacher'||hash==='#/classroom'||hash==='#/newspaper'?hash:'#/home';
+};
+export const navigateClassroom=(path:'#/home'|'#/teacher'|'#/classroom'|'#/newspaper')=>{
+  if(classroomPath()!==path)window.history.pushState({wepressStep:path},'',path);
+  window.dispatchEvent(new Event('wepress:navigate'));
+};
+function restoreClass():JoinedClass|null{
+  try{
+    const value=JSON.parse(sessionStorage.getItem(SESSION_KEY)||'null');
+    const r=value?.route;
+    if(!r||typeof value.name!=='string'||!value.name.trim()||
+      typeof r.projectId!=='string'||typeof r.teacherUid!=='string'||
+      typeof r.schoolId!=='string'||typeof r.grade!=='number'||
+      typeof r.classNum!=='number')return null;
+    return value;
+  }catch{return null;}
+}
+/** Navigation is local history, not authorization: Firebase validates every
+ * restored classroom and newspaper membership against the current user. */
 export default function ClassroomEntry(){
-  const [joined,setJoined]=useState<{route:ClassroomRoute;name:string}|null>(null);
-  if(joined)return <ClassroomStudentLobby
-    route={joined.route} name={joined.name} onExit={()=>setJoined(null)}/>;
+  const [path,setPath]=useState(classroomPath);
+  const [joined,setJoined]=useState<JoinedClass|null>(()=>{
+    return ['#/classroom','#/newspaper'].includes(classroomPath())?restoreClass():null;
+  });
+  useEffect(()=>{
+    const sync=()=>setPath(classroomPath());
+    window.addEventListener('popstate',sync);
+    window.addEventListener('hashchange',sync);
+    window.addEventListener('wepress:navigate',sync);
+    return ()=>{
+      window.removeEventListener('popstate',sync);
+      window.removeEventListener('hashchange',sync);
+      window.removeEventListener('wepress:navigate',sync);
+    };
+  },[]);
+  const leave=()=>{
+    sessionStorage.removeItem(SESSION_KEY);
+    setJoined(null);
+    navigateClassroom('#/home');
+  };
+  if((path==='#/classroom'||path==='#/newspaper')&&joined){
+    return <ClassroomStudentLobby
+      route={joined.route} name={joined.name}
+      showNewspaper={path==='#/newspaper'}
+      onNewspaperReady={()=>navigateClassroom('#/newspaper')}
+      onExit={leave}/>;
+  }
   return <App onClassroomJoin={async entry=>{
     const route=await findSchoolClass(entry.schoolId,entry.grade,entry.classNum);
-    setJoined({route,name:entry.name});
+    const value={route,name:entry.name};
+    sessionStorage.setItem(SESSION_KEY,JSON.stringify(value));
+    setJoined(value);
+    navigateClassroom('#/classroom');
   }}/>;
 }

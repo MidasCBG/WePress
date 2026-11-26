@@ -1,4 +1,4 @@
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
 import {onSnapshot} from 'firebase/firestore';
 import {
   joinSchoolClass,enterGroupNewspaper,classroomStudentContext,
@@ -6,8 +6,9 @@ import {
 } from './lib/classroomDirectory';
 import InvitedStudentNewspaper from './InvitedStudentNewspaper';
 
-export default function ClassroomStudentLobby({route,name,onExit}:{
+export default function ClassroomStudentLobby({route,name,onExit,showNewspaper,onNewspaperReady}:{
   route:ClassroomRoute;name:string;onExit:()=>void;
+  showNewspaper:boolean;onNewspaperReady:()=>void;
 }){
   const [student,setStudent]=useState<ClassStudent|null>(null);
   const [lobby,setLobby]=useState<LobbyEntry|null>(null);
@@ -15,6 +16,7 @@ export default function ClassroomStudentLobby({route,name,onExit}:{
   const [code,setCode]=useState('');
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
+  const navigatedPaperRef=useRef('');
   useEffect(()=>{
     let stopped=false;
     void joinSchoolClass(route,name).then(record=>{
@@ -29,6 +31,7 @@ export default function ClassroomStudentLobby({route,name,onExit}:{
       const data=snapshot.data() as LobbyEntry;
       setLobby(data);
       if(data.status==='BLOCKED'){
+        navigatedPaperRef.current='';
         setAssignedPaperId('');
         setError('교사가 이 학생의 학급 접속을 종료했습니다.');
       }else if(data.assignedNewspaperId){
@@ -39,6 +42,7 @@ export default function ClassroomStudentLobby({route,name,onExit}:{
       if(!snapshot.exists())return;
       const data=snapshot.data();
       if(data.active===false){
+        navigatedPaperRef.current='';
         setAssignedPaperId('');
         setError('교사가 신문사 접근 권한을 종료했습니다.');
       }else if(data.active===true&&typeof data.newspaperId==='string'){
@@ -54,10 +58,21 @@ export default function ClassroomStudentLobby({route,name,onExit}:{
     try{
       const paperId=await enterGroupNewspaper(student,code.trim());
       setAssignedPaperId(paperId);
+      navigatedPaperRef.current=paperId;
+      onNewspaperReady();
     }catch(e:any){setError(e.message||'신문사에 입장하지 못했습니다.');}
     finally{setBusy(false);}
   };
-  if(student&&assignedPaperId&&lobby?.status!=='BLOCKED')
+  useEffect(()=>{
+    if(student&&assignedPaperId&&lobby?.status!=='BLOCKED'&&
+      !navigatedPaperRef.current&& !showNewspaper){
+      // A new personal allocation from the teacher moves the student to the
+      // newspaper once. Back navigation does not re-open it automatically.
+      navigatedPaperRef.current=assignedPaperId;
+      onNewspaperReady();
+    }
+  },[student,assignedPaperId,lobby?.status,showNewspaper,onNewspaperReady]);
+  if(showNewspaper&&student&&assignedPaperId&&lobby?.status!=='BLOCKED')
     return <InvitedStudentNewspaper classroomSession={classroomStudentContext(student,assignedPaperId)}/>;
   return <main className="min-h-screen bg-stone-100 p-4 sm:p-8">
     <div className="max-w-xl mx-auto bg-white border border-indigo-100 shadow rounded-2xl p-6 space-y-4">
