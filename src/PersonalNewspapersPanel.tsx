@@ -30,7 +30,15 @@ export default function PersonalNewspapersPanel({
   const [ready,setReady]=useState(false);
   const [papers,setPapers]=useState<PersonalNewspaper[]>([]);
   const [folders,setFolders]=useState<ClassFolder[]>([]);
-  const [selectedFolder,setSelectedFolder]=useState('');
+  const folderSelectionKey='wepress-teacher-folder-v1:'+session.userId;
+  const [selectedFolder,setSelectedFolder]=useState(()=>{
+    try{return sessionStorage.getItem(folderSelectionKey)||'';}catch{return '';}
+  });
+  useEffect(()=>{
+    try{
+      if(selectedFolder)sessionStorage.setItem(folderSelectionKey,selectedFolder);
+    }catch{/* storage access not available */}
+  },[folderSelectionKey,selectedFolder]);
   const [count,setCount]=useState('2');
   const [busy,setBusy]=useState(false);
   const [inviteBusy,setInviteBusy]=useState<string|null>(null);
