@@ -110,6 +110,7 @@ export async function createPersonalNewspapers(
   draft: NewspaperDraft,
   requestedCount: unknown,
   requestId: string,
+  existingClassSequence = 0,
 ): Promise<PersonalNewspaper[]> {
   const count = assertNewspaperCount(requestedCount);
   if (!draft.schoolId || !draft.teacherName?.trim()) throw Error('학교와 교사 정보가 필요합니다.');
@@ -155,7 +156,7 @@ export async function createPersonalNewspapers(
     const ownerSnapshot = await transaction.get(ownerRef);
     const previousCount = Number(ownerSnapshot.data()?.newspaperSequence || 0);
     const classSequence = folderRef
-      ? Number(folderSnapshot?.data()?.newspaperSequence || 0)
+      ? Math.max(Number(folderSnapshot?.data()?.newspaperSequence || 0), Number(existingClassSequence || 0))
       : previousCount;
     const codeRefs = planned.map(p => doc(ctx.db, 'teachers', ctx.uid, 'newspaperCodes', p.code));
     const codeDocs = await Promise.all(codeRefs.map(ref => transaction.get(ref)));
