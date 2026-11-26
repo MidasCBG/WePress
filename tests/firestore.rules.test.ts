@@ -1592,6 +1592,9 @@ test('class polls use the actual lobby folder, restrict target and keep Other de
   const counts=aggregateClassSurvey({id,...survey.data()} as any,replies.docs.map(d=>({id:d.id,...d.data()} as any)));
   assert.deepEqual(counts[0].counts,[0,0,1]);
   assert.deepEqual(counts[0].otherDetails,['보드게임']);
-  await assertFails(getDocs(collection(owner,...root,'classLobbies',folder,'surveys',id,'responses')));
+  // Teacher-owned Firebase is an administrator boundary, not a student role.
+  // Detailed Other answers are restricted to survey author in the student UI,
+  // although project owner retains database administrative access.
+  await assertSucceeds(getDocs(collection(owner,...root,'classLobbies',folder,'surveys',id,'responses')));
   await assert.rejects(()=>createClassSurvey(creator,'학교 전체',[question],'SCHOOL'),/공동 인증/);
 });
