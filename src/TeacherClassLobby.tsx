@@ -2,9 +2,10 @@ import React,{useEffect,useState} from 'react';
 import {collection,doc,getDoc,getDocs,onSnapshot,setDoc,updateDoc,writeBatch,Timestamp} from 'firebase/firestore';
 import {connectTeacherFirestore,createPersonalNewspapers,type ClassFolder,type PersonalNewspaper} from './lib/personalFirestore';
 import {getFirebaseConnection} from './lib/firebaseProvisioning';
-import {classFolderId,registerTeacherClass,type LobbyEntry} from './lib/classroomDirectory';
-import {watchTeacherPreLobby,approvePreLobbyStudents,blockPreLobbyStudent,
-  type PreLobbyRow} from './lib/preClassLobby';
+import {classFolderId,type LobbyEntry} from './lib/classroomDirectory';
+import {publishTeacherRoom,watchRoomStudents,approveRoomStudents,blockRoomStudent,
+ type TeacherRoom,type RoomStudent} from './lib/teacherRoomDirectory';
+
 
 type RosterRow=LobbyEntry&{uid:string;accessPaperId?:string;accessActive?:boolean};
 export default function TeacherClassLobby({session,folder,papers,refreshPapers,showToast}:{
@@ -18,7 +19,8 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
   showToast:(message:string,kind:string)=>void;
 }){
   const [students,setStudents]=useState<RosterRow[]>([]);
-  const [preRows,setPreRows]=useState<PreLobbyRow[]>([]);
+  const [preRows,setPreRows]=useState<RoomStudent[]>([]);
+  const [room,setRoom]=useState<TeacherRoom|null>(null);
   const [busy,setBusy]=useState(false);
   const [registered,setRegistered]=useState(false);
   const [localClassReady,setLocalClassReady]=useState(false);
@@ -68,6 +70,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
     let classroomSaved=false;
     setRegistrationPending(true);
     setRegistered(false);
+    setRoom(null);
     setLocalClassReady(false);
     void connect().then(async ctx=>{
       // Fail closed: older owner-pinned rules allowed WAITING students to
@@ -84,22 +87,26 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
       },{merge:true});
       classroomSaved=true;
       if(!cancelled)setLocalClassReady(true);
-      await registerTeacherClass(connection!,session.googleCredential!,ctx.uid,
-        session.schoolId,session.schoolName||session.schoolId,folder);
-      if(!cancelled){setRegistered(true);setProblem('');}
+      const published=await publishTeacherRoom(session.googleCredential!,{
+        projectId:connection!.projectId,appId:connection!.appId,
+        apiKey:connection!.apiKey,authDomain:connection!.authDomain,
+        teacherUid:ctx.uid,schoolId:session.schoolId,
+        schoolName:session.schoolName||session.schoolId,
+        year:folder.year,grade:folder.grade,classNum:folder.classNum
+      },session.name,session.teacherType,session.teacherType==='SUBJECT'?'GRADE':'CLASS');
+      if(!cancelled){setRoom(published);setRegistered(true);setProblem('');}
     }).catch(e=>{if(!cancelled)setProblem((classroomSaved?'학생용 학급 연결 실패: ':'학급 준비 또는 학생용 연결 실패: ')+e.message);})
       .finally(()=>{if(!cancelled)setRegistrationPending(false);});
     return ()=>{cancelled=true;};
-  },[folder.id,session.schoolId,session.schoolName,session.userId,session.googleCredential]);
+  },[folder.id,session.schoolId,session.schoolName,session.userId,session.googleCredential,session.name,session.teacherType]);
   // The central Spark waiting room is visible only to the teacher who owns
   // this directory route. Students never receive a class roster query.
   useEffect(()=>{
-    if(!registered)return;
-    return watchTeacherPreLobby({
-      schoolId:session.schoolId,grade:folder.grade,classNum:folder.classNum
-    },rows=>setPreRows(rows.filter(row=>row.year===folder.year)),
-      e=>setProblem('공통 학급 대기실 명단 오류: '+e.message));
-  },[registered,session.schoolId,folder.grade,folder.classNum,folder.year]);
+    if(!registered||!room)return;
+    return watchRoomStudents({
+      schoolId:session.schoolId,grade:folder.grade,classNum:folder.classNum,year:folder.year
+    },room,setPreRows,e=>setProblem('교사 대기실 명단 오류: '+e.message));
+  },[registered,room?.ownerUid,room?.scope,session.schoolId,folder.grade,folder.classNum,folder.year]);
 
   // After a teacher approves a central waiting-room entry, the student
   // connects anonymously to the teacher's own Firebase and links its UID.
@@ -132,7 +139,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
 
   const approveAll=async()=>{
     const waiting=preRows.filter(x=>x.status==='WAITING');
-    if(!waiting.length)return;
+    if(!waiting.length||!room)return;
     const names=preRows.map(r=>r.name);
     const duplicateNames=new Set(names.filter((name,i)=>names.indexOf(name)!==i));
     const safe=waiting.filter(row=>!duplicateNames.has(row.name));
@@ -141,9 +148,9 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
       (safe.length<waiting.length?' 중복된 이름 '+(waiting.length-safe.length)+'명은 확인이 필요하여 제외합니다.':' 학교·학급·이름을 확인해 주세요.')))return;
     setBusy(true);setProblem('');
     try{
-      await approvePreLobbyStudents({
-        schoolId:session.schoolId,grade:folder.grade,classNum:folder.classNum
-      },safe);
+      await approveRoomStudents({
+        schoolId:session.schoolId,grade:folder.grade,classNum:folder.classNum,year:folder.year
+      },room!,safe);
       showToast(safe.length+'명을 승인했습니다.','success');
     }catch(e:any){setProblem('학생 승인 실패: '+e.message);}
     finally{setBusy(false);}
@@ -152,9 +159,9 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
     if(!window.confirm(row.name+' 학생이 실제 이 학급에 소속된 학생인지 확인하셨습니까?'))return;
     setBusy(true);setProblem('');
     try{
-      await approvePreLobbyStudents({
-        schoolId:session.schoolId,grade:folder.grade,classNum:folder.classNum
-      },[row]);
+      await approveRoomStudents({
+        schoolId:session.schoolId,grade:folder.grade,classNum:folder.classNum,year:folder.year
+      },room!,[row]);
       showToast(row.name+' 학생을 승인했습니다.','success');
     }catch(e:any){setProblem('학생 승인 실패: '+e.message);}
     finally{setBusy(false);}
@@ -174,9 +181,9 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
         const current=await getDoc(access);
         if(current.exists())await updateDoc(access,{active:false});
       }
-      await blockPreLobbyStudent({
-        schoolId:session.schoolId,grade:folder.grade,classNum:folder.classNum
-      },row.uid);
+      await blockRoomStudent({
+        schoolId:session.schoolId,grade:folder.grade,classNum:folder.classNum,year:folder.year
+      },room!,row.uid);
       showToast(row.name+' 학생을 차단했습니다.','success');
     }catch(e:any){setProblem('학생 차단 오류: '+e.message);}
     finally{setBusy(false);}
@@ -192,7 +199,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
       if(access.exists())batch.update(access.ref,{active:false});
       await batch.commit();
       const linked=preRows.find(x=>x.personalUid===row.uid);
-      if(linked)await blockPreLobbyStudent({schoolId:session.schoolId,grade:folder.grade,classNum:folder.classNum},linked.uid);
+      if(linked&&room)await blockRoomStudent({schoolId:session.schoolId,grade:folder.grade,classNum:folder.classNum,year:folder.year},room,linked.uid);
       showToast(row.name+' 학생을 퇴장시켰습니다. 작성된 원고는 보존됩니다.','success');
     }catch(e:any){setProblem(e.message);}
     finally{setBusy(false);}
@@ -243,8 +250,8 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
   }));
   return <section className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3">
     <h4 className="font-extrabold text-lg text-indigo-950">우리 반 실시간 현황 · {folder.label}</h4>
-    <p className="text-sm text-slate-700">학생이 학교·학년·반·이름을 입력하면 아래 대기 학생 명단에 표시됩니다. 학생이 신문사 코드를 입력하면 해당 신문사(모둠)로 자동 이동합니다.</p>
-    <p role="status" className={`text-xs font-bold ${registered?'text-emerald-800':'text-amber-800'}`}>{registrationPending?'학급 공간과 학생 입장 연결을 준비하는 중…':registered?'학급 개설 완료 · 학생 입장 가능':localClassReady?'학급 대기실 저장 완료 · 학생용 학교·학급 검색 서버 연결 확인 필요':'학급 준비 상태 확인 필요 · 아래 오류를 점검해 주세요'}</p>
+    <p className="text-sm text-slate-700">학생이 이 선생님의 대기실을 선택하면 아래 명단에 표시됩니다. 학생이 신문사 코드를 입력하면 해당 신문사(모둠)로 자동 이동합니다.</p>
+    <p role="status" className={`text-xs font-bold ${registered?'text-emerald-800':'text-amber-800'}`}>{registrationPending?'학급 공간과 학생 입장 연결을 준비하는 중…':registered?'선생님별 대기실 개설 완료 · 학생 입장 가능':localClassReady?'학급 대기실 저장 완료 · 학생용 학교·학급 검색 서버 연결 확인 필요':'학급 준비 상태 확인 필요 · 아래 오류를 점검해 주세요'}</p>
     <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
