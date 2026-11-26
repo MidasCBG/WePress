@@ -136,9 +136,11 @@ export async function publishEditorial(
   ctx:TeacherFirestore,paperId:string,expectedVersion:number,
 ):Promise<void>{
   const ref=newspaperRef(ctx,paperId);
+  const requestRef=doc(ctx.db,'teachers',ctx.uid,'publicationRequests',paperId);
   await runTransaction(ctx.db,async tx=>{
-    const snap=await tx.get(ref);
+    const [snap,request]=await Promise.all([tx.get(ref),tx.get(requestRef)]);
     if(!snap.exists())throw Error('신문사를 찾을 수 없습니다.');
+    if(!request.exists())throw Error('학생 편집장의 발간 요청이 먼저 필요합니다.');
     const data=snap.data(),version=Number(data.version||1);
     if(version!==expectedVersion)throw Error('편집 내용이 갱신되었습니다. 확인 후 다시 발간해 주세요.');
     if(data.status==='PUBLISHED')throw Error('이미 발간된 신문입니다.');
