@@ -252,7 +252,7 @@ export default function PersonalNewspapersPanel({
           <Plus className="w-4 h-4"/> 신문사 수 설정
         </button>
       </div>
-      {folders.some(folder=>folder.id===selectedFolder)&&<TeacherClassLobby key={selectedFolder} session={session} folder={folders.find(folder=>folder.id===selectedFolder)!} papers={papers.filter(p=>p.classFolderId===selectedFolder)} refreshPapers={refresh} showToast={showToast}/>} 
+      {folders.some(folder=>folder.id===selectedFolder)&&<TeacherClassLobby key={selectedFolder} session={session} folder={folders.find(folder=>folder.id===selectedFolder)!} papers={selectedPapers} refreshPapers={refresh} showToast={showToast}/>} 
       {reviewPaper && <PersonalNewspaperReview
         session={session} paper={reviewPaper} showToast={showToast}
         onClose={closeReview}/>}
