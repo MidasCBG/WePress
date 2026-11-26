@@ -9,8 +9,8 @@ type EdgeSession={
   id:string;side:SlotEdge;pointerId:number;x:number;y:number;original:NewspaperSlot[];
 };
 
-export default function PersonalPageCanvas({articles,slots,photos,charts={},onChange,onCommit,onMediaChange,disabled,design,selected,onSelect}:{
-  articles:EditorialArticle[];slots:NewspaperSlot[];photos:Record<string,string>;charts?:Record<string,ArticleChart[]>;
+export default function PersonalPageCanvas({articles,slots,photos,charts={},reporterNames={},onChange,onCommit,onMediaChange,disabled,design,selected,onSelect}:{
+  articles:EditorialArticle[];slots:NewspaperSlot[];photos:Record<string,string>;charts?:Record<string,ArticleChart[]>;reporterNames?:Record<string,string>;
   onChange:(slots:NewspaperSlot[])=>void;onCommit?:(slots:NewspaperSlot[])=>void;
   onMediaChange?:(articleId:string,key:string,placement:MediaPlacement)=>void;disabled:boolean;
   design:NewspaperDesign;selected:string|null;onSelect:(id:string|null)=>void;
@@ -169,6 +169,10 @@ export default function PersonalPageCanvas({articles,slots,photos,charts={},onCh
               )}
               <p className="whitespace-pre-wrap break-words">{article?.content||''}</p>
             </div>}
+            {item.articleId&&article&&reporterNames[article.authorUid]&&
+              <div className="absolute bottom-1 right-2 bg-white/85 px-1 text-[10px] font-semibold text-stone-800">
+                {reporterNames[article.authorUid]} 기자
+              </div>}
             {item.articleId&&tooLong&&<span title="글이 넘칠 수 있습니다. 왼쪽 글자 크기를 조절하거나 수정 요청하세요."
               className="absolute bottom-1 left-1 right-1 bg-amber-100 text-amber-900 text-[10px] p-1 text-center pointer-events-none">
               원고 길이 확인 필요
