@@ -42,6 +42,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const [items,setItems]=useState<PaperLayoutItem[]>([]);
   const [slots,setSlots]=useState<NewspaperSlot[]>([]);
   const [slotCount,setSlotCount]=useState(4);
+  const [currentPage,setCurrentPage]=useState(1);
   const [logoBusy,setLogoBusy]=useState(false);
   const [design,setDesign]=useState<NewspaperDesign|null>(null);
   const [selectedArticle,setSelectedArticle]=useState<string|null>(null);
@@ -199,6 +200,16 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     if(data?.items.length && count<data.items.length){setError('기존 기사 수보다 적은 영역으로 줄일 수 없습니다.');return;}
     const next=migrateToSlots(items,count);
     setSlots(next);setItems(slotArticles(next));setSelectedArticle(null);setError('');
+  };
+  const maxPage=Math.max(1,...slots.map(slot=>slot.page||1));
+  const addPage=()=>{
+    if(busy||remoteUpdate||data?.status==='PUBLISHED'||maxPage>=3)return;
+    const next=maxPage+1;
+    const updated=[...slots,...createNewspaperSlots(2,next)];
+    setSlots(updated);
+    setItems(slotArticles(updated));
+    setCurrentPage(next);
+    setSelectedArticle(null);
   };
   const setSlotPlacement=(next:NewspaperSlot[])=>{
     setSlots(next);setItems(slotArticles(next));
@@ -620,7 +631,19 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
           </div>
         </aside>
         <div className="space-y-2 min-w-0">
-          <PersonalPageCanvas articles={data.articles} slots={slots}
+          <div className="flex flex-wrap gap-2 items-center mb-2">
+            {Array.from({length:maxPage},(_,index)=>index+1).map(page=>
+              <button key={page} type="button" onClick={()=>setCurrentPage(page)}
+                className={'rounded-lg px-3 py-1.5 text-xs font-bold border '+(page===currentPage?'bg-stone-900 text-white':'bg-white')}>
+                {page}면
+              </button>)}
+            {maxPage<3&&data.status!=='PUBLISHED'&&<button type="button" onClick={addPage}
+              disabled={busy||remoteUpdate}
+              className="rounded-lg bg-amber-200 px-3 py-1.5 text-xs font-bold disabled:opacity-40">
+              + 지면 추가
+            </button>}
+          </div>
+          <PersonalPageCanvas articles={data.articles} slots={slots} page={currentPage}
             photos={photos} charts={charts} reporterNames={reporterNames} design={design||defaultDesign(data.title)} onMediaChange={updateMedia}
             onChange={setSlotPlacement} selected={selectedArticle} onSelect={setSelectedArticle}
             disabled={busy||data.status==='PUBLISHED'||remoteUpdate}/>
