@@ -4,7 +4,6 @@ import {
   type Unsubscribe
 } from 'firebase/firestore';
 import type {StudentPersonalContext} from './personalStudent';
-import {schoolClassFolderId} from './personalFirestore';
 
 export type SurveyAudience='NEWSPAPER'|'CLASS'|'GRADE'|'SCHOOL';
 export type ClassSurveyQuestion={
@@ -22,8 +21,10 @@ export type ClassSurveyResponse={
 const validId=(value:string)=>/^[A-Za-z0-9_-]{1,128}$/.test(value);
 export function classSurveyFolder(ctx:StudentPersonalContext){
   if(!ctx.classroom)throw Error('학급 대기실에서 신문사에 접속한 학생만 설문을 이용할 수 있습니다.');
-  return schoolClassFolderId(ctx.classroom.schoolId,ctx.classroom.year,
-    ctx.classroom.grade,ctx.classroom.classNum);
+  // MUST match the actual classroom route used for lobby and access docs.
+  // Older routes use ‘year-g-grade-c-class’; newer ones can carry folderId.
+  return ctx.classroom.folderId ||
+    `${ctx.classroom.year}-g${ctx.classroom.grade}-c${ctx.classroom.classNum}`;
 }
 const classSurveys=(ctx:StudentPersonalContext)=>{
   const folder=classSurveyFolder(ctx);
