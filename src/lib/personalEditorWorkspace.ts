@@ -29,7 +29,16 @@ export function cleanCommittedDesign(
   base:SharedPreview,slots:NewspaperSlot[],design:NewspaperDesign
 ):{slots:NewspaperSlot[];design:NewspaperDesign}{
   if(!base.slots?.length)throw Error('신문사에서 고정 영역을 먼저 설정해야 합니다.');
-  if(slots.length!==base.slots.length)throw Error('이미 정해진 지면 영역 수는 변경할 수 없습니다.');
+  if(slots.length<base.slots.length)
+    throw Error('기존 기사 영역은 삭제할 수 없습니다.');
+  if(slots.length>36)throw Error('신문은 최대 3면, 36개 기사 영역까지 지원합니다.');
+  for(const original of base.slots){
+    if(!slots.some(slot=>slot.slotId===original.slotId))
+      throw Error('기존 기사 영역을 삭제할 수 없습니다.');
+  }
+  for(const added of slots.filter(slot=>!base.slots!.some(old=>old.slotId===slot.slotId))){
+    if((added.page||1)<2)throw Error('새 기사 영역은 다음 지면에 추가해 주세요.');
+  }
   const allowed=new Set(base.articles.map(a=>a.id));
   const validated=validateSlots(slots,allowed);
   for(const target of validated){
@@ -181,8 +190,8 @@ export function normalizeSharedView(preview:SharedPreview,view:EditorCommittedDe
   try{
     const {slots,design}=cleanCommittedDesign(preview,view.slots,view.design);
     return {...preview,masthead:design.masthead,fonts:design.fonts,media:design.media||{},
-      slots:slots.map(({slotId,articleId,x,y,width,height})=>({
-        slotId,articleId,x,y,width,height,
+      slots:slots.map(({slotId,articleId,x,y,width,height,page})=>({
+        slotId,articleId,x,y,width,height,...(page&&page>1?{page}:{})
       }))};
   }catch{return preview;}
 }
