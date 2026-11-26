@@ -37,7 +37,7 @@ service cloud.firestore {
       allow list: if false;
       allow create: if verifiedTeacher() && validClass(classId);
       allow update: if verifiedTeacher() && resource.data.ownerUid == request.auth.uid
-        && validClass();
+        && validClass(classId);
       allow delete: if false;
     }
     match /{document=**} {
