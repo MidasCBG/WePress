@@ -2,6 +2,7 @@ import React from 'react';
 import type {SharedPreview} from './lib/personalSharedPreview';
 import type {ArticleChart} from './lib/personalArticleCharts';
 import ArticleVisualBody from './ArticleVisualBody';
+import {applyTypoPatches} from './lib/editorProofs';
 import {mapPositions,type ArticleImagePosition} from './lib/articleImagePositions';
 
 export default function InvitedStudentSharedPreview({preview,charts={},photos={},imagePositions={},published=false}:{preview:SharedPreview|null;charts?:Record<string,ArticleChart[]>;photos?:Record<string,string>;imagePositions?:Record<string,ArticleImagePosition[]>;published?:boolean}){
@@ -43,7 +44,7 @@ export default function InvitedStudentSharedPreview({preview,charts={},photos={}
                 lineHeight:1.35,fontFamily:preview.faces?.[item.articleId||'']||'serif',
                 color:preview.ink?.[item.articleId||'']||'#111827'}}>
               {article?.subtitle&&<p className="italic font-bold">{article.subtitle}</p>}
-              <ArticleVisualBody body={article?.content||''} compact
+              <ArticleVisualBody body={article?applyTypoPatches(article.content,preview.proofs?.[article.id]):''} compact
                 visuals={[
                   ...(photos[item.articleId||'']?[{key:'photo',src:photos[item.articleId||''],title:'기사 사진'}]:[]),
                   ...(charts[item.articleId||'']||[]).map(chart=>({key:chart.id,src:chart.imageData,title:chart.title}))
