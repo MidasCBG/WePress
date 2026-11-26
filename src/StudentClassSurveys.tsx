@@ -35,7 +35,9 @@ export default function StudentClassSurveys({ctx,disabled,onChartReady}:{
     return watchClassSurveys(ctx,setSurveys,e=>setError(e.message.includes('permission')?'설문 권한을 확인할 수 없습니다. 선생님이 Firebase 보안 규칙 최신 버전을 적용해야 합니다.':'설문 목록 동기화 실패: '+e.message));
   },[ctx.db,ctx.uid,ctx.paperId,ctx.classroom?.year,ctx.classroom?.classNum]);
   useEffect(()=>{
-    const stops=surveys.map(survey=>survey.creatorUid===ctx.uid
+    const stops=surveys.filter(survey=>survey.creatorUid===ctx.uid||
+      survey.audience!=='NEWSPAPER'||survey.newspaperId===ctx.paperId)
+      .map(survey=>survey.creatorUid===ctx.uid
       ? watchClassSurveyReplies(ctx,survey.id,list=>setReplies(old=>({...old,[survey.id]:list})),
           e=>setError('응답 집계 실패: '+e.message))
       : watchOwnSurveyReply(ctx,survey.id,response=>setOwnReplies(old=>({...old,[survey.id]:!!response})),
