@@ -1,0 +1,12 @@
+{
+  "name": "wepress-firebase-functions",
+  "private": true,
+  "version": "1.0.0",
+  "main": "index.js",
+  "engines": {
+    "node": "22"
+  },
+  "dependencies": {
+    "firebase-functions": "^6.4.0"
+  }
+}
