@@ -462,6 +462,50 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const printArticles=data?.status==='PUBLISHED' && data.items.length>0
     ? data.items.map(item=>data.articles.find(article=>article.id===item.articleId)).filter((article):article is NonNullable<typeof article>=>!!article&&article.submitted)
     : data?.articles.filter(article=>article.submitted)||[];
+  if(paper.status==='ARCHIVED'){
+    const pages=Math.max(1,...slots.map(slot=>slot.page||1));
+    return <section className="rounded-xl border-2 border-indigo-200 bg-white p-4 space-y-4" aria-label="보관된 신문 읽기">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h4 className="font-extrabold text-indigo-950">{paper.title} · 지난 신문 보기</h4>
+          <p className="text-xs text-slate-600">교사 전용 · 보관된 신문은 읽기 전용이며 학생 입장 코드가 무효화되었습니다.</p>
+        </div>
+        <div className="flex gap-2">
+          <button type="button" disabled={busy} onClick={()=>void refresh()}
+            className="rounded-lg border px-3 py-2 text-xs">새로고침</button>
+          <button type="button" onClick={onClose}
+            className="rounded-lg border px-3 py-2 text-xs">닫기</button>
+        </div>
+      </div>
+      {error&&<p role="alert" className="rounded-lg bg-rose-50 p-3 text-xs text-rose-900">{error}</p>}
+      {!data&&<p role="status" className="text-xs text-slate-500">보관된 지면과 원고를 읽어오는 중입니다.</p>}
+      {data&&<>
+        <div className="flex flex-wrap gap-2">
+          {Array.from({length:pages},(_,index)=>index+1).map(page=>
+            <button type="button" key={page} onClick={()=>setCurrentPage(page)}
+              className={'rounded-lg border px-3 py-2 text-xs '+(page===currentPage?'bg-indigo-900 text-white':'bg-white')}>
+              {page}면
+            </button>)}
+        </div>
+        <div className="max-w-4xl mx-auto">
+          <PersonalPageCanvas articles={data.articles} slots={slots} page={currentPage}
+            photos={photos} charts={charts} imagePositions={imagePositions} reporterNames={reporterNames}
+            disabled={true} onChange={()=>{}} selected={null} onSelect={()=>{}}
+            design={design||defaultDesign(data.title)}/>
+        </div>
+        <details className="rounded-lg border p-3">
+          <summary className="cursor-pointer font-bold text-xs">저장된 기사 원문 {data.articles.length}개 확인</summary>
+          <div className="space-y-3 mt-3">
+            {data.articles.map(article=><article key={article.id} className="border-b pb-3">
+              <h5 className="text-sm font-bold">{article.title}</h5>
+              {article.subtitle&&<p className="text-xs text-slate-600">{article.subtitle}</p>}
+              <p className="text-xs whitespace-pre-wrap mt-2">{article.content}</p>
+            </article>)}
+          </div>
+        </details>
+      </>}
+    </section>;
+  }
   return <section className="rounded-xl bg-white border border-indigo-200 p-4 space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div>
