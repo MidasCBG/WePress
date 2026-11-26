@@ -28,6 +28,7 @@ jobs:
           path: production-src
       # The test URL is intentionally built from the separate classroom branch.
       # Firebase handles class/student/newspaper data; existing Cloudflare Worker handles NEIS school-name lookup only.
+      # Isolated test build also previews teacher quota donuts and local PDF/JPG/PNG export.
       - name: Check out classroom entry test version
         uses: actions/checkout@v4
         with:
@@ -49,7 +50,7 @@ jobs:
       - name: Install test version dependencies
         working-directory: stage-src
         run: npm install --no-audit --no-fund
-      - name: Build classroom test lobby registration and target group totals
+      - name: Build classroom test lobby, teacher usage dashboard and image exports
         working-directory: stage-src
         env:
           VITE_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
