@@ -40,6 +40,59 @@ service cloud.firestore {
         && validClass(classId);
       allow delete: if false;
     }
+    // Pre-teacher waiting lobby: anonymous students may create/read only their
+    // own identity document. No roster listing until a verified Google account
+    // has claimed the classroom through the existing directory route.
+    function anonymousStudent() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+    function classroomOwner(classId) {
+      return verifiedTeacher()
+        && exists(/databases/$(database)/documents/classrooms/$(classId))
+        && get(/databases/$(database)/documents/classrooms/$(classId)).data.ownerUid == request.auth.uid;
+    }
+    match /preLobbies/{classId}/students/{studentUid} {
+      allow get: if (anonymousStudent() && request.auth.uid == studentUid)
+        || classroomOwner(classId);
+      allow list: if classroomOwner(classId);
+      allow create: if anonymousStudent() && request.auth.uid == studentUid
+        && request.resource.data.keys().hasOnly([
+          'name','schoolId','grade','classNum','year','status','personalUid','createdAt'
+        ])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1
+        && request.resource.data.name.size() <= 40
+        && request.resource.data.schoolId is string
+        && request.resource.data.schoolId.matches('[A-Za-z0-9_-]{2,100}')
+        && request.resource.data.grade is int
+        && request.resource.data.grade >= 1 && request.resource.data.grade <= 6
+        && request.resource.data.classNum is int
+        && request.resource.data.classNum >= 1 && request.resource.data.classNum <= 99
+        && request.resource.data.year is int
+        && request.resource.data.year >= 2020 && request.resource.data.year <= 2100
+        && classId == request.resource.data.schoolId + '-g'
+          + string(request.resource.data.grade) + '-c'
+          + string(request.resource.data.classNum)
+        && request.resource.data.status == 'WAITING'
+        && request.resource.data.personalUid == null
+        && request.resource.data.createdAt == request.time;
+      // Student may link their own personal anonymous UID once. Neither the
+      // approval state nor the student name can be forged by a client update.
+      allow update: if classroomOwner(classId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status in ['WAITING','APPROVED','BLOCKED']
+        || (
+          anonymousStudent() && request.auth.uid == studentUid
+          && resource.data.status == 'APPROVED'
+          && resource.data.personalUid == null
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['personalUid'])
+          && request.resource.data.personalUid is string
+          && request.resource.data.personalUid.size() >= 1
+          && request.resource.data.personalUid.size() <= 128
+        );
+      allow delete: if false;
+    }
     match /{document=**} {
       allow read, write: if false;
     }
