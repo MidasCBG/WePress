@@ -47,10 +47,13 @@ try{
         titles:tiles.map(t=>t.querySelector('h2')?.textContent),
         photos:sheet.querySelectorAll('.wepress-print-photo').length,
         clipped:tiles.filter(overflow).map(t=>t.dataset.printArticleId),
+        tileMetrics:tiles.map(t=>({id:t.dataset.printArticleId,scrollHeight:t.scrollHeight,
+          clientHeight:t.clientHeight,scrollWidth:t.scrollWidth,clientWidth:t.clientWidth})),
         mastheadClipped:overflow(masthead),
         sheetOverflow:overflow(sheet)
       };
     });
+    if(result.clipped.length)console.log('PRINT_TILE_OVERFLOW',size,JSON.stringify(result.tileMetrics));
     const expected=size==='A3'?{width:297,height:420}:{width:210,height:297};
     assert.ok(Math.abs(result.width-expected.width*(96/25.4))<2,size+' width mismatch');
     assert.ok(Math.abs(result.height-expected.height*(96/25.4))<2,size+' height mismatch');
