@@ -337,7 +337,6 @@ service cloud.firestore {
             && request.resource.data.charts is list
             && request.resource.data.charts.size() >= 1
             && request.resource.data.charts.size() <= 4
-            && request.resource.data.size() <= 800000
             && request.resource.data.updatedAt == request.time
           );
           allow delete: if teacher() || (
