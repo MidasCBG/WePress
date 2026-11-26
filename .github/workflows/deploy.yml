@@ -52,7 +52,10 @@ jobs:
         env:
           VITE_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
           VITE_WEPRESS_API_BASE_URL: ${{ vars.WEPRESS_API_BASE_URL }}
-        run: npx vite build --base /WePress/test/
+        run: |
+          npx vite build --base /WePress/test/
+          node --check cloudflare/worker.mjs
+          node --test tests/studentAccess.test.mjs
       - name: Attach test build without replacing production homepage
         run: |
           mkdir -p production-src/dist/test
