@@ -16,7 +16,6 @@ import {preparePersonalFirestore} from './lib/firebaseFirestoreSetup';
 import PersonalClassFolders, {StorageTip} from './PersonalClassFolders';
 import PersonalNewspapersPanel from './PersonalNewspapersPanel';
 import ClassNumberSelect,{isValidClassNumber} from './ClassNumberSelect';
-import TeacherStorageUsage from './TeacherStorageUsage';
 import {draftKey, loadStudentDraft, saveStudentDraft, clearStudentDraft, approximateRequestLength, compressArticleImage, downloadStudentDraft, parseStudentBackup, ARTICLE_REQUEST_MAX_CHARS} from './lib/studentDraft';
 import {searchSchoolsCloudflare} from './lib/schoolLookupFirebase';
 
@@ -1504,6 +1503,36 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast, onClassroo
 
 function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
   const [open,setOpen] = useState(false);
+  const [wizardStep,setWizardStep] = useState(0);
+  const [stepDirection,setStepDirection] = useState('next');
+  const steps=['프로젝트 연결','Drive 연결 정보','보안 규칙·저장 확인','학급 보관함'];
+  const isWorking=busy||driveBusy||preparingFirestore;
+  const setStep=(next)=>{
+    if(next<0||next>3||isWorking)return;
+    if(next===3&&firestoreCheck!=='ready'){
+      showToast('3단계 보안 규칙 및 저장 확인을 완료해야 학급 보관함을 사용할 수 있습니다.','error');
+      return;
+    }
+    if(next>=2&&!connection){
+      showToast('먼저 개인 Firebase 프로젝트를 연결해 주세요.','error');
+      return;
+    }
+    setStepDirection(next>=wizardStep?'next':'previous');
+    setWizardStep(next);
+  };
+  const closeWizard=()=>{if(!isWorking)setOpen(false);};
+  useEffect(()=>{
+    if(!open)return;
+    const previousOverflow=document.body.style.overflow;
+    document.body.style.overflow='hidden';
+    const escape=(event)=>{if(event.key==='Escape'&&!isWorking)setOpen(false);};
+    window.addEventListener('keydown',escape);
+    return ()=>{
+      document.body.style.overflow=previousOverflow;
+      window.removeEventListener('keydown',escape);
+    };
+  },[open,isWorking]);
+
   const [mode,setMode] = useState('create');
   const [projectId,setProjectId] = useState(()=>'wepress-'+crypto.randomUUID().slice(0,12));
   const [projectIdMode,setProjectIdMode] = useState('auto');
@@ -1617,35 +1646,58 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
   };
   return (
     <section className="rounded-2xl border border-indigo-200 bg-indigo-50/60 p-4 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="font-extrabold text-sm text-indigo-950 flex items-center gap-2">
-            <span>내 저장 공간</span><StorageTip topic="project"/>
-            <span className="text-[10px] rounded-full px-2 py-0.5 bg-indigo-100 text-indigo-900">
-              프로젝트 한 개 권장
-            </span>
-          </div>
-          <p className="text-xs text-indigo-800 mt-1 break-keep">
-            처음 한 번만 저장 공간을 만들거나 기존 공간을 연결하세요. 학년도마다 새로운 프로젝트를 만들 필요는 없습니다.
+      <div className="flex flex-wrap justify-between items-center gap-3">
+        <div>
+          <h3 className="font-extrabold text-sm text-indigo-950">내 저장 공간 <StorageTip topic="project"/></h3>
+          <p className="text-xs text-indigo-800 mt-1">
+            교사 개인 Firebase 프로젝트 · 최초 설정 4단계
           </p>
+          {connection&&<p className="mt-1 font-mono text-xs text-slate-700 break-all">
+            {connection.projectId} · {connection.status==='READY'?'저장 공간 연결됨':'보안 설정 확인 필요'}
+          </p>}
         </div>
-        <button type="button" onClick={()=>setOpen(v=>!v)}
-          className="rounded-xl px-4 py-2 bg-white border border-indigo-200 text-indigo-900 font-bold text-xs">
-          {open?'설정 닫기':'개인 Firebase 설정'}
+        <button type="button" onClick={()=>{setWizardStep(0);setOpen(true);}}
+          className="rounded-xl px-4 py-2.5 bg-indigo-900 text-white font-bold text-xs">
+          {connection?'개인 Firebase 설정 열기':'개인 Firebase 설정 시작'}
         </button>
       </div>
-      {connection && (
-        <div className="rounded-xl bg-white border border-indigo-200 p-3 text-xs text-indigo-950 break-words">
-          <div className="font-bold">내 저장 공간 연결됨 · {connection.projectId} <StorageTip topic="project"/></div>
-          <p className="mt-1 text-slate-600">
-            {savedOnDrive?'개인 Google Drive에 연결 정보 보관 완료':'현재 브라우저에 연결 정보가 보관되었습니다.'}
-            {' '}{connection.status==='READY'?'개인 데이터베이스 준비 기록이 있습니다. 저장 공간 점검에서 최신 학생 승인 보안 규칙을 적용할 수 있습니다.':'데이터베이스와 접근 권한 설정을 확인한 뒤 신문 제작에 사용하세요.'}
-          </p>
-        </div>
-      )}
-      {open && (
-        <div className="rounded-xl border border-indigo-200 bg-white p-4 space-y-4">
-          <div className="space-y-2">
+      {open&&<div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/65 p-3 sm:p-6"
+          role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)closeWizard();}}>
+        <div role="dialog" aria-modal="true" aria-labelledby="wepress-firebase-wizard-title"
+          className="w-full max-w-2xl max-h-[min(88vh,850px)] min-h-[420px] bg-white rounded-2xl shadow-2xl border border-indigo-200 flex flex-col overflow-hidden">
+          <div className="shrink-0 border-b border-slate-200 px-4 sm:px-6 pt-4 pb-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 id="wepress-firebase-wizard-title" className="font-extrabold text-base text-indigo-950">개인 Firebase 설정</h2>
+                <p className="text-xs text-slate-600">전체 {steps.length}단계 · 현재 {wizardStep+1}단계</p>
+              </div>
+              <button type="button" aria-label="설정 창 닫기" disabled={isWorking}
+                onClick={closeWizard} className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-bold disabled:opacity-40">닫기 ×</button>
+            </div>
+            <div className="grid grid-cols-4 gap-1.5 mt-4" role="list" aria-label="설정 진행 상황">
+              {steps.map((name,index)=>{
+                const complete=index===0?!!connection:index===1?savedOnDrive:index===2?firestoreCheck==='ready':false;
+                const allowed=index===0||(index<3&&!!connection)||(index===3&&firestoreCheck==='ready');
+                return <button key={name} type="button" disabled={!allowed||isWorking}
+                  onClick={()=>setStep(index)} role="listitem"
+                  aria-current={wizardStep===index?'step':undefined}
+                  className={'rounded-lg border px-1.5 py-2 text-[10px] sm:text-xs font-bold min-w-0 disabled:opacity-50 '+
+                    (wizardStep===index?'bg-indigo-900 text-white border-indigo-900':
+                      complete?'bg-emerald-50 text-emerald-900 border-emerald-300':'bg-slate-50 text-slate-600 border-slate-200')}>
+                  <span className="block">{complete?'✓':index+1}</span>
+                  <span className="block break-keep">{name}</span>
+                </button>;
+              })}
+            </div>
+            <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden mt-3">
+              <div className="h-full bg-indigo-600 transition-all duration-300"
+                style={{width:((wizardStep+1)/steps.length*100)+'%'}}/>
+            </div>
+          </div>
+          <div className="relative flex-1 overflow-y-auto overflow-x-hidden px-4 sm:px-6 py-5" aria-live="polite">
+            <div key={wizardStep}
+              className={stepDirection==='next'?'wepress-wizard-next':'wepress-wizard-previous'}>
+              {wizardStep===0&&<div><div className="space-y-3">
             <h3 className="font-extrabold text-sm text-slate-900">1 · 내 저장 공간 준비 (최초 1회) <StorageTip topic="project"/></h3>
             {!connection && <div className="flex flex-wrap gap-2">
               <button type="button" onClick={()=>setMode('create')} disabled={busy}
@@ -1737,8 +1789,9 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
               className="inline-block text-xs text-indigo-700 underline">
               자동 생성이 제한되는 계정의 경우 Firebase 공식 콘솔 확인
             </a>}
-          </div>
-          <div className="border-t border-slate-200 pt-4 space-y-2">
+          </div></div>}
+              {wizardStep===1&&<div>
+                <div className="space-y-3">
             <h3 className="font-extrabold text-sm text-slate-900">2 · 다른 컴퓨터·브라우저에서 저장 공간 연결 <StorageTip topic="drive"/></h3>
             <p className="text-xs leading-relaxed text-slate-600 break-keep">
               개인 Google Drive의 비공개 앱 데이터 영역에 Firebase 연결 정보만 보관합니다.
@@ -1756,7 +1809,9 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
               </button>
             </div>
           </div>
-          <div className="border-t border-slate-200 pt-4 space-y-2">
+                <p className="mt-3 text-xs text-slate-500">Drive 연결 정보 백업은 다른 기기에서 설정을 복원하기 위한 권장 단계입니다. 나중에 설정할 수 있습니다.</p>
+              </div>}
+              {wizardStep===2&&<div><div className="space-y-3">
             <h3 className="font-extrabold text-sm text-slate-900">3 · 저장 공간 준비 및 연결 확인 <StorageTip topic="firestore"/></h3>
             <p className="text-xs text-slate-600 leading-relaxed">
               Google 계정 승인 후 내 프로젝트에 Firestore 데이터베이스·Google 인증·교사 본인 전용 보안 규칙을 설정합니다.
@@ -1770,16 +1825,43 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
             </button>
             {preparingFirestore&&<p role="status" className="text-xs text-indigo-800">현재 단계: {progress||'준비 중…'} · 완료 전까지 창을 닫지 마세요.</p>}
             {firestoreMessage && <p role="status" className={`text-xs ${firestoreCheck==='ready'?'text-emerald-800':'text-amber-800'}`}>{firestoreMessage}</p>}
+          </div></div>}
+              {wizardStep===3&&<div className="space-y-4">
+                <h3 className="font-extrabold text-sm text-slate-900">4 · 학급 보관함 관리</h3>
+                <p className="text-xs text-slate-600">개인 저장 공간의 보안 설정을 완료했습니다. 학년도·학급 보관함을 추가하거나 확인할 수 있습니다.</p>
+                {connection?.status==='READY'&&<PersonalClassFolders
+                  connection={connection} session={session} showToast={showToast} onFolderAdded={onStorageChanged}/>}
+              </div>}
+              {progress&&<p role="status" className="mt-4 text-xs font-semibold text-indigo-700 break-words">{progress}</p>}
+            </div>
           </div>
-          {connection?.status==='READY'&&<TeacherStorageUsage
-            projectId={connection.projectId} clientId={GOOGLE_CLIENT_ID} ownerSub={session.userId}/>}
-          {connection?.status==='READY' && <PersonalClassFolders connection={connection} session={session} showToast={showToast} onFolderAdded={onStorageChanged}/>}
-          {progress && <p role="status" className="text-xs font-semibold text-indigo-700">{progress}</p>}
-          <p className="border-t border-amber-200 bg-amber-50 rounded-lg p-3 text-xs text-amber-900 leading-relaxed break-keep">
-            프로젝트를 생성한 뒤에는 데이터베이스와 학생 접근 권한이 올바르게 설정됐는지 확인해야 합니다. 설정을 마치지 않은 프로젝트에 학생 자료를 저장하지 마세요.
-          </p>
+          <div className="shrink-0 border-t border-slate-200 bg-slate-50 px-4 sm:px-6 py-3 flex justify-between items-center gap-2">
+            <button type="button" disabled={wizardStep===0||isWorking}
+              onClick={()=>setStep(wizardStep-1)}
+              className="rounded-lg border border-slate-300 bg-white text-slate-700 px-4 py-2.5 text-xs font-bold disabled:opacity-40">
+              ← 이전 단계
+            </button>
+            {wizardStep===3?
+              <button type="button" disabled={isWorking} onClick={closeWizard}
+                className="rounded-lg bg-emerald-800 text-white px-4 py-2.5 text-xs font-bold disabled:opacity-40">
+                설정 마치기 ✓
+              </button>:
+              <button type="button" disabled={isWorking||(wizardStep===0&&!connection)||(wizardStep===2&&firestoreCheck!=='ready')}
+                onClick={()=>setStep(wizardStep+1)}
+                className="rounded-lg bg-indigo-900 text-white px-4 py-2.5 text-xs font-bold disabled:opacity-40">
+                {wizardStep===1&&!savedOnDrive?'나중에 연결하고 다음 →':
+                  wizardStep===2?'확인 완료 · 다음 →':'다음 단계 →'}
+              </button>}
+          </div>
         </div>
-      )}
+        <style>{`
+          @keyframes wepressWizardInNext {from{opacity:.25;transform:translateX(26px)}to{opacity:1;transform:translateX(0)}}
+          @keyframes wepressWizardInPrevious {from{opacity:.25;transform:translateX(-26px)}to{opacity:1;transform:translateX(0)}}
+          .wepress-wizard-next{animation:wepressWizardInNext .26s ease-out both}
+          .wepress-wizard-previous{animation:wepressWizardInPrevious .26s ease-out both}
+          @media(prefers-reduced-motion:reduce){.wepress-wizard-next,.wepress-wizard-previous{animation:none}}
+        `}</style>
+      </div>}
     </section>
   );
 }
