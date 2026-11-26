@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FolderKanban, RefreshCw, Plus, ShieldCheck } from 'lucide-react';
 import {
-  connectTeacherFirestore, listPersonalNewspapers, createPersonalNewspapers, listClassFolders,
+  connectTeacherFirestore, listPersonalNewspapers, createPersonalNewspapers, listClassFolders, addClassFolder,
   verifyPersonalNewspaperJoin,
   type PersonalNewspaper, type ClassFolder,
 } from './lib/personalFirestore';
@@ -94,12 +94,24 @@ export default function PersonalNewspapersPanel({
     setBusy(true);
     try{
       const ctx=await connect();
-      const [allPapers,allFolders]=await Promise.all([listPersonalNewspapers(ctx),listClassFolders(ctx)]);
-      // Ignore older requests that completed after a newer refresh.
+      let [allPapers,allFolders]=await Promise.all([listPersonalNewspapers(ctx),listClassFolders(ctx)]);
+      // Prepare the current homeroom on the first teacher visit.
+      // Stable document IDs make this idempotent; it creates no newspapers.
+      let entranceFolderId='';
+      if(session.grade && session.classNum && session.schoolId) {
+        const year=new Date().getFullYear();
+        entranceFolderId=year+'-g'+session.grade+'-c'+session.classNum;
+        if(!allFolders.some(f=>f.id===entranceFolderId && f.schoolId===session.schoolId)){
+          await addClassFolder(ctx,year,session.grade,session.classNum,session.schoolId);
+          allFolders=await listClassFolders(ctx);
+        }
+      }
       if(seq!==refreshSeqRef.current)return;
       setPapers(allPapers.filter(x=>x.schoolId===session.schoolId));
-      setFolders(allFolders);
-      setSelectedFolder(previous=>allFolders.some(x=>x.id===previous)?previous:(allFolders[0]?.id||''));
+      const schoolFolders=allFolders.filter(f=>f.schoolId===session.schoolId);
+      setFolders(schoolFolders);
+      setSelectedFolder(previous=>schoolFolders.some(x=>x.id===previous)?previous:
+        (schoolFolders.some(x=>x.id===entranceFolderId)?entranceFolderId:schoolFolders[0]?.id||''));
       setReady(true);
     }catch(e:any){
       if(seq!==refreshSeqRef.current)return;
@@ -108,7 +120,7 @@ export default function PersonalNewspapersPanel({
     }finally{
       if(seq===refreshSeqRef.current)setBusy(false);
     }
-  },[connect,session.schoolId]);
+  },[connect,session.schoolId,session.grade,session.classNum]);
   useEffect(()=>{
     if(getFirebaseConnection(session.userId)?.status==='READY')void refresh();
     return ()=>{refreshSeqRef.current++;};
@@ -180,11 +192,11 @@ export default function PersonalNewspapersPanel({
     <section className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
       <div className="flex items-center gap-2">
         <FolderKanban className="w-5 h-5 text-indigo-700"/>
-        <h3 className="font-extrabold text-sm text-slate-900">개인 저장 공간의 신문사</h3>
+        <h3 className="font-extrabold text-sm text-slate-900">우리 반 신문사(모둠)</h3>
         <span className="text-[10px] bg-amber-100 text-amber-900 px-2 py-1 rounded-full">교사 전용</span>
       </div>
       <p className="text-xs text-slate-600 leading-relaxed">
-        이 영역에서 학급에 필요한 모둠 신문사를 생성합니다. ‘생성할 신문사 수’는 새로 만드는 신문사의 개수이며, 기존 신문사는 유지됩니다. 학생은 학교·학년·반·이름으로 입장한 뒤 모둠별 4자리 코드를 사용하거나 1인 1신문을 배정받습니다.
+        교사가 입장한 학급은 자동으로 준비됩니다. 학생은 학교·학년·반과 이름으로 바로 입장하고, 생성된 신문사의 4자리 코드를 입력하면 해당 모둠으로 이동합니다. 신규 생성 수는 기존 신문사에 추가되는 개수입니다.
       </p>
       <div className="flex flex-wrap gap-2 items-center">
         <button type="button" disabled={busy} onClick={refresh}
