@@ -100,3 +100,94 @@ test('student can create a private waiting-room entry before teacher first regis
   }));
   await assertFails(updateDoc(waiting,{status:'WAITING'}));
 });
+
+test('2026 teacher rooms: two independent Google teachers own same school and class without overwriting',async()=>{
+  const key='B40001-g6-c2-y2026';
+  const teacher1=env.authenticatedContext('teacher-alpha',{
+    firebase:{sign_in_provider:'google.com'},email_verified:true
+  });
+  const teacher2=env.authenticatedContext('teacher-beta',{
+    firebase:{sign_in_provider:'google.com'},email_verified:true
+  });
+  const anon=env.authenticatedContext('student-park',{
+    firebase:{sign_in_provider:'anonymous'}
+  });
+  const publicRoute={...route,schoolId:'B40001',schoolName:'샘플학교',
+    grade:6,classNum:2,year:2026};
+  const teacherRoom=(ownerUid:string,teacherName:string)=>({
+    ownerUid,teacherName,teacherType:'HOMEROOM',scope:'CLASS',
+    route:{...publicRoute,teacherUid:'personal-'+ownerUid},active:true,updatedAt:serverTimestamp()
+  });
+  await assertSucceeds(setDoc(doc(teacher1.firestore(),'classGroups',key,'rooms','teacher-alpha'),
+    teacherRoom('teacher-alpha','김선생')));
+  await assertSucceeds(setDoc(doc(teacher2.firestore(),'classGroups',key,'rooms','teacher-beta'),
+    teacherRoom('teacher-beta','박선생')));
+  const choices=await assertSucceeds(getDocs(collection(anon.firestore(),'classGroups',key,'rooms')));
+  assert.equal(choices.docs.length,2);
+  await assertFails(setDoc(doc(teacher2.firestore(),'classGroups',key,'rooms','teacher-alpha'),
+    teacherRoom('teacher-beta','침입자')));
+
+  const base=doc(anon.firestore(),'classGroups',key,'students','student-park');
+  await assertSucceeds(setDoc(base,{name:'이학생',schoolId:'B40001',
+    year:2026,grade:6,classNum:2,createdAt:serverTimestamp()}));
+  await assertFails(getDocs(collection(anon.firestore(),'classGroups',key,'students')));
+  const selected=doc(anon.firestore(),'classGroups',key,'rooms','teacher-alpha','students','student-park');
+  await assertSucceeds(setDoc(selected,{name:'이학생',schoolId:'B40001',
+    year:2026,grade:6,classNum:2,status:'WAITING',personalUid:null,createdAt:serverTimestamp()}));
+  assert.equal((await assertSucceeds(getDoc(selected))).data()?.status,'WAITING');
+  await assertFails(getDocs(collection(anon.firestore(),'classGroups',key,
+    'rooms','teacher-alpha','students')));
+  await assertFails(getDocs(collection(teacher2.firestore(),'classGroups',key,
+    'rooms','teacher-alpha','students')));
+  await assertSucceeds(getDocs(collection(teacher1.firestore(),'classGroups',key,
+    'rooms','teacher-alpha','students')));
+  await assertFails(updateDoc(selected,{status:'APPROVED'}));
+  await assertFails(updateDoc(doc(teacher2.firestore(),'classGroups',key,
+    'rooms','teacher-alpha','students','student-park'),{status:'APPROVED'}));
+  await assertSucceeds(updateDoc(doc(teacher1.firestore(),'classGroups',key,
+    'rooms','teacher-alpha','students','student-park'),{status:'APPROVED'}));
+  await assertSucceeds(updateDoc(selected,{personalUid:'student-personal-alpha'}));
+  await assertFails(updateDoc(selected,{personalUid:'spoofed-personal-id'}));
+  await assertSucceeds(updateDoc(selected,{status:'LEFT'}));
+  await assertFails(updateDoc(selected,{status:'APPROVED'}));
+  await assertSucceeds(updateDoc(selected,{status:'WAITING'}));
+
+  // When a student selects teacher 2 they create a different roster record.
+  const selected2=doc(anon.firestore(),'classGroups',key,'rooms','teacher-beta','students','student-park');
+  await assertSucceeds(setDoc(selected2,{name:'이학생',schoolId:'B40001',
+    year:2026,grade:6,classNum:2,status:'WAITING',personalUid:null,createdAt:serverTimestamp()}));
+  const secondRoster=await assertSucceeds(getDocs(collection(teacher2.firestore(),
+    'classGroups',key,'rooms','teacher-beta','students')));
+  assert.equal(secondRoster.docs.length,1);
+});
+test('subject teacher grade-wide room accepts different homeroom classes, but only that teacher can approve',async()=>{
+  const key='B40001-g6-y2026';
+  const teacher=env.authenticatedContext('subject-teacher',{
+    firebase:{sign_in_provider:'google.com'},email_verified:true
+  });
+  const student=env.authenticatedContext('subject-student',{
+    firebase:{sign_in_provider:'anonymous'}
+  });
+  const room=doc(teacher.firestore(),'gradeGroups',key,'rooms','subject-teacher');
+  await assertSucceeds(setDoc(room,{
+    ownerUid:'subject-teacher',teacherName:'음악선생',
+    teacherType:'SUBJECT',scope:'GRADE',
+    route:{...route,schoolId:'B40001',year:2026,grade:6,classNum:1,
+      teacherUid:'personal-subject'},active:true,updatedAt:serverTimestamp()
+  }));
+  const own=doc(student.firestore(),'gradeGroups',key,'rooms','subject-teacher',
+    'students','subject-student');
+  await assertSucceeds(setDoc(own,{
+    name:'3반학생',schoolId:'B40001',year:2026,grade:6,classNum:3,
+    status:'WAITING',personalUid:null,createdAt:serverTimestamp()
+  }));
+  await assertFails(updateDoc(own,{status:'APPROVED'}));
+  await assertSucceeds(updateDoc(doc(teacher.firestore(),'gradeGroups',key,
+    'rooms','subject-teacher','students','subject-student'),{status:'APPROVED'}));
+  const wrongYear=doc(student.firestore(),'gradeGroups','B40001-g6-y2027',
+    'rooms','subject-teacher','students','subject-student');
+  await assertFails(setDoc(wrongYear,{
+    name:'3반학생',schoolId:'B40001',year:2027,grade:6,classNum:3,
+    status:'WAITING',personalUid:null,createdAt:serverTimestamp()
+  }));
+});
