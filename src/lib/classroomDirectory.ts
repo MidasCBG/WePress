@@ -13,6 +13,7 @@ import type {FirebaseConnection} from './firebaseProvisioning';
 
 export type ClassroomRoute={
   schoolId:string;schoolName:string;grade:number;classNum:number;year:number;
+  folderId?:string;
   teacherUid:string;projectId:string;appId:string;apiKey:string;authDomain:string;
 };
 export type ClassStudent={
@@ -25,8 +26,8 @@ export type LobbyEntry={
   assignedNewspaperId:string|null;
   createdAt?:unknown;
 };
-export const classFolderId=(route:Pick<ClassroomRoute,'year'|'grade'|'classNum'>)=>
-  route.year+'-g'+route.grade+'-c'+route.classNum;
+export const classFolderId=(route:Pick<ClassroomRoute,'year'|'grade'|'classNum'|'folderId'>)=>
+  route.folderId||route.year+'-g'+route.grade+'-c'+route.classNum;
 
 export async function findSchoolClass(schoolId:string,grade:number,classNum:number):Promise<ClassroomRoute>{
   return findClassInFirebase(schoolId,grade,classNum);
