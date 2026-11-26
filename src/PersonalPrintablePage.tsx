@@ -12,7 +12,9 @@ export default function PersonalPrintablePage({data,photos,charts={},reporterNam
 }){
   const model=preparePrintableNewspaper(data,photos);
   const header=data.design.masthead;
-  return <div className={'wepress-print-sheet wepress-print-'+paperSize.toLowerCase()+(header.background==='#f8f3e8'?' wepress-newsprint-sheet':'')}
+  const maxPage=Math.max(1,...model.slots.map(slot=>slot.page||1));
+  return <>{Array.from({length:maxPage},(_,index)=>index+1).map(page=>
+  <div key={page} className={'wepress-print-sheet wepress-print-'+paperSize.toLowerCase()+(header.background==='#f8f3e8'?' wepress-newsprint-sheet':'')}
     role="document" aria-label={model.title+' '+paperSize+' 저장된 신문 지면'}>
     <div className="wepress-print-content">
     <header className="wepress-print-masthead"
@@ -31,7 +33,7 @@ export default function PersonalPrintablePage({data,photos,charts={},reporterNam
       </p>
     </header>
     <div className="wepress-print-area">
-      {model.stories.map(story=><article key={story.slotId}
+      {model.stories.filter(story=>(story.page||1)===page).map(story=><article key={story.slotId}
         data-print-article-id={story.id}
         className="wepress-print-tile"
         style={{left:story.x+'%',top:story.y+'%',
@@ -57,14 +59,14 @@ export default function PersonalPrintablePage({data,photos,charts={},reporterNam
           {reporterNames[story.authorUid]} 기자
         </p>}
       </article>)}
-      {model.slots.filter(slot=>!model.stories.some(story=>story.slotId===slot.slotId))
+      {model.slots.filter(slot=>(slot.page||1)===page&&!model.stories.some(story=>story.slotId===slot.slotId))
         .map(slot=><div key={slot.slotId}
           className="wepress-print-empty"
           style={{left:slot.x+'%',top:slot.y+'%',width:slot.width+'%',height:slot.height+'%'}}/>)}
     </div>
-    <div className="wepress-print-footer">WePress · {model.title}</div>
+    <div className="wepress-print-footer">WePress · {model.title} · {page}면 / {maxPage}면</div>
     </div>
-  </div>;
+  </div>)}</>;
 }
 
 export const personalPrintableCss=`
@@ -74,7 +76,7 @@ export const personalPrintableCss=`
     width: 210mm; height: 297mm; box-sizing: border-box;
     position: relative; overflow: hidden; background: #fff;
     print-color-adjust: exact; -webkit-print-color-adjust: exact;
-    break-inside: avoid; page-break-inside: avoid;
+    break-inside: avoid; page-break-inside: avoid; page-break-after:always;
   }
   .wepress-print-content {
     width:210mm; height:297mm; position:relative; background:transparent;
