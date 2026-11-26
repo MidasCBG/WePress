@@ -1,5 +1,6 @@
 import React,{useRef} from 'react';
 import type {EditorialArticle} from './lib/personalEditorial';
+import type {ArticleChart} from './lib/personalArticleCharts';
 import type {NewspaperDesign} from './lib/personalDesign';
 import {estimateOverflow,fontSizeForArticle} from './lib/personalMagneticLayout';
 import {type NewspaperSlot,assignArticle,resizeSlotEdge,type SlotEdge} from './lib/personalSlots';
@@ -8,8 +9,8 @@ type EdgeSession={
   id:string;side:SlotEdge;pointerId:number;x:number;y:number;original:NewspaperSlot[];
 };
 
-export default function PersonalPageCanvas({articles,slots,photos,onChange,onCommit,disabled,design,selected,onSelect}:{
-  articles:EditorialArticle[];slots:NewspaperSlot[];photos:Record<string,string>;
+export default function PersonalPageCanvas({articles,slots,photos,charts={},onChange,onCommit,disabled,design,selected,onSelect}:{
+  articles:EditorialArticle[];slots:NewspaperSlot[];photos:Record<string,string>;charts?:Record<string,ArticleChart[]>;
   onChange:(slots:NewspaperSlot[])=>void;onCommit?:(slots:NewspaperSlot[])=>void;disabled:boolean;
   design:NewspaperDesign;selected:string|null;onSelect:(id:string|null)=>void;
 }){
@@ -110,6 +111,8 @@ export default function PersonalPageCanvas({articles,slots,photos,onChange,onCom
               {article?.subtitle&&<p className="font-semibold italic mb-1">{article.subtitle}</p>}
               {photos[item.articleId||'']&&<img src={photos[item.articleId||'']} alt="" draggable={false}
                 className="max-h-20 max-w-full object-contain my-1"/>}
+              {(charts[item.articleId||'']||[]).map(chart=><img key={chart.id} src={chart.imageData}
+                alt={chart.title} draggable={false} className="max-h-24 max-w-full object-contain my-1"/>)}
               <p className="whitespace-pre-wrap break-words">{article?.content||''}</p>
             </div>}
             {item.articleId&&tooLong&&<span title="글이 넘칠 수 있습니다. 왼쪽 글자 크기를 조절하거나 수정 요청하세요."
