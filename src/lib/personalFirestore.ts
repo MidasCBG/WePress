@@ -115,7 +115,7 @@ export async function managePersonalNewspaper(
   const allInvitations=await getDocs(collection(ctx.db,'teachers',ctx.uid,'invitations'));
   const invitations=allInvitations.docs.filter(x=>x.data().newspaperId===paperId);
   // Firestore batched writes have a limit; fail safely before changing anything.
-  if(assigned.length+invitations.length+3>450)throw Error('연결된 학생·초대 링크가 너무 많습니다. 관리자에게 일괄 보관을 요청해 주세요.');
+  if(assigned.length*2+invitations.length+3>450)throw Error('연결된 학생·초대 링크가 너무 많습니다. 관리자에게 일괄 보관을 요청해 주세요.');
   // Never permanently remove a paper with any potential user data.
   if(action==='DELETE' && (assigned.length>0 || !articles.empty ||
     (paper.members||[]).length>0 || invitations.length>0 || paper.status==='PUBLISHED')){
@@ -130,7 +130,17 @@ export async function managePersonalNewspaper(
   if(typeof paper.code==='string' && /^[0-9]{4}$/.test(paper.code)){
     batch.delete(doc(ctx.db,'teachers',ctx.uid,'newspaperCodes',paper.code));
   }
-  for(const student of assigned)batch.update(student.ref,{active:false});
+  // Release former classroom members back to the waiting lobby so they can
+  // join another group with a new valid code. This never erases their articles.
+  for(const student of assigned){
+    batch.delete(student.ref);
+    const data=student.data();
+    if(typeof data.classFolderId==='string' && data.classFolderId){
+      batch.set(doc(ctx.db,'teachers',ctx.uid,'classLobbies',data.classFolderId,'students',student.id),{
+        assignedNewspaperId:null
+      },{merge:true});
+    }
+  }
   for(const invitation of invitations)batch.update(invitation.ref,{status:'revoked'});
   await batch.commit();
   return {affectedStudents:assigned.length};
