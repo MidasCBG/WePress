@@ -1,3 +1,4 @@
+import {applyTypoPatches} from './editorProofs';
 /**
  * Self-governed newspaper editor election and low-frequency committed design.
  * The editor can save *presentation only*. Student content and teacher-owned
@@ -43,9 +44,14 @@ export function cleanCommittedDesign(
   const validated=validateSlots(slots,allowed);
   for(const target of validated){
     const original=base.slots.find(s=>s.slotId===target.slotId);
-    if(!original)throw Error('알 수 없는 지면 영역이 포함되어 있습니다.');
+    if(!original && (target.page||1)===1)throw Error('추가 지면 번호를 확인해 주세요.');
     if(target.reservedArticleId && target.reservedArticleId!==target.articleId)
       throw Error('원고 수정 요청으로 비워 둔 영역은 편집장이 사용할 수 없습니다.');
+  }
+  for(const [id,patches] of Object.entries(design.proofs||{})){
+    const original=base.articles.find(article=>article.id===id);
+    if(!original)throw Error('수정할 기사 원고를 찾을 수 없습니다.');
+    applyTypoPatches(original.content,patches);
   }
   return {
     slots:validated.map(s=>({
@@ -56,7 +62,10 @@ export function cleanCommittedDesign(
       fonts:Object.fromEntries(Object.entries(design.fonts)
         .filter(([id])=>allowed.has(id))),
       media:Object.fromEntries(Object.entries(design.media||{})
-        .filter(([id])=>allowed.has(id)))
+        .filter(([id])=>allowed.has(id))),
+      faces:Object.fromEntries(Object.entries(design.faces||{}).filter(([id])=>allowed.has(id))),
+      ink:Object.fromEntries(Object.entries(design.ink||{}).filter(([id])=>allowed.has(id))),
+      proofs:Object.fromEntries(Object.entries(design.proofs||{}).filter(([id])=>allowed.has(id)))
     },allowed),
   };
 }
@@ -190,6 +199,8 @@ export function normalizeSharedView(preview:SharedPreview,view:EditorCommittedDe
   try{
     const {slots,design}=cleanCommittedDesign(preview,view.slots,view.design);
     return {...preview,masthead:design.masthead,fonts:design.fonts,media:design.media||{},
+      faces:design.faces||{},ink:design.ink||{},proofs:design.proofs||{},
+      articles:preview.articles.map(a=>({...a,content:applyTypoPatches(a.content,design.proofs?.[a.id])})),
       slots:slots.map(({slotId,articleId,x,y,width,height,page})=>({
         slotId,articleId,x,y,width,height,...(page&&page>1?{page}:{})
       }))};
