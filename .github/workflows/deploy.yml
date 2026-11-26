@@ -28,6 +28,7 @@ jobs:
           path: production-src
       # The test URL is intentionally built from the separate classroom branch.
       # Firebase handles class/student/newspaper data; existing Cloudflare Worker handles NEIS school-name lookup only.
+      # Rebuild /WePress/test/ from the latest verified classroom branch; production code stays on main.
       # Test-only preview: Google-account recent classes, academic years, multi-teacher waiting rooms,
       # four-step Firebase setup, and A4/A3 exports. Production source remains untouched.
       # Student-first teacher rule upgrade uses the corrected Firebase Rules releases.patch request envelope.
