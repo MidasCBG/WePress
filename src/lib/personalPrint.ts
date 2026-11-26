@@ -3,13 +3,13 @@ import type {NewspaperSlot} from './personalSlots';
 import {fontSizeForArticle,estimateOverflow} from './personalMagneticLayout';
 
 export type PrintStory={
-  id:string;authorUid:string;slotId:string;x:number;y:number;width:number;height:number;
+  id:string;authorUid:string;slotId:string;x:number;y:number;width:number;height:number;page?:number;
   title:string;subtitle:string;content:string;fontSize:number;photo:string|null;
   possibleOverflow:boolean;
 };
 export type PrintableNewspaper={
   title:string;paperId:string;version:number;
-  slots:Pick<NewspaperSlot,'slotId'|'x'|'y'|'width'|'height'>[];
+  slots:Pick<NewspaperSlot,'slotId'|'x'|'y'|'width'|'height'|'page'>[];
   stories:PrintStory[];
   emptySlots:number;
   possibleOverflowIds:string[];
@@ -27,7 +27,7 @@ export function preparePrintableNewspaper(
     :snapshot.items.map((item:PaperLayoutItem,index)=>({
       ...item,slotId:'slot-'+(index+1),reservedArticleId:null
     }));
-  if(source.length>12)throw Error('한 지면에는 최대 12개 영역만 인쇄할 수 있습니다.');
+  if(source.length>36)throw Error('신문 지면은 최대 3면, 36개 영역까지 인쇄할 수 있습니다.');
   const seen=new Set<string>();
   const stories:PrintStory[]=[];
   let empty=0;
@@ -47,7 +47,7 @@ export function preparePrintableNewspaper(
       slot.height,slot.width,fontSize
     );
     stories.push({
-      id:article.id,authorUid:article.authorUid,slotId:slot.slotId,x:slot.x,y:slot.y,
+      id:article.id,authorUid:article.authorUid,slotId:slot.slotId,x:slot.x,y:slot.y,...(slot.page&&slot.page>1?{page:slot.page}:{}),
       width:slot.width,height:slot.height,title:article.title,
       subtitle:article.subtitle,content:article.content,
       fontSize,photo:photos[article.id]||null,possibleOverflow
@@ -56,7 +56,7 @@ export function preparePrintableNewspaper(
   return {
     title:snapshot.design.masthead.paperTitle||snapshot.title,
     paperId:snapshot.paperId,version:snapshot.version,
-    slots:source.map(({slotId,x,y,width,height})=>({slotId,x,y,width,height})),
+    slots:source.map(({slotId,x,y,width,height,page})=>({slotId,x,y,width,height,...(page&&page>1?{page}:{})})),
     stories,emptySlots:empty,possibleOverflowIds:stories
       .filter(story=>story.possibleOverflow).map(story=>story.id)
   };
