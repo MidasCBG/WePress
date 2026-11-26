@@ -1515,7 +1515,12 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
   const [busy,setBusy] = useState(false);
   const [progress,setProgress] = useState('');
   const [connection,setConnection] = useState(()=>getFirebaseConnection(session.userId));
-  const [savedOnDrive,setSavedOnDrive] = useState(false);
+  const [savedOnDrive,setSavedOnDrive] = useState(()=>{
+    const existing=getFirebaseConnection(session.userId);
+    if(!existing)return false;
+    try{return localStorage.getItem('wepress:firebase-drive-backed-up:'+session.userId+':'+existing.projectId)==='yes';}
+    catch{return false;}
+  });
   const [driveBusy,setDriveBusy] = useState(false);
   const [firestoreCheck,setFirestoreCheck] = useState(()=>{
     const connection=getFirebaseConnection(session.userId);
@@ -1637,6 +1642,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
     try{
       await storeConnectionInDrive(GOOGLE_CLIENT_ID,connection);
       setSavedOnDrive(true);
+      try{localStorage.setItem('wepress:firebase-drive-backed-up:'+session.userId+':'+connection.projectId,'yes');}catch{}
       setProgress('개인 Google Drive에 연결 정보 저장 완료');
       showToast('다른 기기에서도 Google 로그인 후 설정을 복원할 수 있습니다.','success');
     }catch(e){showToast('Drive 저장 실패: '+e.message,'error');}
@@ -1652,6 +1658,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
       try{verified=localStorage.getItem('wepress:firebase-security-v3:'+session.userId+':'+item.projectId)==='verified';}catch{}
       setFirestoreCheck(verified?'ready':'idle');
       setSavedOnDrive(true);setProjectId(item.projectId);
+      try{localStorage.setItem('wepress:firebase-drive-backed-up:'+session.userId+':'+item.projectId,'yes');}catch{}
       setProgress('개인 Firebase 연결 정보 복원 완료');
       onStorageChanged?.();
       showToast('Firebase 연결 정보를 복원했습니다.','success');
