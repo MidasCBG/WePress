@@ -17,7 +17,7 @@ export function defaultDesign(title:string):NewspaperDesign{
   return {masthead:{
     paperTitle:clean(title,80)||'우리 반 신문',date:new Date().toISOString().slice(0,10),
     publishers:'',kicker:'',tagline:'',accent:'#1c1917',background:'#f8f3e8',
-    align:'center',titleSize:28,logoDataUrl:''
+    align:'center',titleSize:42,logoDataUrl:''
   },fonts:{},media:{}};
 }
 export const MAX_MASTHEAD_LOGO_CHARS=35000;
