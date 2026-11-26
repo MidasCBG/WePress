@@ -372,13 +372,13 @@ export default function App() {
   const pendingSurveysForStudent =
     session?.role === 'STUDENT'
       ? db.surveys.filter((srv) => {
-          if (srv.status !== 'OPEN') return false;
+          if (srv.status !== 'OPEN' || srv.creatorId===session.userId) return false;
           if (srv.schoolId !== session.schoolId) return false;
           if (srv.respondedStudentIds.includes(session.userId)) return false;
           if (srv.scopeType === 'SCHOOL') return true;
-          if (srv.scopeType === 'GRADE') return srv.targetGrade === session.grade;
+          if (srv.scopeType === 'GRADE') return Number(srv.targetGrade)===Number(session.grade);
           if (srv.scopeType === 'CLASS')
-            return srv.targetGrade === session.grade && srv.targetClass === session.classNum;
+            return Number(srv.targetGrade)===Number(session.grade) && Number(srv.targetClass)===Number(session.classNum);
           return false;
         })
       : [];
@@ -603,31 +603,20 @@ export default function App() {
         )}
       </main>
 
-      {/* 학생 대상 하단 설문 요청 알림 바 (요구사항 4장: 하단 메시지와 응답) */}
-      {session?.role === 'STUDENT' && pendingSurveysForStudent.length > 0 && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[94%] max-w-2xl">
-          <div className="bg-stone-900 text-white px-4 py-3.5 rounded-2xl shadow-2xl border border-amber-400/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-full bg-amber-400 text-stone-950 flex items-center justify-center shrink-0 animate-pulse">
-                <BarChart3 className="w-5 h-5" />
-              </div>
-              <div className="text-sm">
-                <p className="font-bold text-amber-300">
-                  “{pendingSurveysForStudent[0].creatorName} 학생이 {pendingSurveysForStudent[0].title}에 관한 설문을 요청했습니다”
-                </p>
-                <p className="text-xs text-stone-300 mt-0.5">
-                  우리 반/학교 대상 설문입니다. 눌러서 응답하고 원래 화면으로 돌아올 수 있어요.
-                </p>
-              </div>
-            </div>
-            <button
-              onClick={() => setActiveSurveyModal(pendingSurveysForStudent[0])}
-              className="w-full sm:w-auto px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-bold text-xs shrink-0 transition-colors"
-            >
-              설문 응답하기
-            </button>
+      {/* 미응답 설문을 모두 표시하고 항목을 선택하면 응답 팝업 열기 */}
+      {session?.role==='STUDENT' && pendingSurveysForStudent.length>0 && (
+        <aside aria-label="받은 설문 요청" className="fixed bottom-4 right-4 z-40 w-[min(94vw,390px)] bg-stone-900 text-white p-4 rounded-2xl shadow-2xl border border-amber-400/40 max-h-[45vh] overflow-y-auto">
+          <h3 className="font-extrabold text-amber-300 text-sm mb-2">받은 설문 {pendingSurveysForStudent.length}개</h3>
+          <div className="space-y-2">
+            {pendingSurveysForStudent.map(srv=><button key={srv.id} type="button"
+              onClick={()=>setActiveSurveyModal(srv)}
+              className="w-full text-left p-3 rounded-lg bg-white/10 hover:bg-white/20 focus:ring-2 focus:ring-amber-400">
+              <span className="text-xs font-bold text-amber-300">{srv.creatorName} 학생의 설문 요청</span>
+              <span className="block text-sm mt-1">{srv.title}</span>
+              <span className="block text-xs text-stone-300 mt-1">눌러서 응답하기</span>
+            </button>)}
           </div>
-        </div>
+        </aside>
       )}
 
       {/* 설문 응답 모달 */}
