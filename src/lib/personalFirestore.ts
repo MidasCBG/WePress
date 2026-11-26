@@ -7,7 +7,7 @@ import {
   getAuth, GoogleAuthProvider, signInWithCredential, type User
 } from 'firebase/auth';
 import {
-  getFirestore, collection, doc, getDoc, getDocFromServer, getDocs, deleteDoc, updateDoc, runTransaction, serverTimestamp, setDoc,
+  getFirestore, collection, doc, getDoc, getDocFromServer, getDocs, deleteDoc, updateDoc, writeBatch, runTransaction, serverTimestamp, setDoc,
   type Firestore, type Transaction,
 } from 'firebase/firestore';
 import type { FirebaseConnection } from './firebaseProvisioning';
@@ -36,7 +36,7 @@ export type PersonalNewspaper = NewspaperDraft & {
   code: string;
   teacherId: string;
   title: string;
-  status: 'WRITING';
+  status: 'WRITING' | 'EDITING' | 'REVISION' | 'REVIEW' | 'PUBLISHED' | 'ARCHIVED' | 'DELETED';
   createdAt?: unknown;
 };
 
@@ -90,6 +90,45 @@ const newspaperCollection = (ctx: TeacherFirestore) =>
 export async function listPersonalNewspapers(ctx: TeacherFirestore): Promise<PersonalNewspaper[]> {
   const snapshot = await getDocs(newspaperCollection(ctx));
   return snapshot.docs.map(d => ({ ...d.data(), id: d.id } as PersonalNewspaper));
+}
+
+/** Archived/deleted newspapers stay as a private tombstone: no student article
+ * or nested collection is ever recursively deleted. The public join code is
+ * invalidated and existing access is revoked before hiding the paper.
+ */
+export const isActivePersonalNewspaper=(paper:Pick<PersonalNewspaper,'status'>)=>
+  paper.status!=='ARCHIVED' && paper.status!=='DELETED';
+
+export async function managePersonalNewspaper(
+  ctx:TeacherFirestore,paperId:string,action:'ARCHIVE'|'DELETE'
+):Promise<{affectedStudents:number}>{
+  if(!/^[-A-Za-z0-9_]{1,128}$/.test(paperId))throw Error('신문사 식별자가 올바르지 않습니다.');
+  const paperRef=doc(ctx.db,'teachers',ctx.uid,'newspapers',paperId);
+  const paperSnap=await getDocFromServer(paperRef);
+  if(!paperSnap.exists())throw Error('신문사를 찾을 수 없습니다.');
+  const paper=paperSnap.data();
+  if(paper.status==='DELETED')throw Error('이미 삭제 처리된 신문사입니다.');
+  if(paper.status==='ARCHIVED')throw Error('이미 보관된 신문사입니다.');
+  const access=await getDocs(collection(ctx.db,'teachers',ctx.uid,'studentAccess'));
+  const assigned=access.docs.filter(x=>x.data().newspaperId===paperId);
+  const articles=await getDocs(collection(ctx.db,'teachers',ctx.uid,'newspapers',paperId,'articles'));
+  // Never permanently remove a paper with any potential user data.
+  if(action==='DELETE' && (assigned.length>0 || !articles.empty ||
+    (paper.members||[]).length>0 || paper.status==='PUBLISHED')){
+    throw Error('학생 배정·원고·발간 기록이 있는 신문사는 삭제할 수 없습니다. 보관을 이용해 주세요.');
+  }
+  const batch=writeBatch(ctx.db);
+  batch.update(paperRef,{
+    status:action==='ARCHIVE'?'ARCHIVED':'DELETED',closedAt:serverTimestamp()
+  });
+  const visibleRef=doc(ctx.db,'teachers',ctx.uid,'publicPapers',paperId);
+  batch.set(visibleRef,{status:action==='ARCHIVE'?'ARCHIVED':'DELETED',closedAt:serverTimestamp()},{merge:true});
+  if(typeof paper.code==='string' && /^[0-9]{4}$/.test(paper.code)){
+    batch.delete(doc(ctx.db,'teachers',ctx.uid,'newspaperCodes',paper.code));
+  }
+  for(const student of assigned)batch.update(student.ref,{active:false});
+  await batch.commit();
+  return {affectedStudents:assigned.length};
 }
 
 function fourDigitCode(): string {
