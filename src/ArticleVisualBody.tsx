@@ -15,13 +15,14 @@ export type ArticleVisualsProps={
   onWidthChange?:(key:string,width:number)=>void;
   compact?:boolean;
   printMode?:boolean;
+  printMaxHeight?:string;
 };
 
 /** One renderer for journalist, student editor, teacher, and final print.
  * No automatic image rearrangement is performed when the article box resizes.
  */
 export default function ArticleVisualBody({
-  body,visuals,positions={},widthStyles={},editable=false,allowWidthEdit=false,onPositionChange,onWidthChange,compact=false,printMode=false
+  body,visuals,positions={},widthStyles={},editable=false,allowWidthEdit=false,onPositionChange,onWidthChange,compact=false,printMode=false,printMaxHeight='18mm'
 }:ArticleVisualsProps){
   const parts=paragraphs(body);
   const [dragged,setDragged]=React.useState<string|null>(null);
@@ -53,15 +54,15 @@ export default function ArticleVisualBody({
         e.dataTransfer.effectAllowed='move';setDragged(item.key);
       }}
       onDragEnd={()=>setDragged(null)}
-      className={'my-2 rounded border border-stone-300 bg-white/85 overflow-hidden '+(editable?'cursor-grab':'')}
-      style={row?{clear:'both',width:'100%',padding:gap+'px',boxSizing:'border-box'}:{
+      className={(printMode?'border-0 bg-transparent my-0 ':'my-2 rounded border border-stone-300 bg-white/85 ')+ 'overflow-hidden '+(editable?'cursor-grab':'')}
+      style={row?{clear:'both',width:'100%',padding:printMode?'0':gap+'px',boxSizing:'border-box'}:{
         float:side,width:Math.min(95,width)+'%',
-        margin:side==='left'?gap+'px '+gap+'px '+gap+'px 0':gap+'px 0 '+gap+'px '+gap+'px',
+        margin:printMode?'0':side==='left'?gap+'px '+gap+'px '+gap+'px 0':gap+'px 0 '+gap+'px '+gap+'px',
         boxSizing:'border-box'
       }}>
       <img src={item.src} alt={item.title} draggable={false}
         className={printMode?'wepress-print-photo':''}
-        style={{width:row?Math.min(100,width)+'%':'100%',maxHeight:compact?150:310,objectFit:'contain',
+        style={{width:row?Math.min(100,width)+'%':'100%',maxHeight:printMode?printMaxHeight:compact?150:310,objectFit:'contain',
           margin:row?'0 auto':undefined}}/>
       {(editable||(allowWidthEdit&&!!onWidthChange))&&<figcaption className="bg-white border-t p-2 space-y-1 text-[11px]">
         <strong className="block truncate">{item.title}{editable?' · 위치를 끌어서 이동':' · 기자 지정 위치 유지'}</strong>
