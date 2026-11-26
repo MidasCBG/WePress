@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import ClassNumberSelect,{isValidClassNumber} from './ClassNumberSelect';
 import { HelpCircle, FolderPlus, Folder, Loader2 } from 'lucide-react';
 import { connectTeacherFirestore, listClassFolders, addClassFolder, type ClassFolder } from './lib/personalFirestore';
 import type { FirebaseConnection } from './lib/firebaseProvisioning';
@@ -45,6 +46,9 @@ export default function PersonalClassFolders({
     finally{setBusy(false);}
   };
   const add=async()=>{
+    if(!isValidClassNumber(classNum)){
+      showToast('반 번호는 1~99 사이의 정수로 입력해 주세요.','error');return;
+    }
     setBusy(true);
     try {
       const ctx=await connect();
@@ -75,12 +79,14 @@ export default function PersonalClassFolders({
           </select>
         </label>
         <label className="text-xs font-bold text-slate-700">반
-          <input type="number" min="1" max="99" value={classNum} onChange={e=>setClassNum(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-2" />
+          <div className="mt-1">
+            <ClassNumberSelect value={classNum} onChange={setClassNum}
+              selectClassName="w-full rounded-lg border border-slate-300 px-2 py-2 text-sm"/>
+          </div>
         </label>
       </div>
       <div className="flex gap-2 flex-wrap">
-        <button type="button" disabled={busy||!session.googleCredential} onClick={add}
+        <button type="button" disabled={busy||!session.googleCredential||!isValidClassNumber(classNum)} onClick={add}
           className="rounded-lg bg-indigo-800 text-white px-3 py-2 text-xs font-bold disabled:opacity-40 inline-flex items-center gap-2">
           <FolderPlus className="w-4 h-4"/> 학급 보관함 추가
         </button>
