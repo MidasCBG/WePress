@@ -3,7 +3,7 @@ import type {NewspaperSlot} from './personalSlots';
 import {fontSizeForArticle,estimateOverflow} from './personalMagneticLayout';
 
 export type PrintStory={
-  id:string;slotId:string;x:number;y:number;width:number;height:number;
+  id:string;authorUid:string;slotId:string;x:number;y:number;width:number;height:number;
   title:string;subtitle:string;content:string;fontSize:number;photo:string|null;
   possibleOverflow:boolean;
 };
@@ -47,7 +47,7 @@ export function preparePrintableNewspaper(
       slot.height,slot.width,fontSize
     );
     stories.push({
-      id:article.id,slotId:slot.slotId,x:slot.x,y:slot.y,
+      id:article.id,authorUid:article.authorUid,slotId:slot.slotId,x:slot.x,y:slot.y,
       width:slot.width,height:slot.height,title:article.title,
       subtitle:article.subtitle,content:article.content,
       fontSize,photo:photos[article.id]||null,possibleOverflow
