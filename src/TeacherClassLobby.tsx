@@ -3,6 +3,8 @@ import {collection,doc,getDoc,getDocs,onSnapshot,setDoc,updateDoc,writeBatch,Tim
 import {connectTeacherFirestore,createPersonalNewspapers,type ClassFolder,type PersonalNewspaper} from './lib/personalFirestore';
 import {getFirebaseConnection} from './lib/firebaseProvisioning';
 import {classFolderId,registerTeacherClass,type LobbyEntry} from './lib/classroomDirectory';
+import {watchTeacherPreLobby,approvePreLobbyStudents,blockPreLobbyStudent,
+  type PreLobbyRow} from './lib/preClassLobby';
 
 type RosterRow=LobbyEntry&{uid:string;accessPaperId?:string;accessActive?:boolean};
 export default function TeacherClassLobby({session,folder,papers,refreshPapers,showToast}:{
@@ -16,6 +18,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
   showToast:(message:string,kind:string)=>void;
 }){
   const [students,setStudents]=useState<RosterRow[]>([]);
+  const [preRows,setPreRows]=useState<PreLobbyRow[]>([]);
   const [busy,setBusy]=useState(false);
   const [registered,setRegistered]=useState(false);
   const [localClassReady,setLocalClassReady]=useState(false);
@@ -83,6 +86,80 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
       .finally(()=>{if(!cancelled)setRegistrationPending(false);});
     return ()=>{cancelled=true;};
   },[folder.id,session.schoolId,session.schoolName,session.userId,session.googleCredential]);
+  // The central Spark waiting room is visible only to the teacher who owns
+  // this directory route. Students never receive a class roster query.
+  useEffect(()=>{
+    if(!registered)return;
+    return watchTeacherPreLobby({
+      schoolId:session.schoolId,grade:folder.grade,classNum:folder.classNum
+    },rows=>setPreRows(rows.filter(row=>row.year===folder.year)),
+      e=>setProblem('공통 학급 대기실 명단 오류: '+e.message));
+  },[registered,session.schoolId,folder.grade,folder.classNum,folder.year]);
+
+  // After a teacher approves a central waiting-room entry, the student
+  // connects anonymously to the teacher's own Firebase and links its UID.
+  // The teacher then mirrors APPROVED into teacher-owned Firestore. Its rules
+  // NEVER let anonymous students approve themselves.
+  useEffect(()=>{
+    const pending=preRows.filter(row=>row.personalUid&&
+      (row.status==='APPROVED'||row.status==='BLOCKED'));
+    if(!registered||!pending.length)return;
+    let cancelled=false;
+    void connect().then(async ctx=>{
+      for(const row of pending){
+        if(cancelled)break;
+        const ref=doc(ctx.db,'teachers',ctx.uid,'classLobbies',folder.id,'students',row.personalUid!);
+        const record=await getDoc(ref);
+        if(!record.exists()||record.data().name!==row.name||
+          record.data().schoolId!==session.schoolId)continue;
+        if(record.data().status!==row.status)
+          await updateDoc(ref,{status:row.status});
+        if(row.status==='BLOCKED'){
+          const access=doc(ctx.db,'teachers',ctx.uid,'studentAccess',row.personalUid!);
+          const current=await getDoc(access);
+          if(current.exists()&&current.data().active===true)
+            await updateDoc(access,{active:false});
+        }
+      }
+    }).catch(e=>{if(!cancelled)setProblem('학생 승인 동기화 오류: '+e.message);});
+    return ()=>{cancelled=true;};
+  },[registered,preRows,folder.id,session.userId,session.schoolId,session.googleCredential]);
+
+  const approveAll=async()=>{
+    const waiting=preRows.filter(x=>x.status==='WAITING');
+    if(!waiting.length)return;
+    if(!window.confirm('대기 중인 학생 '+waiting.length+'명을 모두 승인할까요? 학교·학급·이름을 확인해 주세요.'))return;
+    setBusy(true);setProblem('');
+    try{
+      await approvePreLobbyStudents({
+        schoolId:session.schoolId,grade:folder.grade,classNum:folder.classNum
+      },waiting);
+      showToast(waiting.length+'명을 승인했습니다.','success');
+    }catch(e:any){setProblem('학생 승인 실패: '+e.message);}
+    finally{setBusy(false);}
+  };
+  const blockPre=async(row:PreLobbyRow)=>{
+    if(!window.confirm(row.name+' 학생의 학급 입장을 차단하시겠습니까?'))return;
+    setBusy(true);setProblem('');
+    try{
+      // Revoke access in the teacher project first so no previously admitted
+      // student retains article access if the central directory is unavailable.
+      if(row.personalUid){
+        const ctx=await connect();
+        const ref=doc(ctx.db,'teachers',ctx.uid,'classLobbies',folder.id,'students',row.personalUid);
+        const personal=await getDoc(ref);
+        if(personal.exists())await updateDoc(ref,{status:'BLOCKED'});
+        const access=doc(ctx.db,'teachers',ctx.uid,'studentAccess',row.personalUid);
+        const current=await getDoc(access);
+        if(current.exists())await updateDoc(access,{active:false});
+      }
+      await blockPreLobbyStudent({
+        schoolId:session.schoolId,grade:folder.grade,classNum:folder.classNum
+      },row.uid);
+      showToast(row.name+' 학생을 차단했습니다.','success');
+    }catch(e:any){setProblem('학생 차단 오류: '+e.message);}
+    finally{setBusy(false);}
+  };
   const block=async(row:RosterRow)=>{
     if(!window.confirm(row.name+' 학생을 학급에서 퇴장시키고 재입장을 차단하시겠습니까? 작성된 원고는 보존됩니다.'))return;
     setBusy(true);
@@ -93,12 +170,14 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
       const access=await getDoc(doc(ctx.db,'teachers',ctx.uid,'studentAccess',row.uid));
       if(access.exists())batch.update(access.ref,{active:false});
       await batch.commit();
+      const linked=preRows.find(x=>x.personalUid===row.uid);
+      if(linked)await blockPreLobbyStudent({schoolId:session.schoolId,grade:folder.grade,classNum:folder.classNum},linked.uid);
       showToast(row.name+' 학생을 퇴장시켰습니다. 작성된 원고는 보존됩니다.','success');
     }catch(e:any){setProblem(e.message);}
     finally{setBusy(false);}
   };
   const allocateOnePerStudent=async()=>{
-    const targets=students.filter(x=>x.status!=='BLOCKED'&&!x.assignedNewspaperId&&!x.accessPaperId);
+    const targets=students.filter(x=>x.status==='APPROVED'&&!x.assignedNewspaperId&&!x.accessPaperId);
     if(!targets.length){setProblem('아직 배정할 학생이 없습니다. 학생들이 먼저 학급에 입장해야 합니다.');return;}
     if(!window.confirm('입장한 학생 '+targets.length+'명에게 각각 개인 신문사 1개를 생성·배정할까요? 기존 모둠 배정 학생은 제외합니다.'))return;
     setBusy(true);setProblem('');
@@ -145,6 +224,28 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
     <h4 className="font-extrabold text-lg text-indigo-950">우리 반 실시간 현황 · {folder.label}</h4>
     <p className="text-sm text-slate-700">학생이 학교·학년·반·이름을 입력하면 아래 대기 학생 명단에 표시됩니다. 학생이 신문사 코드를 입력하면 해당 신문사(모둠)로 자동 이동합니다.</p>
     <p role="status" className={`text-xs font-bold ${registered?'text-emerald-800':'text-amber-800'}`}>{registrationPending?'학급 공간과 학생 입장 연결을 준비하는 중…':registered?'학급 개설 완료 · 학생 입장 가능':localClassReady?'학급 대기실 저장 완료 · 학생용 학교·학급 검색 서버 연결 확인 필요':'학급 준비 상태 확인 필요 · 아래 오류를 점검해 주세요'}</p>
+    <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h5 className="text-base font-extrabold text-amber-950">교사 승인 전 학급 대기실</h5>
+          <p className="text-xs text-amber-900">학생이 먼저 접속해도 이곳에 등록됩니다. 승인 전에는 신문사 접근이 차단됩니다.</p>
+        </div>
+        <button type="button" disabled={busy||!registered||!preRows.some(x=>x.status==='WAITING')}
+          onClick={()=>void approveAll()}
+          className="bg-indigo-900 text-white rounded-lg px-3 py-2 text-sm font-bold disabled:opacity-40">
+          대기 학생 전체 승인 ({preRows.filter(x=>x.status==='WAITING').length}명)
+        </button>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {preRows.length===0&&<span className="text-sm text-slate-500">대기 학생이 없습니다.</span>}
+        {preRows.map(row=><div key={row.uid} className="flex items-center gap-2 rounded-lg border bg-white px-3 py-2">
+          <span className="text-sm font-semibold">{row.name}</span>
+          <span className="text-xs text-slate-600">{row.status==='WAITING'?'승인 대기':row.status==='APPROVED'?'승인됨':'차단됨'}</span>
+          {row.status!=='BLOCKED'&&<button type="button" disabled={busy} onClick={()=>void blockPre(row)}
+            className="text-xs text-rose-700 border border-rose-200 rounded px-2 py-1">퇴장</button>}
+        </div>)}
+      </div>
+    </div>
     <div className="flex flex-wrap items-center gap-2">
       <button type="button" disabled={busy||students.length===0} onClick={()=>void allocateOnePerStudent()} className="bg-emerald-800 text-white rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-40">
         1인 1신문 일괄 생성·자동 배정
