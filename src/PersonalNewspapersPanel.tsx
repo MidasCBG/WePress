@@ -229,7 +229,7 @@ export default function PersonalNewspapersPanel({
         <span className="text-[10px] bg-amber-100 text-amber-900 px-2 py-1 rounded-full">교사 전용</span>
       </div>
       <p className="text-xs text-slate-600 leading-relaxed">
-        교사가 입장한 학급은 자동으로 준비됩니다. 학생은 학교·학년·반과 이름으로 바로 입장하고, 생성된 신문사의 4자리 코드를 입력하면 해당 모둠으로 이동합니다. 신문사는 처음에는 0개이며, 운영할 전체 모둠 수를 입력하면 부족한 개수만 생성합니다. 신문사 삭제는 자료가 없는 경우에만 허용하고, 원고가 있는 신문사는 보관합니다.
+        교사가 입장한 학급은 자동으로 준비됩니다. 학생은 학교·학년·반과 이름으로 바로 입장하고, 생성된 신문사의 4자리 코드를 입력하면 해당 모둠으로 이동합니다. 신문사는 처음에는 0개이며, 운영할 전체 모둠 수를 입력하면 부족한 개수만 생성합니다. 같은 학급에서 다음 호를 만들 때는 기존 신문을 발간한 뒤 [보관]하고, 같은 학급 보관함에서 새 모둠 수를 지정하세요. 보관된 신문은 [지난 신문 보기]에서 교사만 확인할 수 있고 학생의 기존 입장 코드는 무효화됩니다.
       </p>
       <div className="flex flex-wrap gap-2 items-center">
         <button type="button" disabled={busy} onClick={refresh}
@@ -296,9 +296,11 @@ export default function PersonalNewspapersPanel({
             보관·삭제된 신문사 {archivedPapers.length}개 {showArchived?'접기':'보기'}
           </button>
           {showArchived&&<div className="mt-2 flex flex-wrap gap-2">
-            {archivedPapers.map(p=><span key={p.id} className="rounded-lg border bg-stone-100 px-3 py-2 text-xs text-stone-700">
-              {p.title} · {p.status==='ARCHIVED'?'보관됨':'삭제 처리됨'}
-            </span>)}
+            {archivedPapers.map(p=><div key={p.id} className="flex items-center gap-2 rounded-lg border bg-stone-100 px-3 py-2 text-xs text-stone-700">
+              <span>{p.title} · {p.status==='ARCHIVED'?'보관됨':'삭제 처리됨'}</span>
+              {p.status==='ARCHIVED'&&<button type="button" onClick={()=>openReview(p)}
+                className="rounded-md bg-white border border-indigo-200 px-2 py-1 font-bold text-indigo-900">지난 신문 보기</button>}
+            </div>)}
           </div>}
         </div>}
       </div>}
