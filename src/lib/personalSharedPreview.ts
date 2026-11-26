@@ -5,7 +5,7 @@ import {validateLayout} from './personalEditorial';
 import type {NewspaperSlot} from './personalSlots';
 
 export type SharedArticle={
-  id:string;title:string;subtitle:string;content:string;
+  id:string;title:string;subtitle:string;content:string;authorName?:string;
 };
 export type SharedPreview={
   masthead:NewspaperDesign['masthead'];fonts:Record<string,number>;media?:NewspaperDesign['media'];
@@ -16,7 +16,8 @@ export type SharedPreview={
 
 /** No student identifiers, access tokens, email, internal codes, notes or private photos. */
 export function buildSharedPreview(articles:EditorialArticle[],items:PaperLayoutItem[],
-  design:NewspaperDesign,slots?:NewspaperSlot[],baseVersion=1):SharedPreview{
+  design:NewspaperDesign,slots?:NewspaperSlot[],baseVersion=1,
+  bylines:Record<string,string>={}):SharedPreview{
   const visible=articles.filter(a=>a.submitted).slice(0,12);
   const allowed=new Set(visible.map(a=>a.id));
   const placements=validateLayout(items.filter(i=>allowed.has(i.articleId)),allowed);
@@ -29,6 +30,7 @@ export function buildSharedPreview(articles:EditorialArticle[],items:PaperLayout
       slotId,articleId:articleId&&allowed.has(articleId)?articleId:null,x,y,width,height}))}:{}),
     articles:visible.map(a=>({
       id:a.id,title:a.title.slice(0,200),
+      authorName:bylines[a.authorUid]?.slice(0,40)||undefined,
       subtitle:a.subtitle.slice(0,250),
       content:a.content.slice(0,1500)
     }))
