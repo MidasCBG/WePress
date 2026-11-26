@@ -8,6 +8,7 @@ import {getFirebaseConnection} from './lib/firebaseProvisioning';
 import {listStudentInvitations,revokeStudentInvitation,type TeacherInvitationRecord} from './lib/personalInvitations';
 import type {ArticleChart} from './lib/personalArticleCharts';
 import {listTeacherArticleCharts} from './lib/personalArticleCharts';
+import {listTeacherImagePositions,type ArticleImagePosition} from './lib/articleImagePositions';
 import PersonalPageCanvas from './PersonalPageCanvas';
 import PersonalPrintablePage,{personalPrintableCss,PAPER_DIMENSIONS,PAPER_EXPORT_DPI,type NewspaperPaperSize} from './PersonalPrintablePage';
 import {preparePrintableNewspaper} from './lib/personalPrint';
@@ -33,6 +34,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const [photos,setPhotos]=useState<Record<string,string>>({});
   const [reporterNames,setReporterNames]=useState<Record<string,string>>({});
   const [charts,setCharts]=useState<Record<string,ArticleChart[]>>({});
+  const [imagePositions,setImagePositions]=useState<Record<string,ArticleImagePosition[]>>({});
   const [printMode,setPrintMode]=useState<'page'|'articles'>('page');
   const [paperSize,setPaperSize]=useState<NewspaperPaperSize>('A4');
   const [printBusy,setPrintBusy]=useState(false);
@@ -71,12 +73,13 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     setBusy(true);setError('');
     try{
       const ctx=await connect();
-      const [snapshot,access,invitationList,photoList,chartList,publicDoc]=await Promise.all([
+      const [snapshot,access,invitationList,photoList,chartList,positionList,publicDoc]=await Promise.all([
         loadEditorialSnapshot(ctx,paper.id),
         getDocs(collection(ctx.db,'teachers',ctx.uid,'studentAccess')),
         listStudentInvitations(ctx,paper.id),
         listTeacherArticlePhotos(ctx,paper.id),
         listTeacherArticleCharts(ctx,paper.id),
+        listTeacherImagePositions(ctx,paper.id),
         getDoc(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paper.id)),
       ]);
       setData(snapshot);setItems(snapshot.items);setDesign(snapshot.design);setRemoteUpdate(false);
@@ -97,6 +100,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       setReporterNames(names);
       setPhotos(Object.fromEntries(photoList.map(photo=>[photo.articleId,photo.dataUrl])));
       setCharts(chartList);
+      setImagePositions(positionList);
       setEditingId(null);setFeedbackId(null);
       setSessions(access.docs.filter(d=>d.data().newspaperId===paper.id)
         .map(d=>({uid:d.id,active:d.data().active===true,role:String(d.data().role||'WRITER')})));
@@ -644,7 +648,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
             </button>}
           </div>
           <PersonalPageCanvas articles={data.articles} slots={slots} page={currentPage}
-            photos={photos} charts={charts} reporterNames={reporterNames} design={design||defaultDesign(data.title)} onMediaChange={updateMedia}
+            photos={photos} charts={charts} imagePositions={imagePositions} reporterNames={reporterNames} design={design||defaultDesign(data.title)} onMediaChange={updateMedia}
             onChange={setSlotPlacement} selected={selectedArticle} onSelect={setSelectedArticle}
             disabled={busy||data.status==='PUBLISHED'||remoteUpdate}/>
         </div>
@@ -821,7 +825,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     `}</style>
     {data&&<div id="wepress-personal-print" aria-hidden="true"
       className={'text-stone-950 '+(measuringPrint?'wepress-print-measure':'')+(exportingImage?' wepress-print-export':'')}>
-      {printMode==='page'?<PersonalPrintablePage data={data} photos={photos} charts={charts} reporterNames={reporterNames} paperSize={paperSize}/>:<>
+      {printMode==='page'?<PersonalPrintablePage data={data} photos={photos} charts={charts} imagePositions={imagePositions} reporterNames={reporterNames} paperSize={paperSize}/>:<>
       <header className="article-print-header border-b-4 border-stone-800 pb-3 mb-5">
         <div className="flex items-center justify-center gap-3">
           {data.design.masthead.logoDataUrl&&<img src={data.design.masthead.logoDataUrl} alt="신문 마크"
