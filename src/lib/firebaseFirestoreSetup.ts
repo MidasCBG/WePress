@@ -368,39 +368,77 @@ async function api(token:string,url:string,method='GET',body?:unknown):Promise<a
   return data;
 }
 const pause=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms));
+/**
+ * A few Google endpoints return a terminal sentinel ("DONE_OPERATION") instead
+ * of the name of a pollable long-running operation. Never send that sentinel to
+ * an operations.get endpoint. Always verify the actual service/database state.
+ */
+export function isPollableGoogleOperation(name:unknown):name is string{
+  return typeof name==='string'
+    && /^((projects\/[^/]+\/databases\/[^/]+\/operations\/[^/]+)|(operations\/[^/]+))$/.test(name)
+    && name!=='DONE_OPERATION';
+}
 async function wait(token:string,name:string){
+  if(!isPollableGoogleOperation(name))return;
   for(let i=0;i<30;i++){
     const op=await api(token,'https://firestore.googleapis.com/v1/'+name.replace(/^\//,''));
     if(op.done){if(op.error)throw Error(op.error.message||'데이터베이스 준비 실패');return;}
     await pause(2000);
   }
-  throw Error('Firestore 데이터베이스 생성 상태를 확인할 수 없습니다. 재시도 전 프로젝트를 확인하세요.');
+  throw Error('Firestore 데이터베이스 생성 작업이 아직 진행 중입니다. 기존 프로젝트를 유지하고 상태를 확인해 주세요.');
 }
 async function service(token:string,projectId:string,serviceName:string){
-  const operation=await api(token,`https://serviceusage.googleapis.com/v1/projects/${projectId}/services/${serviceName}:enable`,'POST',{});
-  if(operation.name){
+  const url=`https://serviceusage.googleapis.com/v1/projects/${projectId}/services/${serviceName}`;
+  const before=await api(token,url);
+  // Idempotency: if this API is already enabled, do not request another job.
+  if(before.state==='ENABLED')return;
+  if(before.notFound)throw Error(serviceName+' API를 찾지 못했습니다. Google Cloud 프로젝트와 API 설정을 확인해 주세요.');
+  const operation=await api(token,url+':enable','POST',{});
+  if(operation.error)throw Error(operation.error.message||serviceName+' 활성화 실패');
+  const operationName=String(operation.name||'');
+  if(isPollableGoogleOperation(operationName)&&!operation.done){
+    let completed=false;
     for(let i=0;i<25;i++){
-      const status=await api(token,'https://serviceusage.googleapis.com/v1/'+operation.name.replace(/^\//,''));
+      const status=await api(token,'https://serviceusage.googleapis.com/v1/'+operationName.replace(/^\//,''));
       if(status.done){
         if(status.error)throw Error(status.error.message||serviceName+' 활성화 실패');
-        return;
+        completed=true;break;
       }
       await pause(1500);
     }
-    throw Error(serviceName+' 활성화 결과를 확인하지 못했습니다. 재시도 전 프로젝트 상태를 확인해 주세요.');
+    // A service may reach ENABLED even if the operation endpoint does not
+    // report done promptly; check the authoritative resource below.
+    if(!completed){ /* Verify the service state before reporting any failure. */ }
   }
+  for(let i=0;i<20;i++){
+    const current=await api(token,url);
+    if(current.state==='ENABLED')return;
+    await pause(1500);
+  }
+  throw Error(serviceName+' 활성화 완료를 확인하지 못했습니다. 프로젝트 API 설정을 확인하고 재시도해 주세요.');
 }
 async function database(token:string,projectId:string,region:string){
   const endpoint=`https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)`;
   const current=await api(token,endpoint);
-  if(!current.notFound) {
+  if(!current.notFound){
     if(current.type!=='FIRESTORE_NATIVE')throw Error('기존 데이터베이스의 모드가 Firestore Native가 아닙니다.');
     return;
   }
   const operation=await api(token,`https://firestore.googleapis.com/v1/projects/${projectId}/databases?databaseId=(default)`,'POST',{
     type:'FIRESTORE_NATIVE',locationId:region
   });
-  if(operation.name)await wait(token,operation.name);
+  if(operation.error)throw Error(operation.error.message||'데이터베이스 생성 실패');
+  if(isPollableGoogleOperation(operation.name))await wait(token,operation.name);
+  // Verify actual database state, including terminal or missing operation name.
+  for(let i=0;i<30;i++){
+    const status=await api(token,endpoint);
+    if(!status.notFound){
+      if(status.type!=='FIRESTORE_NATIVE')throw Error('생성된 데이터베이스가 Firestore Native 모드가 아닙니다.');
+      return;
+    }
+    await pause(2000);
+  }
+  throw Error('Firestore 생성 완료 여부를 확인하지 못했습니다. 기존 프로젝트에서 데이터베이스 상태를 확인해 주세요.');
 }
 async function ensureGoogleAuthProvider(token:string,projectId:string){
   const name=`projects/${projectId}/defaultSupportedIdpConfigs/google.com`;
@@ -479,9 +517,11 @@ export async function preparePersonalFirestore(args:{
   progress('Google 프로젝트 관리 권한 요청');
   const token=await authorize(args.clientId,ownerSub);
   try{
-    progress('Firestore 및 인증 서비스 준비');
+    progress('Firestore API 사용 상태 확인');
     await service(token,connection.projectId,'firestore.googleapis.com');
+    progress('Firebase 인증 API 사용 상태 확인');
     await service(token,connection.projectId,'identitytoolkit.googleapis.com');
+    progress('Firestore 보안 규칙 API 사용 상태 확인');
     await service(token,connection.projectId,'firebaserules.googleapis.com');
     progress('개인 데이터베이스 준비');
     await database(token,connection.projectId,region);

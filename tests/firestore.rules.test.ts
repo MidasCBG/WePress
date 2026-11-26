@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import { collection, doc, getDoc, getDocs, setDoc, updateDoc, onSnapshot, Timestamp, serverTimestamp } from 'firebase/firestore';
-import { ownerPinnedRules, isDefaultDenyRules } from '../src/lib/firebaseFirestoreSetup';
+import { ownerPinnedRules, isDefaultDenyRules, isPollableGoogleOperation } from '../src/lib/firebaseFirestoreSetup';
 import { assertNewspaperCount, createPersonalNewspapers, verifyPersonalNewspaperJoin, savePersonalArticle, listPersonalArticles, savePersonalLayout, validateClassFolder } from '../src/lib/personalFirestore';
 import {initialLayout,loadEditorialSnapshot,saveEditorialLayout,publishEditorial,validateLayout,correctEditorialArticle,requestArticleRevision} from '../src/lib/personalEditorial';
 import {adjustPageItem,applyPageAdjustment,hitTestOverlap} from '../src/lib/personalPageGeometry';
@@ -1367,4 +1367,15 @@ test('classroom 1-to-1 assignment immediately opens only that students own paper
   assert.equal((await getMyPersonalArticle(studentCtx))?.title,'나만의 신문');
   await updateDoc(personalAccess,{active:false});
   await assertFails(getDoc(doc(student,...root,'publicPapers',paper.id)));
+});
+
+
+test('Google service setup never polls DONE_OPERATION sentinel',()=>{
+  assert.equal(isPollableGoogleOperation('DONE_OPERATION'),false);
+  assert.equal(isPollableGoogleOperation(''),false);
+  assert.equal(isPollableGoogleOperation(undefined),false);
+  assert.equal(isPollableGoogleOperation('operations/acf.123'),true);
+  assert.equal(isPollableGoogleOperation('projects/sample/databases/(default)/operations/create-db'),true);
+  assert.equal(isPollableGoogleOperation('projects/sample/locations/us/operations/abc'),false);
+  assert.equal(isPollableGoogleOperation('https://example.com/operations/abc'),false);
 });
