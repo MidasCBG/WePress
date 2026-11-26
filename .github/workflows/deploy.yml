@@ -28,7 +28,7 @@ jobs:
           path: production-src
       # The test URL is intentionally built from the separate classroom branch.
       # Firebase handles class/student/newspaper data; existing Cloudflare Worker handles NEIS school-name lookup only.
-      # Isolated test build also previews teacher quota donuts and local PDF/JPG/PNG export.
+      # Isolated test build previews teacher quota donuts and A4/A3 high-resolution PDF/JPG/PNG exports.
       - name: Check out classroom entry test version
         uses: actions/checkout@v4
         with:
