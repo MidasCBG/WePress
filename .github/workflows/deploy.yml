@@ -28,7 +28,8 @@ jobs:
           path: production-src
       # The test URL is intentionally built from the separate classroom branch.
       # Firebase handles class/student/newspaper data; existing Cloudflare Worker handles NEIS school-name lookup only.
-      # Isolated test build previews the four-step teacher Firebase modal (with persisted progress) and A4/A3 PDF/JPG/PNG exports.
+      # Test-only preview: Google-account recent classes, academic years, multi-teacher waiting rooms,
+      # four-step Firebase setup, and A4/A3 exports. Production source remains untouched.
       # Student-first teacher rule upgrade uses the corrected Firebase Rules releases.patch request envelope.
       - name: Check out classroom entry test version
         uses: actions/checkout@v4
@@ -51,7 +52,7 @@ jobs:
       - name: Install test version dependencies
         working-directory: stage-src
         run: npm install --no-audit --no-fund
-      - name: Build classroom test lobby, teacher usage dashboard and image exports
+      - name: Build classroom multi-teacher test lobby, academic year shortcuts and newspaper exports
         working-directory: stage-src
         env:
           VITE_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
@@ -64,6 +65,7 @@ jobs:
           npx vite build --base /WePress/test/
           node --test tests/studentAccess.test.mjs
           npm run test:class-picker
+          npm run test:teacher-profiles
           grep -R -q 'wepress-neis-api\|VITE_WEPRESS_API_BASE_URL' src/lib/schoolLookupFirebase.ts
       - name: Attach test build without replacing production homepage
         run: |
