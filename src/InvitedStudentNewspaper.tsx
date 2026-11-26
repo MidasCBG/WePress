@@ -338,7 +338,11 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
     setPhotoBusy(true);setError('');
     try{
       await deleteMyArticlePhoto(ctx);
-      setPhoto(null);setSaveMessage('사진을 삭제했습니다.');
+      setPhoto(null);
+      const remaining=imagePositions.filter(item=>item.key!=='photo');
+      await saveMyImagePositions(ctx,remaining,content,myCharts.map(chart=>chart.id));
+      setImagePositions(remaining);
+      setSaveMessage('사진과 해당 이미지의 문단 위치 정보를 삭제했습니다.');
     }catch(e:any){setError(e?.message||'사진 삭제에 실패했습니다.');}
     finally{setPhotoBusy(false);}
   };
