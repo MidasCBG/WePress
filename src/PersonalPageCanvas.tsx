@@ -3,7 +3,7 @@ import type {EditorialArticle} from './lib/personalEditorial';
 import type {ArticleChart} from './lib/personalArticleCharts';
 import type {NewspaperDesign,MediaPlacement} from './lib/personalDesign';
 import ArticleVisualBody from './ArticleVisualBody';
-import {applyTypoPatches} from './lib/editorProofs';
+import {displayTypoPatches} from './lib/editorProofs';
 import {mapPositions,type ArticleImagePosition} from './lib/articleImagePositions';
 import {estimateOverflow,fontSizeForArticle} from './lib/personalMagneticLayout';
 import {type NewspaperSlot,assignArticle,resizeSlotEdge,type SlotEdge} from './lib/personalSlots';
@@ -116,7 +116,7 @@ export default function PersonalPageCanvas({articles,slots,photos,charts={},imag
                 color:design.ink?.[item.articleId]||'#111827',
                 fontFamily:design.faces?.[item.articleId]||'sans-serif'}}>
               {article?.subtitle&&<p className="font-semibold italic mb-1">{article.subtitle}</p>}
-              <ArticleVisualBody body={article?applyTypoPatches(article.content,design.proofs?.[article.id]):''}
+              <ArticleVisualBody body={article?displayTypoPatches(article.content,design.proofs?.[article.id]):''}
                 compact
                 visuals={[
                   ...(photos[item.articleId||'']?[{key:'photo',src:photos[item.articleId||''],title:'기사 사진'}]:[]),
