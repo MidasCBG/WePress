@@ -134,6 +134,45 @@ export async function commitEditorDesign(
   return next;
 }
 
+/**
+ * A handoff is separate from save-and-share. Only the appointed editor may
+ * request publication of the exact saved revision; a request freezes student
+ * writes until the owner teacher finishes review or reopens the paper.
+ */
+export async function requestStudentPublication(
+  ctx:StudentPersonalContext,baseVersion:number,revision:number
+):Promise<void>{
+  if(!Number.isInteger(baseVersion)||baseVersion<1||
+     !Number.isInteger(revision)||revision<1)
+    throw Error('먼저 지면을 저장 및 공유해 주세요.');
+  const owner=ctx.link.teacherUid;
+  const requestRef=doc(ctx.db,'teachers',owner,'publicationRequests',ctx.paperId);
+  const assignmentRef=doc(ctx.db,...assignmentPath(owner,ctx.paperId));
+  const viewRef=doc(ctx.db,...designPath(owner,ctx.paperId));
+  const paperRef=doc(ctx.db,'teachers',owner,'publicPapers',ctx.paperId);
+  await runTransaction(ctx.db,async tx=>{
+    const [previous,assignment,view,paper]=await Promise.all([
+      tx.get(requestRef),tx.get(assignmentRef),tx.get(viewRef),tx.get(paperRef)
+    ]);
+    if(previous.exists())throw Error('이미 선생님께 발간 요청을 보냈습니다.');
+    if(!assignment.exists()||assignment.data().editorUid!==ctx.uid||
+       !view.exists()||view.data().editorUid!==ctx.uid)
+      throw Error('마지막 지면을 저장한 편집장만 발간을 요청할 수 있습니다.');
+    if(!paper.exists()||paper.data().status==='PUBLISHED'||
+       paper.data().editorPreview?.baseVersion!==baseVersion||
+       view.data().baseVersion!==baseVersion||
+       view.data().revision!==revision)
+      throw Error('공유된 지면 버전이 변경됐습니다. 다시 확인해 주세요.');
+    tx.set(requestRef,{
+      editorUid:ctx.uid,baseVersion,revision,
+      requestedAt:serverTimestamp()
+    });
+    tx.update(assignmentRef,{
+      editingUntil:EDITOR_IDLE_TIMESTAMP,updatedAt:serverTimestamp()
+    });
+  });
+}
+
 export function normalizeSharedView(preview:SharedPreview,view:EditorCommittedDesign|null):
   SharedPreview{
   if(!view||!preview.slots?.length||view.baseVersion!==preview.baseVersion)return preview;
