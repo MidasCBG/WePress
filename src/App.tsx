@@ -16,6 +16,7 @@ import {preparePersonalFirestore} from './lib/firebaseFirestoreSetup';
 import PersonalClassFolders, {StorageTip} from './PersonalClassFolders';
 import PersonalNewspapersPanel from './PersonalNewspapersPanel';
 import {draftKey, loadStudentDraft, saveStudentDraft, clearStudentDraft, approximateRequestLength, compressArticleImage, downloadStudentDraft, parseStudentBackup, ARTICLE_REQUEST_MAX_CHARS} from './lib/studentDraft';
+import {renderSurveyChartPng} from './lib/surveyCharts';
 
 // ============================================================================
 // 1. 초기 모의 데이터 및 디자인 상수 (요구사항 명세서 기반)
@@ -3274,6 +3275,32 @@ function StudentArticleWriter({ session, newspaper, db, setDb, isLocked, showToa
 
   // 내가 만든 설문 목록
   const mySurveys = db.surveys.filter((s) => s.creatorId === session.userId);
+  const [surveyChartKinds,setSurveyChartKinds]=useState({});
+  const [surveyQuestionIds,setSurveyQuestionIds]=useState({});
+  const insertSurveyChart=async(srv)=>{
+    if(srv.status!=='CLOSED'){showToast('설문을 완료하여 결과를 확정한 뒤 기사에 삽입하세요.','error');return;}
+    const q=srv.questions.find(x=>x.id===(surveyQuestionIds[srv.id]||srv.questions[0]?.id));
+    if(!q||q.type==='TEXT'){showToast('객관식 질문만 그래프로 만들 수 있습니다.','error');return;}
+    const chartType=surveyChartKinds[srv.id]||'bar';
+    const imageData=await renderSurveyChartPng({
+      title:srv.title,question:q.text,labels:q.options,counts:q.responses,
+      respondents:srv.respondedStudentIds.length
+    },chartType);
+    setChartAttachment({
+      title:q.text,type:chartType,total:srv.respondedStudentIds.length,
+      options:q.options.map((label,idx)=>({label,count:q.responses[idx]||0})),
+      imageData
+    });
+    markDirty();
+    showToast('설문 결과가 PNG 이미지로 기사에 추가되었습니다. 기사 저장 및 제출을 눌러 공유하세요.','success');
+  };
+  const surveyRecipients=(srv)=>db.classLobbyStudents.filter(st=>
+    st.schoolId===srv.schoolId && st.id!==srv.creatorId &&
+    (srv.scopeType==='SCHOOL'||(
+      Number(st.grade)===Number(srv.targetGrade) &&
+      (srv.scopeType==='GRADE'||Number(st.classNum)===Number(srv.targetClass))
+    ))
+  );
 
   return (
     <div className="max-w-[1360px] w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -3426,7 +3453,10 @@ function StudentArticleWriter({ session, newspaper, db, setDb, isLocked, showToa
                 surveys: [newSrv, ...prev.surveys],
               }));
               setShowSurveyBuilder(false);
-              showToast('대상 학생들에게 하단 설문 요청 메시지가 발송되었습니다!', 'success');
+              showToast(LIVE_API_ENABLED
+                ? '설문 작성 내용은 현재 화면에만 저장되었습니다. 서버 설문 배포 연동 전이므로 다른 학생에게 전달되지 않습니다.'
+                : '시연 모드에서 설문을 만들었습니다. 같은 화면의 학생 역할에서 응답할 수 있습니다.',
+                LIVE_API_ENABLED?'error':'success');
             }}
             onCancel={() => setShowSurveyBuilder(false)}
           />
@@ -3479,57 +3509,49 @@ function StudentArticleWriter({ session, newspaper, db, setDb, isLocked, showToa
                       </span>
                     </div>
 
-                    {firstObjectiveQ && (
-                      <div className="space-y-1 bg-white p-2.5 rounded-xl border border-slate-200">
-                        <div className="text-[11px] font-semibold text-slate-700">
-                          {firstObjectiveQ.text}
-                        </div>
-                        {firstObjectiveQ.options.map((opt, i) => (
-                          <div key={i} className="flex justify-between text-[11px] text-slate-600">
-                            <span>{opt}</span>
-                            <span className="font-bold">{firstObjectiveQ.responses[i] || 0}표</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
 
-                    <div className="flex items-center gap-1.5">
-                      {srv.status === 'OPEN' && (
-                        <button
-                          onClick={() =>
-                            setDb((prev) => ({
-                              ...prev,
-                              surveys: prev.surveys.map((s) =>
-                                s.id === srv.id ? { ...s, status: 'CLOSED' } : s
-                              ),
-                            }))
-                          }
-                          className="flex-1 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-[11px] font-bold"
-                        >
-                          설문 완료
-                        </button>
-                      )}
-                      {firstObjectiveQ && (
-                        <button
-                          onClick={() => {
-                            const totalResp = srv.respondedStudentIds.length || 1;
-                            setChartAttachment({
-                              title: firstObjectiveQ.text,
-                              type: 'bar',
-                              total: totalResp,
-                              options: firstObjectiveQ.options.map((label, idx) => ({
-                                label,
-                                count: firstObjectiveQ.responses[idx] || 0,
-                              })),
-                            });
-                            markDirty();
-                            showToast('설문 결과 그래프가 기사 본문에 삽입되었습니다.', 'success');
-                          }}
-                          className="flex-1 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-stone-950 text-[11px] font-bold"
-                        >
-                          기사에 삽입
-                        </button>
-                      )}
+                    <div className="text-xs text-slate-700 bg-white rounded-lg p-2 border space-y-1">
+                      <strong>응답 현황 {srv.respondedStudentIds.length}명 / 확인된 대상 {surveyRecipients(srv).length}명</strong>
+                      <p className="text-[11px] text-slate-500">
+                        아직 응답하지 않은 학생: {surveyRecipients(srv).filter(st=>!srv.respondedStudentIds.includes(st.id))
+                          .map(st=>st.name).join(', ')||'없음'}
+                      </p>
+                      {srv.scopeType==='SCHOOL' && <p className="text-[11px] text-amber-800">
+                        다른 학급의 미접속 학생은 확인된 대상에 포함되지 않습니다.
+                      </p>}
+                    </div>
+                    <div className="space-y-1.5">
+                      {srv.questions.map((q,idx)=><div key={q.id} className="bg-white p-2 rounded-lg border text-xs">
+                        <strong>{idx+1}. {q.text}</strong>
+                        {q.type==='TEXT'
+                          ? <p className="text-[11px] mt-1 whitespace-pre-wrap">
+                            {(q.textResponses||[]).join(' / ')||'서술형 응답 없음'}
+                          </p>
+                          : <div className="text-[11px] mt-1">{q.options.map((name,i)=>
+                            <div key={i} className="flex justify-between"><span>{name}</span><strong>{q.responses[i]||0}표</strong></div>)}</div>}
+                      </div>)}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {srv.status==='OPEN' && <button onClick={()=>setDb(prev=>({...prev,surveys:prev.surveys.map(x=>
+                        x.id===srv.id?{...x,status:'CLOSED',closedAt:new Date().toISOString()}:x)}))}
+                        className="flex-1 p-2 rounded-lg bg-slate-200 text-[11px] font-bold">
+                        설문 조기 완료·결과 확정
+                      </button>}
+                      <select aria-label="기사에 넣을 질문" value={surveyQuestionIds[srv.id]||srv.questions[0]?.id||''}
+                        onChange={e=>setSurveyQuestionIds(prev=>({...prev,[srv.id]:e.target.value}))}
+                        className="flex-1 min-w-0 p-2 border rounded-lg bg-white text-xs">
+                        {srv.questions.map((q,i)=><option key={q.id} value={q.id}>{i+1}. {q.text.slice(0,16)} {q.type==='TEXT'?'(서술형)':''}</option>)}
+                      </select>
+                      <select aria-label="결과 이미지 형식" value={surveyChartKinds[srv.id]||'bar'}
+                        onChange={e=>setSurveyChartKinds(prev=>({...prev,[srv.id]:e.target.value}))}
+                        className="p-2 border rounded-lg bg-white text-xs">
+                        <option value="table">표</option><option value="bar">막대그래프</option>
+                        <option value="pie">원그래프</option><option value="band">띠그래프</option>
+                      </select>
+                      <button disabled={srv.status!=='CLOSED'} onClick={()=>insertSurveyChart(srv).catch(e=>showToast('차트 생성 실패: '+e.message,'error'))}
+                        className="flex-1 p-2 rounded-lg bg-amber-400 text-stone-900 font-bold text-xs disabled:opacity-40">
+                        확정 이미지 기사에 삽입
+                      </button>
                     </div>
                   </div>
                 );
