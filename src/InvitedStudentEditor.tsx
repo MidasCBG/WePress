@@ -46,7 +46,8 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
     if(started)return; // Never overwrite unsaved student changes.
     if(!current){setSlots([]);setDesign(null);return;}
     setSlots((current.slots||[]).map(slot=>({...slot,reservedArticleId:null})));
-    setDesign({masthead:current.masthead,fonts:current.fonts,media:current.media||{}});
+    setDesign({masthead:current.masthead,fonts:current.fonts,media:current.media||{},
+      faces:current.faces||{},ink:current.ink||{},proofs:current.proofs||{}});
     setDirty(false);
     const cached=readEditorDraft(draftIdentity,baseVersion,committedRevision);
     setRecoverable(cached.draft);
