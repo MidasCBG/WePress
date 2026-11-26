@@ -1449,3 +1449,30 @@ test('student-created survey validates questions and answer types before Firesto
   assert.throws(()=>validateClassAnswers(form,[{id:'q1',choice:0}]),/필수/);
   assert.throws(()=>validateClassAnswers(form,[{id:'q1',choice:0},{id:'q1',choice:1},{id:'q2',choices:[0]}]),/중복/);
 });
+
+test('newspaper page two keeps independent article positions and media layouts',()=>{
+  const initial=createNewspaperSlots(4);
+  const second=createNewspaperSlots(2,2);
+  assert.equal(second[0].slotId,'slot-13');
+  assert.equal(second[0].page,2);
+  let slots=[...initial,...second];
+  slots=assignArticle(slots,'story-p1','slot-1');
+  slots=assignArticle(slots,'story-p2','slot-13');
+  const safe=validateSlots(slots,new Set(['story-p1','story-p2']));
+  const placements=slotArticles(safe);
+  assert.equal(placements.length,2);
+  assert.equal(placements.find(item=>item.articleId==='story-p2')?.page,2);
+  assert.doesNotThrow(()=>validateLayout(placements,new Set(['story-p1','story-p2'])));
+  const resized=resizeSlotEdge(safe,'slot-13','right',-10);
+  assert.equal(resized.find(item=>item.slotId==='slot-13')?.width,40);
+  assert.equal(resized.find(item=>item.slotId==='slot-1')?.width,50);
+  const design=defaultDesign('신문 이름');
+  design.media={'story-p2':{'photo':{width:45,align:'right',order:1},
+    'chart-abc':{width:70,align:'left',order:0}}};
+  const validated=validateDesign(design,new Set(['story-p1','story-p2']));
+  assert.equal(validated.media?.['story-p2']?.photo.width,45);
+  assert.throws(()=>validateDesign({...design,media:{
+    'story-p2':{'photo':{width:101,align:'right',order:1}}
+  }},new Set(['story-p1','story-p2'])),/이미지/);
+  assert.throws(()=>createNewspaperSlots(2,4),/최대 3개/);
+});
