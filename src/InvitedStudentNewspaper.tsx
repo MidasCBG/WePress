@@ -73,6 +73,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   const [classmates,setClassmates]=useState<Array<{uid:string;name:string;paperId:string;status:string}>>([]);
   const [transferRequest,setTransferRequest]=useState<EditorTransferRequest|null>(null);
   const [transferChoice,setTransferChoice]=useState<{uid:string;name:string}|null>(null);
+  const [workspaceMode,setWorkspaceMode]=useState<'REPORTER'|'EDITOR'>('REPORTER');
   const lastTransferStatus=useRef<string|null>(null);
   const [editorBusy,setEditorBusy]=useState(false);
   const [editorNotice,setEditorNotice]=useState('');
@@ -121,6 +122,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
     return onSnapshot(ref,snap=>{
       const value=snap.exists()?snap.data() as EditorTransferRequest:null;
       setTransferRequest(value);
+      if(value?.status==='PENDING'&&value.toUid===ctx.uid)setWorkspaceMode('EDITOR');
       if(value?.fromUid===ctx.uid&&value.status!=='PENDING'){
         const signature=value.createdAt?.toMillis?.()+':'+value.status;
         if(lastTransferStatus.current!==signature){
@@ -388,7 +390,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   },[ctx,hydrated,codeVerified,accessReady,accessBlocked,published,busy,dirty,
     title,subtitle,content,revision,localRecovery,remoteNotice,autoRetryPaused]);
   return <main className="min-h-screen bg-stone-100 p-4 sm:p-8">
-    <div className="mx-auto max-w-3xl rounded-3xl bg-white shadow-lg border border-stone-200 overflow-hidden">
+    <div className="mx-auto max-w-[1480px] rounded-3xl bg-white shadow-lg border border-stone-200 overflow-hidden">
       <header className="bg-stone-900 text-white p-6 flex items-center gap-3">
         <BookOpen className="w-7 h-7 text-amber-400"/>
         <div>
@@ -456,6 +458,57 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             <button type="button" onClick={()=>{setLocalRecovery(null);clearStudentDraft(localKey);}}
               className="rounded-lg border px-3 py-2 text-xs">사용하지 않기</button></div>
           </div>}
+          <div className="flex flex-wrap gap-2 rounded-xl bg-indigo-50 border border-indigo-200 p-2" role="group" aria-label="기자와 편집장 화면 전환">
+            <button type="button" onClick={()=>setWorkspaceMode('REPORTER')}
+              aria-pressed={workspaceMode==='REPORTER'}
+              className={'rounded-lg px-4 py-2 text-sm font-extrabold '+(workspaceMode==='REPORTER'?'bg-indigo-900 text-white':'bg-white text-indigo-900')}>
+              <BookOpen className="w-4 h-4 inline mr-1"/> 내 기사 작성
+            </button>
+            <button type="button" onClick={()=>setWorkspaceMode('EDITOR')}
+              aria-pressed={workspaceMode==='EDITOR'}
+              className={'rounded-lg px-4 py-2 text-sm font-extrabold '+(workspaceMode==='EDITOR'?'bg-indigo-900 text-white':'bg-white text-indigo-900')}>
+              신문사 편집장 {isEditor?'· 내가 편집장':''}
+            </button>
+          </div>
+          <div style={{display:workspaceMode==='REPORTER'?'grid':'none'}}
+            className="lg:grid-cols-[minmax(290px,350px)_minmax(0,1fr)] gap-4 items-start">
+            <aside className="min-w-0 space-y-3" aria-label="기자 도구 패널">
+              <div className="sticky top-2 max-h-[88vh] overflow-y-auto rounded-2xl border border-indigo-200 bg-white p-3 sm:p-4 space-y-4">
+                <h2 className="font-extrabold text-indigo-950 flex items-center gap-2"><BookOpen className="w-5 h-5"/> 기자 도구</h2>
+                <p className="text-xs text-slate-600">사진·설문 결과를 첨부하면 오른쪽 기사 미리보기의 마지막에 자동으로 들어갑니다. 문단 사이로 드래그하거나 잘라내어 붙여넣을 수 있습니다.</p>
+          <section className="border-t border-slate-200 pt-4 space-y-2" aria-label="기사 사진">
+            <h2 className="text-sm font-extrabold">기사 사진 (작은 미리보기 1장)</h2>
+            <p className="text-xs text-slate-600">이미지는 자동으로 작은 JPEG 미리보기로 줄여 저장합니다. 원본 화질·용량 그대로 보관하는 기능은 아닙니다. 사진에 다른 학생의 얼굴이나 개인정보가 있다면 동의를 먼저 확인해 주세요.</p>
+            {photo&&<p className="text-xs text-indigo-700 font-semibold">사진이 기사 미리보기의 맨 아래에 추가되었습니다. 위 미리보기에서 위치를 조정할 수 있습니다.</p>}
+            <div className="flex gap-2 flex-wrap">
+              <button type="button" disabled={photoBusy||published||revoked} onClick={()=>photoInput.current?.click()}
+                className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold disabled:opacity-40">
+                {photoBusy?'사진 처리 중…':photo?'사진 교체':'사진 추가'}
+              </button>
+              {photo&&<button type="button" disabled={photoBusy||published||revoked} onClick={()=>void removePhoto()}
+                className="rounded-lg border border-rose-200 px-3 py-2 text-xs text-rose-800 disabled:opacity-40">사진 삭제</button>}
+              <input ref={photoInput} type="file" accept="image/jpeg,image/png,image/webp"
+                className="hidden" onChange={e=>void uploadPhoto(e.target.files?.[0]||null)}/>
+            </div>
+          </section>
+
+          {ctx.classroom
+            ? <StudentClassSurveys ctx={ctx} disabled={busy||published||publicationRequested||revoked}
+                onChartReady={async(survey,question,image)=>{
+                  await saveMyArticleChart(ctx,survey.title+' · '+question.text,image);
+                  setMyCharts(await listMyArticleCharts(ctx));
+                }}/>
+            : <InvitedStudentSurveys ctx={ctx} disabled={busy||published||publicationRequested||revoked}/>}
+
+
+                <p className="text-[11px] text-slate-500">이미지 크기와 글 배치는 오른쪽 기사 미리보기에서 조정합니다.</p>
+              </div>
+            </aside>
+            <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3" aria-label="내 기사 작성 및 미리보기">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-base font-extrabold text-indigo-950">내 기사 작성</h2>
+                {submitted&&<span className="text-xs text-emerald-700 font-bold">제출됨 · 수정 후 다시 제출 가능</span>}
+              </div>
           <label className="block text-sm font-bold text-slate-800">기사 제목
             <input value={title} disabled={published||revoked||busy} onChange={e=>{setTitle(e.target.value);markDirty();}} maxLength={200}
               className="mt-1 block w-full rounded-xl border border-slate-300 p-3 text-base" placeholder="기사 제목을 입력하세요"/>
@@ -522,21 +575,15 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
                 onChange={e=>void importDraft(e.target.files?.[0]||null)}/>
             </div>
           </div>
-          <section className="border-t border-slate-200 pt-4 space-y-2" aria-label="기사 사진">
-            <h2 className="text-sm font-extrabold">기사 사진 (작은 미리보기 1장)</h2>
-            <p className="text-xs text-slate-600">이미지는 자동으로 작은 JPEG 미리보기로 줄여 저장합니다. 원본 화질·용량 그대로 보관하는 기능은 아닙니다. 사진에 다른 학생의 얼굴이나 개인정보가 있다면 동의를 먼저 확인해 주세요.</p>
-            {photo&&<p className="text-xs text-indigo-700 font-semibold">사진이 기사 미리보기의 맨 아래에 추가되었습니다. 위 미리보기에서 위치를 조정할 수 있습니다.</p>}
-            <div className="flex gap-2 flex-wrap">
-              <button type="button" disabled={photoBusy||published||revoked} onClick={()=>photoInput.current?.click()}
-                className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold disabled:opacity-40">
-                {photoBusy?'사진 처리 중…':photo?'사진 교체':'사진 추가'}
-              </button>
-              {photo&&<button type="button" disabled={photoBusy||published||revoked} onClick={()=>void removePhoto()}
-                className="rounded-lg border border-rose-200 px-3 py-2 text-xs text-rose-800 disabled:opacity-40">사진 삭제</button>}
-              <input ref={photoInput} type="file" accept="image/jpeg,image/png,image/webp"
-                className="hidden" onChange={e=>void uploadPhoto(e.target.files?.[0]||null)}/>
-            </div>
-          </section>
+
+            </section>
+          </div>
+          <div style={{display:workspaceMode==='EDITOR'?'block':'none'}}>
+            <section className="min-w-0 space-y-4" aria-label="편집장 화면">
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3">
+                <p className="text-sm font-bold text-indigo-950">신문사 편집 및 관리</p>
+                <p className="text-xs text-indigo-700 mt-1">편집장으로 활동하는 동안에도 위의 ‘내 기사 작성’으로 전환하면 기존 편집장 권한은 유지됩니다. 미완료 편집은 현재 화면에서 임시저장한 뒤 전환하세요.</p>
+              </div>
           {!revoked&&<section className="mt-5 rounded-xl border border-indigo-200 bg-white p-4 space-y-3">
             <h2 className="font-extrabold text-indigo-950">우리 신문사 편집장</h2>
             {assignment?<p className="text-xs text-slate-600">{isEditor?'현재 내가 편집장입니다.':'현재 다른 친구가 편집장을 맡고 있습니다.'}</p>:
@@ -609,24 +656,11 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
           {ctx&&isEditor&&submitted&&!revoked&&
             <InvitedStudentEditor ctx={ctx} preview={sharedPreview} committed={committedView} charts={allCharts} photos={allPhotos} imagePositions={allImagePositions} publicationRequested={publicationRequested}
               disabled={busy||published||publicationRequested||revoked}/>}
-          {ctx.classroom
-            ? <StudentClassSurveys ctx={ctx} disabled={busy||published||publicationRequested||revoked}
-                onChartReady={async(survey,question,image)=>{
-                  await saveMyArticleChart(ctx,survey.title+' · '+question.text,image);
-                  setMyCharts(await listMyArticleCharts(ctx));
-                }}/>
-            : <InvitedStudentSurveys ctx={ctx} disabled={busy||published||publicationRequested||revoked}/>}
 
-          {myCharts.length>0&&<div className="rounded-xl bg-indigo-50 border border-indigo-200 p-3 space-y-2">
-            <strong className="text-xs text-indigo-900">기사에 첨부한 설문 결과 이미지 ({myCharts.length}개)</strong>
-            <div className="grid sm:grid-cols-2 gap-2">
-              {myCharts.map(chart=><figure key={chart.id} className="bg-white p-2 rounded-lg border">
-                <img src={chart.imageData} alt={chart.title} className="w-full h-auto"/>
-                <figcaption className="text-[11px]">{chart.title}</figcaption>
-              </figure>)}
-            </div>
-          </div>}
-          <p className="text-xs text-slate-500">이 기자 화면은 개인 Firestore에 글을 저장합니다. 초대 링크를 사용한 브라우저의 익명 인증 계정에 연결되며, 다른 브라우저에서는 이어쓰기를 보장하지 않습니다. 신문 편집장은 작업을 로컬에서 진행하고 [저장 및 공유]를 눌렀을 때만 완성된 배치를 다른 학생들과 공유합니다.</p>
+            </section>
+          </div>
+          <p className="text-xs text-slate-500">기자 원고는 현재 계정에 자동 저장됩니다. 편집장 지면은 ‘저장 및 공유’를 누르면 다른 학생들에게 공개됩니다. 같은 화면에서 역할을 전환해도 편집장 권한은 유지됩니다.</p>
+
         </>}
       </div>
     </div>
