@@ -146,7 +146,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       const merged=normalizeSharedView(baseline,studentDesign);
       if(!merged.slots?.length)throw Error('저장된 지면 영역이 없습니다.');
       const updatedSlots=merged.slots.map(s=>({...s,reservedArticleId:null}));
-      const updatedDesign={masthead:merged.masthead,fonts:merged.fonts};
+      const updatedDesign={masthead:merged.masthead,fonts:merged.fonts,media:merged.media||{}};
       const ctx=await connect();
       await saveEditorialLayout(ctx,paper.id,slotArticles(updatedSlots),data.version,updatedDesign,updatedSlots);
       await refresh();
@@ -205,6 +205,13 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       return {...old,masthead:{...old.masthead,[field]:value}};
     });
   };
+  const updateMedia=(articleId:string,key:string,placement:{width:number;align:'left'|'right';order:number})=>{
+    setDesign(previous=>{
+      const old=previous||defaultDesign(data?.title||paper.title);
+      return {...old,media:{...(old.media||{}),
+        [articleId]:{...(old.media?.[articleId]||{}),[key]:placement}}};
+    });
+  };
   const updateFont=(id:string,size:number)=>{
     setDesign(previous=>{
       const old=previous||defaultDesign(data?.title||paper.title);
@@ -218,6 +225,8 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       const ctx=await connect();
       const cleanDesign=design?{...design,
         fonts:Object.fromEntries(Object.entries(design.fonts)
+          .filter(([id])=>items.some(item=>item.articleId===id))),
+        media:Object.fromEntries(Object.entries(design.media||{})
           .filter(([id])=>items.some(item=>item.articleId===id)))}:data.design;
       if(!slots.length)throw Error('신문 지면 영역 수를 먼저 설정해 주세요.');
       const version=await saveEditorialLayout(ctx,paper.id,items,data.version,cleanDesign,slots);
@@ -599,7 +608,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         </aside>
         <div className="space-y-2 min-w-0">
           <PersonalPageCanvas articles={data.articles} slots={slots}
-            photos={photos} charts={charts} design={design||defaultDesign(data.title)}
+            photos={photos} charts={charts} design={design||defaultDesign(data.title)} onMediaChange={updateMedia}
             onChange={setSlotPlacement} selected={selectedArticle} onSelect={setSelectedArticle}
             disabled={busy||data.status==='PUBLISHED'||remoteUpdate}/>
         </div>
