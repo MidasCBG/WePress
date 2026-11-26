@@ -31,6 +31,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
 }){
   const [data,setData]=useState<EditorialSnapshot|null>(null);
   const [photos,setPhotos]=useState<Record<string,string>>({});
+  const [reporterNames,setReporterNames]=useState<Record<string,string>>({});
   const [charts,setCharts]=useState<Record<string,ArticleChart[]>>({});
   const [printMode,setPrintMode]=useState<'page'|'articles'>('page');
   const [paperSize,setPaperSize]=useState<NewspaperPaperSize>('A4');
@@ -81,6 +82,18 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       setSlots(snapshot.slots);setSlotCount(snapshot.slots.length||Math.max(2,snapshot.items.length));
       setInvitations(invitationList);
       setSharing(publicDoc.data()?.sharePreview===true);
+      const names:Record<string,string>={};
+      if(paper.classFolderId){
+        try{
+          const roster=await getDocs(collection(ctx.db,'teachers',ctx.uid,'classLobbies',
+            paper.classFolderId,'students'));
+          roster.docs.forEach(entry=>{
+            const name=String(entry.data().name||'').trim();
+            if(name)names[entry.id]=name.slice(0,40);
+          });
+        }catch{/* Older invitation-only newspapers may not have a classroom roster. */}
+      }
+      setReporterNames(names);
       setPhotos(Object.fromEntries(photoList.map(photo=>[photo.articleId,photo.dataUrl])));
       setCharts(chartList);
       setEditingId(null);setFeedbackId(null);
@@ -140,7 +153,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     if(!window.confirm('학생 편집장이 마지막으로 저장한 지면을 공식 신문에 적용하시겠습니까?'))return;
     setBusy(true);setError('');
     try{
-      const baseline=buildSharedPreview(data.articles,data.items,data.design,data.slots,data.version);
+      const baseline=buildSharedPreview(data.articles,data.items,data.design,data.slots,data.version,reporterNames);
       if(studentDesign.baseVersion!==data.version)
         throw Error('신문 원고가 바뀌었습니다. 편집장에게 새 지면을 저장하도록 요청해 주세요.');
       const merged=normalizeSharedView(baseline,studentDesign);
@@ -163,7 +176,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       const enabled=!sharing;
       await updateDoc(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paper.id),{
         sharePreview:enabled,
-        editorPreview:enabled?buildSharedPreview(data.articles,items,design,slots,data.version):null,
+        editorPreview:enabled?buildSharedPreview(data.articles,items,design,slots,data.version,reporterNames):null,
         previewUpdatedAt:serverTimestamp()
       });
       setSharing(enabled);
@@ -233,7 +246,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       if(sharing){
         try{
           await updateDoc(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paper.id),{
-            editorPreview:buildSharedPreview(data.articles,items,cleanDesign,slots,version),
+            editorPreview:buildSharedPreview(data.articles,items,cleanDesign,slots,version,reporterNames),
             previewUpdatedAt:serverTimestamp()
           });
         }catch{setError('신문 지면은 저장됐으나 친구들 미리보기 갱신에 실패했습니다. 공유를 확인해 주세요.');}
@@ -608,7 +621,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         </aside>
         <div className="space-y-2 min-w-0">
           <PersonalPageCanvas articles={data.articles} slots={slots}
-            photos={photos} charts={charts} design={design||defaultDesign(data.title)} onMediaChange={updateMedia}
+            photos={photos} charts={charts} reporterNames={reporterNames} design={design||defaultDesign(data.title)} onMediaChange={updateMedia}
             onChange={setSlotPlacement} selected={selectedArticle} onSelect={setSelectedArticle}
             disabled={busy||data.status==='PUBLISHED'||remoteUpdate}/>
         </div>
@@ -785,7 +798,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     `}</style>
     {data&&<div id="wepress-personal-print" aria-hidden="true"
       className={'text-stone-950 '+(measuringPrint?'wepress-print-measure':'')+(exportingImage?' wepress-print-export':'')}>
-      {printMode==='page'?<PersonalPrintablePage data={data} photos={photos} charts={charts} paperSize={paperSize}/>:<>
+      {printMode==='page'?<PersonalPrintablePage data={data} photos={photos} charts={charts} reporterNames={reporterNames} paperSize={paperSize}/>:<>
       <header className="article-print-header border-b-4 border-stone-800 pb-3 mb-5">
         <div className="flex items-center justify-center gap-3">
           {data.design.masthead.logoDataUrl&&<img src={data.design.masthead.logoDataUrl} alt="신문 마크"
