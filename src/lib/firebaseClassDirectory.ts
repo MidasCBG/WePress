@@ -14,8 +14,8 @@ export type ClassroomRoute={
 };
 const directoryConfig={
   apiKey:import.meta.env.VITE_WEPRESS_DIRECTORY_API_KEY||'',
-  authDomain:import.meta.env.VITE_WEPRESS_DIRECTORY_AUTH_DOMAIN||'',
-  projectId:import.meta.env.VITE_WEPRESS_DIRECTORY_PROJECT_ID||'',
+  authDomain:import.meta.env.VITE_WEPRESS_DIRECTORY_AUTH_DOMAIN||'wepress-515805.firebaseapp.com',
+  projectId:import.meta.env.VITE_WEPRESS_DIRECTORY_PROJECT_ID||'wepress-515805',
   appId:import.meta.env.VITE_WEPRESS_DIRECTORY_APP_ID||''
 };
 function directoryApp(){
