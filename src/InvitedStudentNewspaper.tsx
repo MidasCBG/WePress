@@ -451,7 +451,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             {editorNotice&&<p role="status" className="text-xs text-emerald-900">{editorNotice}</p>}
             {editorError&&<p role="alert" className="text-xs text-red-800">{editorError}</p>}
           </section>}
-          {!revoked&&<InvitedStudentSharedPreview preview={sharingView} charts={allCharts}/>}
+          {!revoked&&<InvitedStudentSharedPreview preview={sharingView} charts={allCharts} published={published}/>}
           {ctx&&isEditor&&submitted&&!revoked&&
             <InvitedStudentEditor ctx={ctx} preview={sharedPreview} committed={committedView} charts={allCharts}
               disabled={busy||published||revoked}/>}
