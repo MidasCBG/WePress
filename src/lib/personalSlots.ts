@@ -89,27 +89,32 @@ export function validateSlots(slots:NewspaperSlot[],allowedArticles:Set<string>)
   return slots.map(s=>({...s,reservedArticleId:s.reservedArticleId||null}));
 }
 export type SlotEdge='left'|'right'|'top'|'bottom';
+/**
+ * Move only the selected article's boundary.
+ * Adjacent articles keep their exact rectangle; a collision is refused
+ * rather than moving the entire row/column as the old shared-grid tool did.
+ */
 export function resizeSlotEdge(slots:NewspaperSlot[],slotId:string,
   edge:SlotEdge,delta:number):NewspaperSlot[]{
   if(!Number.isFinite(delta))throw Error('조절 폭이 올바르지 않습니다.');
-  const slot=slots.find(s=>s.slotId===slotId);
-  if(!slot)throw Error('신문 영역을 찾지 못했습니다.');
-  const vertical=edge==='left'||edge==='right';
-  const boundary=vertical?
-    (edge==='left'?slot.x:slot.x+slot.width):
-    (edge==='top'?slot.y:slot.y+slot.height);
-  if(boundary<=0.02||boundary>=99.98)return slots;
-  const start=slots.filter(s=>Math.abs((vertical?s.x:s.y)-boundary)<0.03);
-  const end=slots.filter(s=>Math.abs((vertical?s.x+s.width:s.y+s.height)-boundary)<0.03);
-  if(!start.length||!end.length)return slots;
-  const minDelta=Math.max(...end.map(s=>10-(vertical?s.width:s.height)));
-  const maxDelta=Math.min(...start.map(s=>(vertical?s.width:s.height)-10));
-  const change=round(Math.max(minDelta,Math.min(maxDelta,delta)));
-  return slots.map(s=>{
-    if(start.some(x=>x.slotId===s.slotId))return vertical?{...s,x:round(s.x+change),width:round(s.width-change)}:
-      {...s,y:round(s.y+change),height:round(s.height-change)};
-    if(end.some(x=>x.slotId===s.slotId))return vertical?{...s,width:round(s.width+change)}:
-      {...s,height:round(s.height+change)};
-    return s;
-  });
+  const target=slots.find(s=>s.slotId===slotId);
+  if(!target)throw Error('신문 영역을 찾지 못했습니다.');
+  const next={...target};
+  const change=round(delta);
+  if(edge==='left'){
+    const pos=Math.max(0,Math.min(target.x+target.width-10,target.x+change));
+    next.x=round(pos);next.width=round(target.x+target.width-next.x);
+  }else if(edge==='right'){
+    next.width=round(Math.max(10,Math.min(100-target.x,target.width+change)));
+  }else if(edge==='top'){
+    const pos=Math.max(0,Math.min(target.y+target.height-10,target.y+change));
+    next.y=round(pos);next.height=round(target.y+target.height-next.y);
+  }else if(edge==='bottom'){
+    next.height=round(Math.max(10,Math.min(100-target.y,target.height+change)));
+  }else throw Error('지원하지 않는 경계선입니다.');
+  const collision=slots.some(other=>other.slotId!==slotId
+    && Math.min(next.x+next.width,other.x+other.width)-Math.max(next.x,other.x)>0.02
+    && Math.min(next.y+next.height,other.y+other.height)-Math.max(next.y,other.y)>0.02);
+  if(collision)return slots;
+  return slots.map(slot=>slot.slotId===slotId?next:slot);
 }
