@@ -47,7 +47,7 @@ jobs:
       - name: Install test version dependencies
         working-directory: stage-src
         run: npm install --no-audit --no-fund
-      - name: Build isolated classroom entry test site
+      - name: Build isolated classroom entry test site (auto lobby and target group count)
         working-directory: stage-src
         env:
           VITE_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
