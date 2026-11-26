@@ -6,7 +6,8 @@ import {ArrowDown,ArrowUp,CheckCircle2,Printer,RefreshCcw,RotateCcw} from 'lucid
 import {connectTeacherFirestore,type PersonalNewspaper} from './lib/personalFirestore';
 import {getFirebaseConnection} from './lib/firebaseProvisioning';
 import {listStudentInvitations,revokeStudentInvitation,type TeacherInvitationRecord} from './lib/personalInvitations';
-import PersonalSurveysPanel from './PersonalSurveysPanel';
+import type {ArticleChart} from './lib/personalArticleCharts';
+import {listTeacherArticleCharts} from './lib/personalArticleCharts';
 import PersonalPageCanvas from './PersonalPageCanvas';
 import PersonalPrintablePage,{personalPrintableCss,PAPER_DIMENSIONS,PAPER_EXPORT_DPI,type NewspaperPaperSize} from './PersonalPrintablePage';
 import {preparePrintableNewspaper} from './lib/personalPrint';
@@ -30,6 +31,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
 }){
   const [data,setData]=useState<EditorialSnapshot|null>(null);
   const [photos,setPhotos]=useState<Record<string,string>>({});
+  const [charts,setCharts]=useState<Record<string,ArticleChart[]>>({});
   const [printMode,setPrintMode]=useState<'page'|'articles'>('page');
   const [paperSize,setPaperSize]=useState<NewspaperPaperSize>('A4');
   const [printBusy,setPrintBusy]=useState(false);
@@ -66,11 +68,12 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     setBusy(true);setError('');
     try{
       const ctx=await connect();
-      const [snapshot,access,invitationList,photoList,publicDoc]=await Promise.all([
+      const [snapshot,access,invitationList,photoList,chartList,publicDoc]=await Promise.all([
         loadEditorialSnapshot(ctx,paper.id),
         getDocs(collection(ctx.db,'teachers',ctx.uid,'studentAccess')),
         listStudentInvitations(ctx,paper.id),
         listTeacherArticlePhotos(ctx,paper.id),
+        listTeacherArticleCharts(ctx,paper.id),
         getDoc(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paper.id)),
       ]);
       setData(snapshot);setItems(snapshot.items);setDesign(snapshot.design);setRemoteUpdate(false);
@@ -78,6 +81,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       setInvitations(invitationList);
       setSharing(publicDoc.data()?.sharePreview===true);
       setPhotos(Object.fromEntries(photoList.map(photo=>[photo.articleId,photo.dataUrl])));
+      setCharts(chartList);
       setEditingId(null);setFeedbackId(null);
       setSessions(access.docs.filter(d=>d.data().newspaperId===paper.id)
         .map(d=>({uid:d.id,active:d.data().active===true,role:String(d.data().role||'WRITER')})));
@@ -578,7 +582,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         </aside>
         <div className="space-y-2 min-w-0">
           <PersonalPageCanvas articles={data.articles} slots={slots}
-            photos={photos} design={design||defaultDesign(data.title)}
+            photos={photos} charts={charts} design={design||defaultDesign(data.title)}
             onChange={setSlotPlacement} selected={selectedArticle} onSelect={setSelectedArticle}
             disabled={busy||data.status==='PUBLISHED'||remoteUpdate}/>
         </div>
@@ -655,7 +659,9 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         </button>
         {changed&&<p className="text-xs text-amber-800">배치 변경 사항을 저장해야 발간할 수 있습니다.</p>}
       </div>
-      <PersonalSurveysPanel session={session} paperId={paper.id} showToast={showToast}/>
+      <p className="text-xs rounded-lg border border-indigo-100 bg-indigo-50 p-3 text-indigo-950">
+        설문은 기사를 작성하는 학생이 만들고 학급에 배포합니다. 확정한 결과 이미지는 기자의 기사에 연결되어 편집 지면과 인쇄본에 표시됩니다.
+      </p>
       <div className="rounded-lg bg-indigo-50 border border-indigo-100 p-3 space-y-2">
         <h5 className="text-xs font-bold text-indigo-950">학생 초대 관리 · {invitations.length}개</h5>
         {invitations.length===0&&<p className="text-xs text-slate-500">발급한 초대 링크가 없습니다.</p>}
@@ -744,7 +750,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     `}</style>
     {data&&<div id="wepress-personal-print" aria-hidden="true"
       className={'text-stone-950 '+(measuringPrint?'wepress-print-measure':'')+(exportingImage?' wepress-print-export':'')}>
-      {printMode==='page'?<PersonalPrintablePage data={data} photos={photos} paperSize={paperSize}/>:<>
+      {printMode==='page'?<PersonalPrintablePage data={data} photos={photos} charts={charts} paperSize={paperSize}/>:<>
       <header className="article-print-header border-b-4 border-stone-800 pb-3 mb-5">
         <div className="flex items-center justify-center gap-3">
           {data.design.masthead.logoDataUrl&&<img src={data.design.masthead.logoDataUrl} alt="신문 마크"
