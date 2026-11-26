@@ -1,0 +1,123 @@
+import React from 'react';
+import {
+  defaultImagePosition,paragraphs,type ArticleImagePosition,type ArticleImagePositionMap
+} from './lib/articleImagePositions';
+import type {MediaPlacement} from './lib/personalDesign';
+
+export type ArticleVisual={key:string;src:string;title:string};
+export type ArticleVisualsProps={
+  body:string;visuals:ArticleVisual[];
+  positions?:ArticleImagePositionMap;
+  widthStyles?:Record<string,MediaPlacement>;
+  editable?:boolean;
+  onPositionChange?:(item:ArticleImagePosition)=>void;
+  onWidthChange?:(key:string,width:number)=>void;
+  compact?:boolean;
+};
+
+/** One renderer for journalist, student editor, teacher, and final print.
+ * No automatic image rearrangement is performed when the article box resizes.
+ */
+export default function ArticleVisualBody({
+  body,visuals,positions={},widthStyles={},editable=false,onPositionChange,onWidthChange,compact=false
+}:ArticleVisualsProps){
+  const parts=paragraphs(body);
+  const [dragged,setDragged]=React.useState<string|null>(null);
+  const positioned=visuals.map((item,index)=>{
+    const saved=positions[item.key]||defaultImagePosition(item.key,body);
+    const at=Math.max(0,Math.min(parts.length,saved.afterParagraph));
+    return {...item,position:{...saved,afterParagraph:at},order:index,
+      style:widthStyles[item.key]};
+  });
+  const move=(position:number,e:React.DragEvent)=>{
+    e.preventDefault();e.stopPropagation();
+    const key=e.dataTransfer.getData('application/x-wepress-article-image')||dragged;
+    const image=positioned.find(item=>item.key===key);
+    if(!editable||!image||!onPositionChange)return;
+    onPositionChange({...image.position,afterParagraph:position});
+    setDragged(null);
+  };
+  const imageCard=(item:typeof positioned[number])=>{
+    const style=item.style;
+    const row=item.position.flow==='ROW';
+    const width=style?.width??(row?75:48);
+    const side=item.position.side;
+    const gap=item.position.gap;
+    return <figure key={item.key}
+      draggable={editable}
+      onDragStart={e=>{
+        if(!editable)return;
+        e.dataTransfer.setData('application/x-wepress-article-image',item.key);
+        e.dataTransfer.effectAllowed='move';setDragged(item.key);
+      }}
+      onDragEnd={()=>setDragged(null)}
+      className={'my-2 rounded border border-stone-300 bg-white/85 overflow-hidden '+(editable?'cursor-grab':'')}
+      style={row?{clear:'both',width:'100%',padding:gap+'px',boxSizing:'border-box'}:{
+        float:side,width:Math.min(95,width)+'%',
+        margin:side==='left'?gap+'px '+gap+'px '+gap+'px 0':gap+'px 0 '+gap+'px '+gap+'px',
+        boxSizing:'border-box'
+      }}>
+      <img src={item.src} alt={item.title} draggable={false}
+        style={{width:row?Math.min(100,width)+'%':'100%',maxHeight:compact?150:310,objectFit:'contain',
+          margin:row?'0 auto':undefined}}/>
+      {editable&&<figcaption className="bg-white border-t p-2 space-y-1 text-[11px]">
+        <strong className="block truncate">{item.title} · 위치를 끌어서 이동</strong>
+        <div className="flex flex-wrap gap-2">
+          <label>글자 배치
+            <select className="ml-1 border rounded bg-white" value={item.position.flow}
+              aria-label={item.title+' 글자 배치'} onChange={e=>onPositionChange?.({
+                ...item.position,flow:e.target.value as 'ROW'|'WRAP'
+              })}>
+              <option value="ROW">이미지가 있는 줄에는 글 배치 안 함</option>
+              <option value="WRAP">이미지 주변으로 글 흐름</option>
+            </select>
+          </label>
+          {item.position.flow==='WRAP'&&<label>방향
+            <select value={side} className="ml-1 border rounded bg-white"
+              aria-label={item.title+' 좌우 방향'} onChange={e=>onPositionChange?.({
+                ...item.position,side:e.target.value as 'left'|'right'
+              })}>
+              <option value="left">왼쪽</option><option value="right">오른쪽</option>
+            </select>
+          </label>}
+          <label>이미지와 글 사이
+            <input type="number" min="0" max="32" className="ml-1 border rounded w-12 p-1"
+              value={gap} onChange={e=>onPositionChange?.({
+                ...item.position,gap:Math.max(0,Math.min(32,Number(e.target.value)||0))
+              })}/>
+            px
+          </label>
+        </div>
+        {onWidthChange&&<label className="flex gap-2 items-center">
+          이미지 크기
+          <input type="range" min="25" max="100" step="5" value={width}
+            aria-label={item.title+' 이미지 크기'} onChange={e=>onWidthChange(item.key,Number(e.target.value))}
+            className="flex-1 min-w-0"/>
+          {width}%
+        </label>}
+      </figcaption>}
+    </figure>;
+  };
+  const slot=(at:number)=>{
+    const images=positioned.filter(item=>item.position.afterParagraph===at)
+      .sort((a,b)=>a.order-b.order);
+    return <React.Fragment key={'inline-'+at}>
+      {editable&&<div
+        role="button" tabIndex={0}
+        onDragOver={e=>{e.preventDefault();e.stopPropagation();}}
+        onDrop={e=>move(at,e)}
+        onClick={()=>{if(dragged){const image=positioned.find(item=>item.key===dragged);
+          if(image)onPositionChange?.({...image.position,afterParagraph:at});}}}
+        title="이 위치에 이미지를 내려놓으세요"
+        className={'my-1 border border-dashed rounded text-[10px] text-center transition-colors '+
+          (dragged?'border-indigo-500 text-indigo-700 min-h-7 py-1':'border-transparent text-slate-400 hover:border-indigo-300')}>
+        {dragged?'여기에 이미지 배치':'이미지 이동 위치'}
+      </div>}
+      {images.map(imageCard)}
+      {at<parts.length&&<p className="whitespace-pre-wrap break-words min-h-[1em]">{parts[at]||'\u00a0'}</p>}
+    </React.Fragment>;
+  };
+  return <div className="flow-root min-w-0" aria-label="본문 및 기자가 지정한 이미지 위치">
+    {Array.from({length:parts.length+1},(_,at)=>slot(at))}
+  </div>;
+}
