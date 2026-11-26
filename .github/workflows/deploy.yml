@@ -26,6 +26,7 @@ jobs:
         with:
           ref: main
           path: production-src
+      # The test URL is intentionally built from the separate classroom branch.
       - name: Check out classroom entry test version
         uses: actions/checkout@v4
         with:
