@@ -2,7 +2,7 @@ import React from 'react';
 import type {SharedPreview} from './lib/personalSharedPreview';
 import type {ArticleChart} from './lib/personalArticleCharts';
 
-export default function InvitedStudentSharedPreview({preview,charts={}}:{preview:SharedPreview|null;charts?:Record<string,ArticleChart[]>}){
+export default function InvitedStudentSharedPreview({preview,charts={},published=false}:{preview:SharedPreview|null;charts?:Record<string,ArticleChart[]>;published?:boolean}){
   if(!preview)return null;
   const h=preview.masthead;
   return <section className="mt-5 border-t border-slate-200 pt-5 space-y-2">
@@ -36,6 +36,11 @@ export default function InvitedStudentSharedPreview({preview,charts={}}:{preview
           </div>;
         })}
       </div>
+      {published&&<div aria-label="발간 확정 도장" className="pointer-events-none absolute inset-0 flex justify-center items-center z-20">
+        <strong className="-rotate-12 text-3xl sm:text-5xl text-red-800/75 border-[5px] border-red-800/75 rounded-xl p-4 sm:p-6 tracking-widest">
+          발간 확정
+        </strong>
+      </div>}
     </div>
   </section>;
 }
