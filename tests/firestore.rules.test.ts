@@ -1303,6 +1303,16 @@ test('classroom group paper code grants only one paper in selected class',async(
     name:'모둠학생',schoolId:'B10-SCHOOL',year:2029,grade:4,classNum:6,
     status:'WAITING',assignedNewspaperId:null,createdAt:serverTimestamp()
   }));
+  // Unapproved anonymous students can see a valid code, but cannot claim
+  // newspaper access or view an article until the teacher approves.
+  const unapprovedAccess=doc(student,...root,'studentAccess','classroom-group-student');
+  await assertFails(setDoc(unapprovedAccess,{
+    newspaperId:paper.id,classFolderId:folder,code:paper.code,
+    active:true,expiresAt:Timestamp.fromMillis(Date.now()+86400000)
+  }));
+  await updateDoc(doc(owner,...root,'classLobbies',folder,'students','classroom-group-student'),{
+    status:'APPROVED'
+  });
   const index=doc(student,...root,'newspaperCodes',paper.code);
   assert.equal((await assertSucceeds(getDoc(index))).data()?.newspaperId,paper.id);
   await assertFails(getDoc(doc(outsider,...root,'newspaperCodes',paper.code)));
