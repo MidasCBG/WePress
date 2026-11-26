@@ -251,16 +251,24 @@ export default function App() {
   const [session, setSession] = useState(() => {
     if (!LIVE_API_ENABLED) return null;
     try {
-      const raw=sessionStorage.getItem('wepress-student-session-v1');
-      const st=raw&&JSON.parse(raw);
-      return st?.role==='STUDENT' && st.studentToken && st.userId ? st : null;
+      const raw=sessionStorage.getItem('wepress-session-v2');
+      const saved=raw&&JSON.parse(raw);
+      if(saved?.role==='STUDENT' && saved.studentToken && saved.userId) return saved;
+      if(saved?.role==='TEACHER' && saved.userId && isCurrentGoogleLogin({
+        credential:saved.googleCredential,sub:saved.userId,email:saved.googleEmail
+      })) return saved;
+      // Preserve existing student sessions created before this navigation update.
+      const legacy=JSON.parse(sessionStorage.getItem('wepress-student-session-v1')||'null');
+      return legacy?.role==='STUDENT' && legacy.studentToken && legacy.userId ? legacy : null;
     }catch{return null;}
   });
   useEffect(()=>{
     try {
-      if(session?.role==='STUDENT' && session.studentToken)
-        sessionStorage.setItem('wepress-student-session-v1',JSON.stringify(session));
-      else sessionStorage.removeItem('wepress-student-session-v1');
+      if(session?.role==='STUDENT' && session.studentToken ||
+         session?.role==='TEACHER' && session.googleCredential)
+        sessionStorage.setItem('wepress-session-v2',JSON.stringify(session));
+      else sessionStorage.removeItem('wepress-session-v2');
+      sessionStorage.removeItem('wepress-student-session-v1');
     }catch{/* restricted browser session storage */}
   },[session]);
   // session 구조:
@@ -301,9 +309,9 @@ export default function App() {
         }
       }catch(error){
         if(ended || error?.name==='AbortError')return;
-        if(session.role==='STUDENT' && (error?.status===401 || error?.status===403)){
+        if((session.role==='STUDENT' || session.role==='TEACHER') && (error?.status===401 || error?.status===403)){
           setSession(null);
-          showToast('학생 접속이 종료되었거나 유효하지 않습니다. 선생님께 문의해 주세요.','error');
+          showToast('접속 인증이 만료되었거나 권한이 없습니다. 다시 로그인해 주세요.','error');
           return;
         }
         console.warn('WePress shared data refresh:',error.message);
@@ -341,6 +349,55 @@ export default function App() {
 
   // 화면 전환 상태
   const [activeTab, setActiveTab] = useState('WRITE'); // 학생용: 'WRITE' | 'EDIT'
+  const [selectedNewspaperId, setSelectedNewspaperId] = useState(null);
+  const navigationReplayRef = useRef(false);
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+
+  // Keep browser history in sync with the actual page, not just the initial URL.
+  // Tokens and student recovery codes must never be placed in history.state or URL.
+  const pageKey = !session ? 'landing' :
+    session.role === 'TEACHER' ? 'teacher:' + (selectedNewspaperId || 'list') :
+    'student:' + (session.newspaperId || 'lobby') + ':' + (session.newspaperId ? activeTab : 'lobby');
+  const navigation = {
+    pageKey, role: session?.role || null,
+    newspaperId: session?.role === 'STUDENT' ? session.newspaperId || null : null,
+    teacherPaperId: session?.role === 'TEACHER' ? selectedNewspaperId : null,
+    activeTab: session?.role === 'STUDENT' ? activeTab : null
+  };
+  useEffect(() => {
+    const onPopState = (event) => {
+      const target=event.state?.wepressNav;
+      if(!target) return;
+      navigationReplayRef.current=true;
+      const current=sessionRef.current;
+      if(target.role==='TEACHER' && current?.role==='TEACHER') {
+        setSelectedNewspaperId(target.teacherPaperId||null);
+      } else if(target.role==='STUDENT' && current?.role==='STUDENT') {
+        setSession({...current,newspaperId:target.newspaperId||null});
+        setActiveTab(target.activeTab==='EDIT'?'EDIT':'WRITE');
+      } else if(target.role===null && current) {
+        // Retain validated credentials in memory for browser Forward navigation.
+        setSession(null);
+      }
+    };
+    window.addEventListener('popstate',onPopState);
+    return () => window.removeEventListener('popstate',onPopState);
+  },[]);
+  useEffect(() => {
+    const state=window.history.state||{};
+    if(navigationReplayRef.current){
+      navigationReplayRef.current=false;
+      return;
+    }
+    if(state.wepressNav?.pageKey===pageKey) return;
+    if(!state.wepressNav) {
+      // Browser refresh keeps the current entry; do not append an extra visit.
+      window.history.replaceState({...state,wepressNav:navigation},'');
+    } else {
+      window.history.pushState({...state,wepressNav:navigation},'');
+    }
+  },[pageKey]);
   const [selectedModule, setSelectedModule] = useState('NEWSPAPER'); // 'NEWSPAPER' | 'ANTHOLOGY' | 'BOARD'
 
   // 전역 토스트 알림 메시지 (alert 대체)
@@ -569,6 +626,8 @@ export default function App() {
           />
         ) : session.role === 'TEACHER' ? (
           <TeacherWorkspace
+            selectedNewspaperId={selectedNewspaperId}
+            setSelectedNewspaperId={setSelectedNewspaperId}
             session={session}
             db={db}
             setDb={setDb}
@@ -1799,8 +1858,7 @@ function TeacherFirebaseSetup({ session, showToast }) {
   );
 }
 
-function TeacherWorkspace({ session, db, setDb, showToast }) {
-  const [selectedNewspaperId, setSelectedNewspaperId] = useState(null);
+function TeacherWorkspace({ session, db, setDb, showToast, selectedNewspaperId, setSelectedNewspaperId }) {
   const [addCount, setAddCount] = useState(1);
   const [addingNewspapers,setAddingNewspapers] = useState(false);
   const addingNewspapersRef = useRef(false);
