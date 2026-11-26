@@ -27,7 +27,7 @@ jobs:
           ref: main
           path: production-src
       # The test URL is intentionally built from the separate classroom branch.
-      # Classroom routing uses the shared Firebase directory and NEIS school search uses Firebase Functions.
+      # Firebase handles class/student/newspaper data; existing Cloudflare Worker handles NEIS school-name lookup only.
       - name: Check out classroom entry test version
         uses: actions/checkout@v4
         with:
@@ -58,11 +58,10 @@ jobs:
           VITE_WEPRESS_DIRECTORY_APP_ID: ${{ vars.WEPRESS_DIRECTORY_APP_ID }}
           VITE_WEPRESS_DIRECTORY_API_KEY: ${{ vars.WEPRESS_DIRECTORY_API_KEY }}
           VITE_WEPRESS_DIRECTORY_AUTH_DOMAIN: ${{ vars.WEPRESS_DIRECTORY_AUTH_DOMAIN }}
-          VITE_WEPRESS_SCHOOL_SEARCH_URL: ${{ vars.WEPRESS_SCHOOL_SEARCH_URL }}
         run: |
           npx vite build --base /WePress/test/
-          node --check functions/index.js
           node --test tests/studentAccess.test.mjs
+          grep -R -q 'wepress-neis-api\|VITE_WEPRESS_API_BASE_URL' src/lib/schoolLookupFirebase.ts
       - name: Attach test build without replacing production homepage
         run: |
           mkdir -p production-src/dist/test
