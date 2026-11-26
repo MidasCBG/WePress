@@ -267,6 +267,7 @@ export default function App() {
   // 교사: { role: 'TEACHER', userId, name, schoolId, teacherType: 'HOMEROOM'|'SUBJECT', grade, classNum, grades: [], subject, loggedInGoogle: true }
   // 학생: { role: 'STUDENT', userId, name, schoolId, grade, classNum, newspaperId: null | string }
 
+  const [teacherSyncError,setTeacherSyncError]=useState('');
   // 서버 연결 시 교사·학생이 같은 D1 데이터를 사용합니다. 실제 백엔드 배포 전에는 활성화하지 않습니다.
   useEffect(() => {
     if (!LIVE_API_ENABLED || !session) return;
@@ -280,6 +281,10 @@ export default function App() {
           signal:controller.signal
         });
         if(ended)return;
+        if(isTeacher && !Array.isArray(result.students)){
+          throw Error('교사 상태 응답에 학생 목록이 없습니다. 서버 API 버전을 확인해야 합니다.');
+        }
+        if(isTeacher)setTeacherSyncError('');
         setDb(prev=>{
           const others=prev.newspapers.filter(n=>n.schoolId!==session.schoolId);
           const latest=result.newspapers||[];
@@ -306,6 +311,7 @@ export default function App() {
           showToast('학생 접속이 종료되었거나 유효하지 않습니다. 선생님께 문의해 주세요.','error');
           return;
         }
+        if(session.role==='TEACHER')setTeacherSyncError(error.message||'대기실 동기화에 실패했습니다.');
         console.warn('WePress shared data refresh:',error.message);
       }
     };
@@ -573,6 +579,7 @@ export default function App() {
             db={db}
             setDb={setDb}
             showToast={showToast}
+            teacherSyncError={teacherSyncError}
           />
         ) : !session.newspaperId ? (
           <StudentClassLobby
@@ -1799,7 +1806,7 @@ function TeacherFirebaseSetup({ session, showToast }) {
   );
 }
 
-function TeacherWorkspace({ session, db, setDb, showToast }) {
+function TeacherWorkspace({ session, db, setDb, showToast, teacherSyncError }) {
   const [selectedNewspaperId, setSelectedNewspaperId] = useState(null);
   const [addCount, setAddCount] = useState(1);
   const [addingNewspapers,setAddingNewspapers] = useState(false);
@@ -1827,14 +1834,14 @@ function TeacherWorkspace({ session, db, setDb, showToast }) {
 
   // 교사 권한 범위에 해당하는 학급 접속 학생 명단
   const scopeStudents = db.classLobbyStudents.filter((stu) => {
-    if (stu.schoolId !== session.schoolId) return false;
+    if (String(stu.schoolId||'').trim() !== String(session.schoolId||'').trim()) return false;
     if (session.teacherType === 'HOMEROOM') {
       if (session.classNum) {
-        return stu.grade === session.grade && stu.classNum === session.classNum;
+        return Number(stu.grade) === Number(session.grade) && Number(stu.classNum) === Number(session.classNum);
       }
-      return stu.grade === session.grade;
+      return Number(stu.grade) === Number(session.grade);
     }
-    return (session.grades || []).includes(stu.grade);
+    return (session.grades || []).some(grade=>Number(grade)===Number(stu.grade));
   });
 
   const handleExpelStudent = async (stu) => {
@@ -2102,6 +2109,9 @@ function TeacherWorkspace({ session, db, setDb, showToast }) {
               <Users className="w-5 h-5 text-emerald-700" />
               학급 접속 학생 현황 및 직접 배정 ({scopeStudents.length}명)
             </h2>
+            {teacherSyncError && <p role="alert" className="mt-2 rounded-lg bg-red-50 border border-red-200 p-3 text-sm font-bold text-red-800">
+              학생 명단 동기화 오류: {teacherSyncError}. 현재 표시된 0명은 실제 접속 인원이 아닐 수 있습니다.
+            </p>}
             <p className="text-xs text-slate-500 mt-0.5">
               4자리 코드 입력을 어려워하는 학생을 선택해 신문에 바로 배정할 수 있습니다.
             </p>
