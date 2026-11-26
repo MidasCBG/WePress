@@ -686,7 +686,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
               <button type="button" disabled={busy||changed} onClick={()=>{
                 setFeedbackId(article.id);setEditingId(null);
                 setFeedbackText(article.teacherFeedback||'기사 내용을 지면 크기에 맞게 줄여 다시 제출해 주세요.');
-              }} className="rounded border border-amber-300 text-amber-900 px-2 py-1 text-[11px] disabled:opacity-40">학생에게 줄이기 요청</button>
+              }} className="rounded border border-amber-300 text-amber-900 px-2 py-1 text-[11px] disabled:opacity-40">수정 요청</button>
             </div>}
           </div>)}
           {feedbackId&&<div className="rounded-lg border border-amber-300 bg-amber-50 p-2 space-y-2">
@@ -696,7 +696,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
               className="rounded-lg border w-full p-2 text-xs"/>
             <div className="flex gap-2">
               <button type="button" disabled={busy||!feedbackText.trim()}
-                onClick={requestRevision} className="rounded-lg bg-amber-800 text-white px-2 py-1 text-xs disabled:opacity-40">수정 요청 보내기</button>
+                onClick={requestRevision} className="rounded-lg bg-amber-800 text-white px-2 py-1 text-xs disabled:opacity-40">수정 요청</button>
               <button type="button" onClick={()=>setFeedbackId(null)} className="rounded-lg border px-2 py-1 text-xs">취소</button>
             </div>
           </div>}
