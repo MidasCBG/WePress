@@ -130,7 +130,7 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,onN
   return <main className="min-h-screen bg-stone-100 p-4 sm:p-8">
     <div className="max-w-xl mx-auto bg-white border border-indigo-100 shadow rounded-2xl p-6 space-y-4">
       <h1 className="font-extrabold text-xl text-indigo-950">우리 반 신문 제작실</h1>
-      <p className="text-sm text-slate-700">{identity.schoolId} · {identity.year}학년도 · {identity.grade}학년 {identity.classNum}반</p>
+      <p className="text-sm text-slate-700">{identity.schoolName||identity.schoolId} · {identity.year}학년도 · {identity.grade}학년 {identity.classNum}반</p>
       <p className="text-sm font-semibold">{identity.name} 학생</p>
       {preMember?.status==='WAITING'&&<p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
         우리 반 대기실에 입장했습니다. 선생님이 접속하여 학생 명단을 확인하고 승인하면 신문사에 입장할 수 있습니다.
