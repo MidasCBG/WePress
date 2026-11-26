@@ -1024,6 +1024,10 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast, onClassroo
       showToast('학년과 학급을 모두 선택해주세요.', 'error');
       return;
     }
+    if (!isValidClassNumber(studentClass)) {
+      showToast('반 번호는 1~99 사이의 정수로 입력해 주세요.', 'error');
+      return;
+    }
     if (!userName.trim()) {
       showToast('학생 이름을 입력해주세요.', 'error');
       return;
