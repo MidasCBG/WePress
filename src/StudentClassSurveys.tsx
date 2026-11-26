@@ -170,7 +170,7 @@ export default function StudentClassSurveys({ctx,disabled,onChartReady}:{
               allowOther:e.target.checked,
               options:e.target.checked?[...q.options,'기타 (직접 입력)']:q.options.slice(0,-1)
             })}/> 마지막 보기에 기타(직접 입력) 추가
-          </label>}
+          </label>
         </div>}
       </fieldset>)}
       {questions.length<10&&<button type="button" onClick={()=>setQuestions(old=>[...old,newQuestion()])}
