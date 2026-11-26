@@ -3,6 +3,7 @@ import type {StudentPersonalContext} from './lib/personalStudent';
 import type {ArticleChart} from './lib/personalArticleCharts';
 import type {ArticleImagePosition} from './lib/articleImagePositions';
 import {applyTypoPatches,createTypoPatch} from './lib/editorProofs';
+import {sendEditorRevisionRequest} from './lib/editorRevisionRequests';
 import type {EditorialArticle} from './lib/personalEditorial';
 import type {SharedPreview} from './lib/personalSharedPreview';
 import type {NewspaperSlot} from './lib/personalSlots';
@@ -26,6 +27,8 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
   const [selected,setSelected]=useState<string|null>(null);
   const [currentPage,setCurrentPage]=useState(1);
   const [proofText,setProofText]=useState('');
+  const [requestTarget,setRequestTarget]=useState<string|null>(null);
+  const [requestMessage,setRequestMessage]=useState('');
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
@@ -199,7 +202,17 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
       changeHeader('logoDataUrl',image);
     }catch(e:any){setError(e?.message||'마크 이미지를 처리하지 못했습니다.');}
   };
-  const toggle=(articleId:string)=>{
+  const sendRevision=async()=>{
+    if(!requestTarget||!requestMessage.trim()||disabled||busy)return;
+    setBusy(true);setError('');
+    try{
+      await sendEditorRevisionRequest(ctx,requestTarget,requestMessage);
+      setNotice('기자에게 수정 요청을 전달했습니다. 원고를 다시 제출하면 내용을 확인해 주세요.');
+      setRequestTarget(null);setRequestMessage('');
+    }catch(e:any){setError(e?.message||'수정 요청 전달에 실패했습니다.');}
+    finally{setBusy(false);}
+  };
+    const toggle=(articleId:string)=>{
     if(!started||disabled)return;
     try{
       const next=slots.some(slot=>slot.articleId===articleId)
@@ -372,7 +385,27 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
             className="rounded border px-2 py-1 text-xs disabled:opacity-40">
             {slots.some(s=>s.articleId===article.id)?'신문에서 빼기':'빈 칸에 넣기'}
           </button>
+          <button type="button" disabled={!started||busy||disabled||article.id===ctx.uid}
+            onClick={()=>{setRequestTarget(article.id);setRequestMessage('');}}
+            className="rounded border border-amber-400 bg-amber-50 px-2 py-1 text-xs font-bold disabled:opacity-40">
+            수정 요청
+          </button>
         </div>)}
+        {requestTarget&&<div className="border border-amber-300 bg-amber-50 rounded-lg p-3 space-y-2">
+          <p className="text-xs font-bold">기자에게 수정 요청</p>
+          <textarea value={requestMessage} maxLength={2000} rows={4}
+            onChange={e=>setRequestMessage(e.target.value)}
+            placeholder="문장을 간추리거나 이미지 위치를 변경해야 하는 이유를 적어 주세요."
+            className="block w-full border rounded p-2 text-xs"/>
+          <div className="flex gap-2">
+            <button type="button" onClick={()=>void sendRevision()}
+              disabled={busy||!requestMessage.trim()} className="rounded bg-amber-800 text-white p-2 text-xs disabled:opacity-40">
+              수정 요청
+            </button>
+            <button type="button" onClick={()=>setRequestTarget(null)}
+              className="rounded border p-2 text-xs">취소</button>
+          </div>
+        </div>}
       </aside>
     </div>:null}
     {started&&dirty&&<p className="text-xs text-amber-900 font-bold">저장하지 않은 변경 사항이 있습니다. 편집을 마쳤다면 [저장 및 공유]를 눌러 주세요.</p>}
