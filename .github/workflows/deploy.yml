@@ -2,7 +2,7 @@ name: Deploy WePress and isolated test build to GitHub Pages
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/firebase-classroom-lobby]
   workflow_dispatch:
 
 permissions:
