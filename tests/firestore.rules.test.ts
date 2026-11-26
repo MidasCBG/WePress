@@ -1330,6 +1330,14 @@ test('classroom group paper code grants only one paper in selected class',async(
   await assertSucceeds(getDoc(doc(student,...root,'publicPapers',paper.id)));
   await assertFails(getDoc(doc(student,...root,'publicPapers',other.id)));
   await assertFails(getDoc(doc(outsider,...root,'publicPapers',paper.id)));
+  // Room switching revokes access without relying on a teacher being online:
+  // anonymous students may ONLY change their own status to LEFT.
+  await assertSucceeds(updateDoc(lobby,{status:'LEFT'}));
+  await assertFails(getDoc(doc(student,...root,'publicPapers',paper.id)));
+  await assertFails(updateDoc(lobby,{status:'APPROVED'}));
+  await assertFails(updateDoc(lobby,{assignedNewspaperId:other.id}));
+  await assertSucceeds(updateDoc(doc(owner,...root,'classLobbies',folder,
+    'students','classroom-group-student'),{status:'APPROVED'}));
   await updateDoc(doc(owner,...root,'studentAccess','classroom-group-student'),{active:false});
   await assertFails(getDoc(doc(student,...root,'publicPapers',paper.id)));
 });
