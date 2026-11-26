@@ -70,6 +70,11 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
     setRegistered(false);
     setLocalClassReady(false);
     void connect().then(async ctx=>{
+      // Fail closed: older owner-pinned rules allowed WAITING students to
+      // claim a four-digit paper code. Require V3 deployment proof first.
+      const security=await getDoc(doc(ctx.db,'teachers',ctx.uid,'securityStatus','rules'));
+      if(!security.exists()||security.data().version!==3)
+        throw Error('학생 승인 보안 규칙 업데이트가 필요합니다. [개인 Firebase 설정] → [학생 승인 보안 규칙 업데이트·점검]을 실행해 주세요.');
       // A teacher entering a class automatically publishes the class directory.
       // No separate classroom registration action is required.
       await setDoc(doc(ctx.db,'teachers',ctx.uid,'classrooms',folder.id),{
@@ -215,7 +220,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
     }catch(e:any){setProblem('일부 배정 처리 후 중단: '+e.message+'. 같은 버튼으로 안전하게 이어서 배정할 수 있습니다.');}
     finally{setBusy(false);}
   };
-  const presentStudents=students.filter(row=>row.status!=='BLOCKED');
+  const presentStudents=students.filter(row=>row.status==='APPROVED');
   const unassigned=presentStudents.filter(row=>!row.accessActive || !row.accessPaperId);
   const grouped=papers.map(paper=>({
     paper,members:presentStudents.filter(row=>row.accessActive&&row.accessPaperId===paper.id)
