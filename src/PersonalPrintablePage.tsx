@@ -78,6 +78,7 @@ export const personalPrintableCss=`
     print-color-adjust: exact; -webkit-print-color-adjust: exact;
     break-inside: avoid; page-break-inside: avoid; page-break-after:always;
   }
+  .wepress-print-sheet:last-child { page-break-after: auto; }
   .wepress-print-content {
     width:210mm; height:297mm; position:relative; background:transparent;
     transform-origin:top left; box-sizing:border-box;
