@@ -26,6 +26,7 @@ export function adjustPageItem(item:PaperLayoutItem,dx:number,dy:number,
 }
 
 export function hitTestOverlap(a:PaperLayoutItem,b:PaperLayoutItem):boolean{
+  if((a.page||1)!==(b.page||1))return false;
   const overlapX=Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x);
   const overlapY=Math.min(a.y+a.height,b.y+b.height)-Math.max(a.y,b.y);
   return overlapX>0.01&&overlapY>0.01;
