@@ -488,6 +488,23 @@ export function isDefaultDenyRules(source:string):boolean{
     .replace(/\s+/g,'');
   return /^(rules_version='2';)?servicecloud\.firestore\{match\/databases\/\{database\}\/documents\{match\/\{document=\*\*\}\{allowread,write:iffalse;\}\}\}$/.test(compact);
 }
+/**
+ * Firebase Rules projects.releases.patch expects UpdateReleaseRequest, NOT a
+ * flat Release object. The release object and update mask belong in the JSON
+ * request body. See Firebase Rules REST v1 projects.releases.patch.
+ */
+export function makeReleasePatchRequest(releaseName:string,rulesetName:string){
+  if(!/^projects\/[^/]+\/releases\/cloud\.firestore(?:\/[^/]+)?$/.test(releaseName)||
+     !/^projects\/[^/]+\/rulesets\/[^/]+$/.test(rulesetName)||
+     releaseName.split('/')[1]!==rulesetName.split('/')[1]){
+    throw Error('보안 규칙 갱신 대상 프로젝트가 올바르지 않습니다.');
+  }
+  return {
+    release:{name:releaseName,rulesetName},
+    updateMask:'rulesetName'
+  };
+}
+
 async function releaseRules(token:string,projectId:string,uid:string){
   const releaseName=`projects/${projectId}/releases/cloud.firestore`;
   const current=await api(token,'https://firebaserules.googleapis.com/v1/'+releaseName);
@@ -512,9 +529,11 @@ async function releaseRules(token:string,projectId:string,uid:string){
       name:releaseName,rulesetName:compiled.name
     });
   }else{
-    await api(token,'https://firebaserules.googleapis.com/v1/'+releaseName+'?updateMask=rulesetName','PATCH',{
-      name:releaseName,rulesetName:compiled.name
-    });
+    // UpdateReleaseRequest wraps the Release in "release". Sending
+    // rulesetName at the top level results in INVALID_ARGUMENT:
+    // "Unknown name \"rulesetName\": Cannot find field".
+    await api(token,'https://firebaserules.googleapis.com/v1/'+releaseName,'PATCH',
+      makeReleasePatchRequest(releaseName,compiled.name));
   }
 }
 export async function preparePersonalFirestore(args:{
