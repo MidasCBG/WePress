@@ -16,6 +16,9 @@ import {electSelfAsEditor,transferEditor,editingIsActive,normalizeSharedView,typ
 import type {SharedPreview} from './lib/personalSharedPreview';
 import {compressArticlePhoto,getMyArticlePhoto,saveMyArticlePhoto,deleteMyArticlePhoto} from './lib/personalPhotos';
 import {saveMyArticleChart,listMyArticleCharts,type ArticleChart} from './lib/personalArticleCharts';
+import {loadMyImagePositions,saveMyImagePositions,mapPositions,
+  defaultImagePosition,type ArticleImagePosition} from './lib/articleImagePositions';
+import ArticleVisualBody from './ArticleVisualBody';
 
 export default function InvitedStudentNewspaper({encoded,classroomSession}:{encoded?:string;classroomSession?:StudentPersonalContext}){
   const [ctx,setCtx]=useState<StudentPersonalContext|null>(null);
@@ -54,6 +57,8 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   const [photo,setPhoto]=useState<string|null>(null);
   const [photoBusy,setPhotoBusy]=useState(false);
   const [myCharts,setMyCharts]=useState<ArticleChart[]>([]);
+  const [imagePositions,setImagePositions]=useState<ArticleImagePosition[]>([]);
+  const [imagePositionBusy,setImagePositionBusy]=useState(false);
   const [allCharts,setAllCharts]=useState<Record<string,ArticleChart[]>>({});
   const [sharedPreview,setSharedPreview]=useState<SharedPreview|null>(null);
   const [assignment,setAssignment]=useState<EditorAssignment|null>(null);
@@ -79,13 +84,16 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
       try{
         if(!classroomSession&&!encoded)throw Error('학생의 학급 또는 초대 연결이 없습니다.');
         const result=classroomSession||await claimPersonalInvitation(encoded!);
-        const [article,photoUrl]=await Promise.all([getMyPersonalArticle(result),getMyArticlePhoto(result)]);
+        const [article,photoUrl,placements]=await Promise.all([
+          getMyPersonalArticle(result),getMyArticlePhoto(result),loadMyImagePositions(result)
+        ]);
         if(disposed)return;
         setCtx(result);
         setCodeVerified(Boolean(classroomSession));setEnteredCode('');
         setEnteredGrade('');setEnteredClass('');setSchoolConfirmed(false);
         setAccessReady(false);setAccessExpiresAt(null);setRevoked(false);
         setPhoto(photoUrl);
+        setImagePositions(placements);
         void listMyArticleCharts(result).then(value=>{if(!disposed)setMyCharts(value);}).catch(()=>{});
         setTitle(article?.title||'');
         setSubtitle(article?.subtitle||'');
@@ -227,6 +235,22 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
       setSubmitted(false);setDirty(true);setLocalRecovery(null);setAutoRetryPaused(false);setSaveMessage('작업본을 불러왔습니다. 자동저장합니다.');
     }catch(e:any){setError(e?.message||'작업본을 불러오지 못했습니다.');}
     finally{if(importRef.current)importRef.current.value='';}
+  };
+  const articleVisuals=[
+    ...(photo?[{key:'photo',src:photo,title:'기사 사진'}]:[]),
+    ...myCharts.map(chart=>({key:chart.id,src:chart.imageData,title:chart.title}))
+  ];
+  const updateImagePosition=async(position:ArticleImagePosition)=>{
+    if(!ctx||imagePositionBusy||published||publicationRequested||revoked||busy)return;
+    const next=[...imagePositions.filter(item=>item.key!==position.key),position];
+    const keys=articleVisuals.map(item=>item.key);
+    setImagePositionBusy(true);setError('');
+    try{
+      await saveMyImagePositions(ctx,next,content,keys);
+      setImagePositions(next);
+      setSaveMessage('기자 지정 이미지 위치와 배치 방식이 저장되었습니다.');
+    }catch(e:any){setError('이미지 위치 저장 실패: '+(e?.message||'다시 시도해 주세요.'));}
+    finally{setImagePositionBusy(false);}
   };
   const uploadPhoto=async(file:File|null)=>{
     if(!ctx||!file||photoBusy||published||revoked)return;
@@ -375,6 +399,19 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
               className="mt-1 block w-full rounded-xl border border-slate-300 p-3 text-sm leading-relaxed"
               placeholder="자신의 기사를 작성하세요"/>
           </label>
+          <section className="mt-4 rounded-xl border border-amber-200 bg-[#f5eedb] p-4 space-y-2" aria-label="기사 이미지 배치 미리보기">
+            <h3 className="font-bold text-sm text-stone-900">기사 미리보기 · 사진 및 설문 이미지 배치</h3>
+            <p className="text-xs text-stone-700">사진과 설문 이미지는 처음에는 기사 아래에 붙습니다.
+              이미지를 잡아 문단 사이로 끌어다 놓으면 해당 위치로 옮겨지고 주변 글이 자동으로 배치됩니다.
+              저장된 위치는 편집장이 지면 크기를 바꿔도 유지됩니다.</p>
+            <div className="bg-white/80 rounded-lg border p-3 text-sm leading-relaxed">
+              <h4 className="font-extrabold mb-2">{title||'기사 제목'}</h4>
+              <ArticleVisualBody body={content} visuals={articleVisuals}
+                positions={mapPositions(imagePositions)}
+                editable={!published&&!publicationRequested&&!revoked&&!busy&&!imagePositionBusy}
+                onPositionChange={position=>void updateImagePosition(position)}/>
+            </div>
+          </section>
           <div className="flex flex-wrap gap-2 items-center">
             <button type="button" disabled={busy||!title.trim()||published||revoked||!hydrated}
               onClick={()=>save(false)}
@@ -411,7 +448,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
           <section className="border-t border-slate-200 pt-4 space-y-2" aria-label="기사 사진">
             <h2 className="text-sm font-extrabold">기사 사진 (작은 미리보기 1장)</h2>
             <p className="text-xs text-slate-600">이미지는 자동으로 작은 JPEG 미리보기로 줄여 저장합니다. 원본 화질·용량 그대로 보관하는 기능은 아닙니다. 사진에 다른 학생의 얼굴이나 개인정보가 있다면 동의를 먼저 확인해 주세요.</p>
-            {photo&&<img src={photo} alt="내 기사에 첨부한 사진" className="max-w-full max-h-64 object-contain rounded-lg border border-slate-200"/>}
+            {photo&&<p className="text-xs text-indigo-700 font-semibold">사진이 기사 미리보기의 맨 아래에 추가되었습니다. 위 미리보기에서 위치를 조정할 수 있습니다.</p>}
             <div className="flex gap-2 flex-wrap">
               <button type="button" disabled={photoBusy||published||revoked} onClick={()=>photoInput.current?.click()}
                 className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold disabled:opacity-40">
