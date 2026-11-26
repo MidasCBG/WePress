@@ -8,6 +8,7 @@ import {
 } from './lib/personalStudent';
 import {draftKey,loadStudentDraft,saveStudentDraft,clearStudentDraft,downloadStudentDraft,parseStudentBackup} from './lib/studentDraft';
 import InvitedStudentSurveys from './InvitedStudentSurveys';
+import StudentClassSurveys from './StudentClassSurveys';
 import {confirmStudentNewspaperCode,matchesInvitedClass} from './lib/personalJoinCode';
 import InvitedStudentSharedPreview from './InvitedStudentSharedPreview';
 import InvitedStudentEditor from './InvitedStudentEditor';
@@ -443,7 +444,10 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
           {ctx&&isEditor&&submitted&&!revoked&&
             <InvitedStudentEditor ctx={ctx} preview={sharedPreview} committed={committedView}
               disabled={busy||published||revoked}/>}
-          <InvitedStudentSurveys ctx={ctx} disabled={busy||published||revoked}/>
+          {ctx.classroom
+            ? <StudentClassSurveys ctx={ctx} disabled={busy||published||revoked}/>
+            : <InvitedStudentSurveys ctx={ctx} disabled={busy||published||revoked}/>}
+
           <p className="text-xs text-slate-500">이 기자 화면은 개인 Firestore에 글을 저장합니다. 초대 링크를 사용한 브라우저의 익명 인증 계정에 연결되며, 다른 브라우저에서는 이어쓰기를 보장하지 않습니다. 신문 편집장은 작업을 로컬에서 진행하고 [저장 및 공유]를 눌렀을 때만 완성된 배치를 다른 학생들과 공유합니다.</p>
         </>}
       </div>
