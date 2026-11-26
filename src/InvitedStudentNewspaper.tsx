@@ -83,7 +83,9 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
     const ref=collection(ctx.db,'teachers',ctx.link.teacherUid,'newspapers',ctx.paperId,'articleCharts');
     return onSnapshot(ref,snap=>{
       setAllCharts(Object.fromEntries(snap.docs.map(d=>[d.id,Array.isArray(d.data().charts)?d.data().charts:[]])));
-    },e=>setEditorError('첨부 설문 이미지 불러오기 실패: '+e.message));
+    },e=>setEditorError(e.code==='permission-denied'
+      ?'설문 이미지 접근 권한이 없습니다. 교사 화면에서 Firebase 보안 규칙을 최신 버전으로 다시 적용해 주세요.'
+      :'첨부 설문 이미지 불러오기 실패: '+e.message));
   },[ctx?.uid,ctx?.paperId,ctx?.link.teacherUid,accessReady,revoked]);
   useEffect(()=>{
     if(!ctx||!accessReady||revoked)return;
