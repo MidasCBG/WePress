@@ -216,7 +216,7 @@ export default function TeacherStorageUsage({projectId,clientId,ownerSub}:Props)
     <div className="border-t border-slate-200 pt-3 space-y-1 text-xs text-slate-700">
       <p className="font-bold flex gap-1 items-center"><Info className="w-3.5 h-3.5"/> 최종 신문 저장 방식</p>
       <p><strong>교사 Firebase:</strong> 기사와 지면의 편집 가능한 원본을 저장합니다.</p>
-      <p><strong>내 컴퓨터:</strong> 신문사 [원고 검토·발간] → [신문 지면 인쇄·PDF]에서 PDF로 저장할 수 있습니다. Google 저장 용량을 사용하지 않습니다.</p>
+      <p><strong>내 컴퓨터:</strong> 신문사 [원고 검토·발간]에서 A4·A3 크기를 고른 뒤 PDF 또는 JPG·PNG(300dpi)로 저장할 수 있습니다. Google 저장 용량을 사용하지 않습니다.</p>
       <p><strong>Google Drive:</strong> 현재 개인 Firebase 연결 정보 백업용입니다. 최종 PDF의 Drive 자동 저장은 아직 제공하지 않습니다.</p>
     </div>
   </section>;
