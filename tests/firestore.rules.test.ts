@@ -22,7 +22,7 @@ import {articleRevisionToken,saveMyPersonalArticle,getMyPersonalArticle} from '.
 import {listStudentInvitations,revokeStudentInvitation} from '../src/lib/personalInvitations';
 import {createPersonalSurvey,listPersonalSurveys,getMySurveyAnswer,submitMySurveyAnswer,listTeacherSurveyResults,setSurveyActive,validateSurvey} from '../src/lib/personalSurveys';
 import {validatePreviewImageData,saveMyArticlePhoto,getMyArticlePhoto,deleteMyArticlePhoto,MAX_IMAGE_DATA_URL_CHARS,listTeacherArticlePhotos} from '../src/lib/personalPhotos';
-import {validateClassSurvey,validateClassAnswers} from '../src/lib/studentClassSurveys';
+import {validateClassSurvey,validateClassAnswers,classSurveyFolder,createClassSurvey,submitClassSurvey,aggregateClassSurvey} from '../src/lib/studentClassSurveys';
 import {defaultImagePosition,validateImagePositions,mapPositions,saveMyImagePositions,loadMyImagePositions,listTeacherImagePositions} from '../src/lib/articleImagePositions';
 import {createTypoPatch,applyTypoPatches} from '../src/lib/editorProofs';
 import {requestEditorTransfer,answerEditorTransfer} from '../src/lib/editorTransferRequests';
@@ -1540,4 +1540,58 @@ test('editor typo proof only allows short substitutions and leaves paragraphs in
   assert.equal(applyTypoPatches(original,[patch]),'오늘은 학교에 갔습니다.\n즐거웠습니다.');
   assert.throws(()=>createTypoPatch(original,'오늘은 즐거웠습니다.'),/오타/);
   assert.throws(()=>createTypoPatch(original,original),/수정한 내용/);
+});
+
+test('class polls use the actual lobby folder, restrict target and keep Other details private',async()=>{
+  const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const aliceDb=env.authenticatedContext('poll-creator-a',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const bobDb=env.authenticatedContext('poll-voter-b',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const outsider=env.authenticatedContext('poll-outsider-c',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const root=['teachers','teacher-uid-a'] as const;
+  const folder='2031-g6-c9';
+  await setDoc(doc(owner,...root,'classrooms',folder),{
+    id:folder,schoolId:'POLL-SCHOOL',year:2031,grade:6,classNum:9,label:'2031학년도 6학년 9반'
+  });
+  const tc={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  const [paper,otherPaper]=await createPersonalNewspapers(tc,{
+    schoolId:'POLL-SCHOOL',classFolderId:folder,teacherName:'교사',teacherType:'HOMEROOM',
+    grade:6,classNum:9
+  },2,crypto.randomUUID());
+  const deadline=Timestamp.fromMillis(Date.now()+86400000);
+  for(const [uid,assignment] of [
+    ['poll-creator-a',paper.id],['poll-voter-b',paper.id],['poll-outsider-c',otherPaper.id]
+  ]){
+    await setDoc(doc(owner,...root,'classLobbies',folder,'students',uid),{
+      name:uid,schoolId:'POLL-SCHOOL',year:2031,grade:6,classNum:9,
+      status:'APPROVED',assignedNewspaperId:assignment,createdAt:serverTimestamp()
+    });
+    await setDoc(doc(owner,...root,'studentAccess',uid),{
+      newspaperId:assignment,classFolderId:folder,active:true,expiresAt:deadline
+    });
+  }
+  const context=(uid:string,db:any,assignment:string)=>({
+    uid,db,paperId:assignment,link:{teacherUid:'teacher-uid-a'},
+    classroom:{schoolId:'POLL-SCHOOL',schoolName:'테스트학교',year:2031,grade:6,classNum:9,folderId:folder}
+  } as any);
+  const creator=context('poll-creator-a',aliceDb,paper.id);
+  const voter=context('poll-voter-b',bobDb,paper.id);
+  const stranger=context('poll-outsider-c',outsider,otherPaper.id);
+  assert.equal(classSurveyFolder(creator),folder);
+  const question={id:'q1',type:'SINGLE' as const,text:'좋아하는 활동',required:true,
+    options:['독서','축구','기타 (직접 입력)'],maxSelect:1,allowOther:true};
+  await createClassSurvey(creator,'우리 신문사 조사',[question],'NEWSPAPER');
+  const surveys=await assertSucceeds(getDocs(collection(aliceDb,...root,'classLobbies',folder,'surveys')));
+  assert.equal(surveys.size,1);
+  const survey=surveys.docs[0],id=survey.id;
+  assert.equal(survey.data().audience,'NEWSPAPER');
+  await assertFails(getDoc(doc(outsider,...root,'classLobbies',folder,'surveys',id,'responses','poll-voter-b')));
+  await assert.rejects(()=>submitClassSurvey(stranger,id,[{id:'q1',choice:1}]),/신문사/);
+  await submitClassSurvey(voter,id,[{id:'q1',choice:2,otherText:'보드게임'}]);
+  const replies=await assertSucceeds(getDocs(collection(aliceDb,...root,'classLobbies',folder,'surveys',id,'responses')));
+  assert.equal(replies.size,1);
+  const counts=aggregateClassSurvey({id,...survey.data()} as any,replies.docs.map(d=>({id:d.id,...d.data()} as any)));
+  assert.deepEqual(counts[0].counts,[0,0,1]);
+  assert.deepEqual(counts[0].otherDetails,['보드게임']);
+  await assertFails(getDocs(collection(owner,...root,'classLobbies',folder,'surveys',id,'responses')));
+  await assert.rejects(()=>createClassSurvey(creator,'학교 전체',[question],'SCHOOL'),/공동 인증/);
 });
