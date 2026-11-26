@@ -35,3 +35,30 @@ button, label {
 @media (max-width: 480px) {
   h1, h2, h3 { text-wrap: balance; }
 }
+
+/*
+ * Newsprint paper stock: warm recycled-paper tone, microscopic ink flecks,
+ * soft cross-grain fibres and subtle uneven sheet shading.
+ * Pure CSS (no stock photo, third-party image fetch, or blurry bitmap).
+ * Used by the actual editor AND shared student preview.
+ */
+.wepress-newsprint-sheet {
+  background-color: #eee6d2 !important;
+  background-image:
+    radial-gradient(ellipse 85% 65% at 20% 4%, rgba(255,255,255,.24), transparent 75%),
+    radial-gradient(ellipse 70% 80% at 91% 95%, rgba(117,91,49,.075), transparent 78%),
+    repeating-linear-gradient(2deg, rgba(72,58,40,.020) 0px, rgba(72,58,40,.020) .4px, transparent .8px, transparent 4px),
+    repeating-linear-gradient(93deg, rgba(255,255,255,.12) 0px, rgba(255,255,255,.12) .7px, transparent 1px, transparent 7px),
+    radial-gradient(circle at 25% 41%, rgba(88,67,38,.090) 0 .55px, transparent .85px),
+    radial-gradient(circle at 70% 76%, rgba(78,59,33,.070) 0 .5px, transparent .9px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 100% 100%, 17px 19px, 29px 23px;
+}
+.wepress-newsprint-sheet article {
+  background-color: rgba(249,246,236,.84);
+}
+@media print {
+  .wepress-newsprint-sheet {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
