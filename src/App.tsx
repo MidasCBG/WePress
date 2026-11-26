@@ -16,6 +16,7 @@ import {preparePersonalFirestore} from './lib/firebaseFirestoreSetup';
 import PersonalClassFolders, {StorageTip} from './PersonalClassFolders';
 import PersonalNewspapersPanel from './PersonalNewspapersPanel';
 import ClassNumberSelect,{isValidClassNumber} from './ClassNumberSelect';
+import {currentSchoolYear,readTeacherRecentClasses,rememberTeacherRecentClass,forgetTeacherRecentClass,recentIdentity} from './lib/teacherRecentClasses';
 import {draftKey, loadStudentDraft, saveStudentDraft, clearStudentDraft, approximateRequestLength, compressArticleImage, downloadStudentDraft, parseStudentBackup, ARTICLE_REQUEST_MAX_CHARS} from './lib/studentDraft';
 import {searchSchoolsCloudflare} from './lib/schoolLookupFirebase';
 
@@ -896,7 +897,10 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast, onClassroo
   const [userName, setUserName] = useState('');
 
   // 교사 전용 설정 상태 (학년·학급·교과 기본 미선택)
-  const [teacherType, setTeacherType] = useState('HOMEROOM'); // 'HOMEROOM' | 'SUBJECT'
+  const [teacherType, setTeacherType] = useState('HOMEROOM');
+  const [teacherYear,setTeacherYear]=useState(String(currentSchoolYear()));
+  const [newTeacherProfile,setNewTeacherProfile]=useState(false);
+  const [recentProfiles,setRecentProfiles]=useState([]); // 'HOMEROOM' | 'SUBJECT'
   const [grade, setGrade] = useState('');
   const [classNum, setClassNum] = useState('');
   const [selectedGrades, setSelectedGrades] = useState([]);
@@ -904,6 +908,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast, onClassroo
   const [googleUser, setGoogleUser] = useState(readGoogleLoginSession);
   const [authClock, setAuthClock] = useState(Date.now());
   const googleAuthed = Boolean(authClock && isCurrentGoogleLogin(googleUser));
+  useEffect(()=>{setRecentProfiles(googleAuthed?readTeacherRecentClasses(googleUser.sub):[]);},[googleUser?.sub,googleAuthed]);
 
   // Keep sign-in across reloads of this tab, but never beyond Google's token expiration.
   useEffect(() => {
@@ -928,6 +933,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast, onClassroo
     onCompleteSession({
       role:'TEACHER',userId:userIdOverride||googleUser.sub,name:userName.trim(),
       schoolId:selectedSchool.id,schoolName:selectedSchool.name,teacherType,
+      year:Number(teacherYear),
       grade:grade?Number(grade):null,classNum:classNum?Number(classNum):null,
       grades:selectedGrades,subjects:selectedSubjects,
       loggedInGoogle:true,googleEmail:googleUser.email,googleCredential:googleUser.credential
@@ -990,8 +996,15 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast, onClassroo
     if(teacherType==='SUBJECT'&&(!selectedGrades.length||!selectedSubjects.length)){
       showToast('담당 학년과 교과를 선택해 주세요.','error');return;
     }
+    if(!Number.isInteger(Number(teacherYear))||Number(teacherYear)<2020||Number(teacherYear)>2100){showToast('학년도는 2020~2100 사이에서 선택해 주세요.','error');return;}
     if(!userName.trim()){showToast('교사 이름을 입력해 주세요.','error');return;}
     if(!googleAuthed){showToast('Google 계정 인증을 먼저 완료해 주세요.','error');return;}
+    setRecentProfiles(rememberTeacherRecentClass(googleUser.sub,{
+      schoolId:selectedSchool.id,schoolName:selectedSchool.name,year:Number(teacherYear),
+      teacherType,grade:grade?Number(grade):null,classNum:classNum?Number(classNum):null,
+      grades:teacherType==='SUBJECT'?selectedGrades:[],subjects:teacherType==='SUBJECT'?selectedSubjects:[],
+      name:userName.trim()
+    }));
     enterTeacherWorkspace();
     showToast('교사 작업실에 입장했습니다. 선택한 학급을 자동으로 준비하고 있습니다.','success');
   };
@@ -1134,11 +1147,101 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast, onClassroo
 
         {/* 오른쪽 입장 폼 */}
         <div className="lg:col-span-7 bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-6">
+          {/* 2단계: 역할 선택 (기본: 학생) */}
+          <div className="space-y-2">
+            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+              학생 / 교사 선택
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setRole('STUDENT')}
+                className={`p-3.5 rounded-xl border-2 flex items-center justify-center gap-2 font-bold text-sm transition-all ${
+                  role === 'STUDENT'
+                    ? 'border-stone-900 bg-emerald-50 text-stone-950'
+                    : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                }`}
+              >                <GraduationCap className="w-4 h-4" />
+                학생으로 시작
+              </button>
+              <button
+                type="button"
+                onClick={() => setRole('TEACHER')}
+                className={`p-3.5 rounded-xl border-2 flex items-center justify-center gap-2 font-bold text-sm transition-all ${
+                  role === 'TEACHER'
+                    ? 'border-stone-900 bg-amber-50 text-stone-950'
+                    : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <School className="w-4 h-4" />
+                교사로 시작
+              </button>
+            </div>
+          </div>
+
+
+          {role==='TEACHER'&&<div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 space-y-3">
+            <div className="font-extrabold text-sm text-amber-950">Google 교사 계정 로그인</div>
+            {googleAuthed?<div className="flex flex-wrap gap-2 items-center justify-between">
+              <span className="text-xs font-bold text-emerald-800 break-all">✓ {googleUser.email}</span>
+              <button type="button" onClick={()=>{
+                window.google?.accounts?.id?.disableAutoSelect();
+                clearGoogleLoginSession();setGoogleUser(null);setNewTeacherProfile(false);
+              }} className="text-xs font-bold px-3 py-2 bg-white rounded-lg border">계정 변경</button>
+            </div>:<GoogleAccountSignIn
+              onAuthenticated={user=>{
+                rememberGoogleLoginSession(user);setGoogleUser(user);
+                setNewTeacherProfile(false);
+                showToast('Google 계정 인증 완료: '+user.email,'success');
+              }}
+              onError={message=>showToast(message,'error')}/>}
+            <p className="text-[11px] text-slate-600">교사 Google 인증 후 최근 사용한 학년도·학교·학급을 바로 선택할 수 있습니다.</p>
+          </div>}
+          {role==='TEACHER'&&googleAuthed&&recentProfiles.length>0&&<section className="space-y-3 border border-indigo-200 rounded-xl p-4 bg-indigo-50/30" aria-label="최근 사용한 교사 학급">
+            <div className="flex flex-wrap justify-between items-center gap-2">
+              <h3 className="font-extrabold text-sm text-indigo-950">이전에 사용한 학교·학급</h3>
+              <button type="button" onClick={()=>setNewTeacherProfile(v=>!v)}
+                className="bg-indigo-900 text-white text-xs font-bold px-3 py-2 rounded-lg">
+                {newTeacherProfile?'최근 목록 보기':'＋ 새로운 학교·학급 입력'}
+              </button>
+            </div>
+            {!newTeacherProfile&&<>
+              <p className="text-xs text-slate-600">항목을 누르면 저장된 학년도와 학급으로 바로 입장합니다. X는 접속 목록에서만 삭제하며 실제 신문사·자료는 그대로 유지됩니다.</p>
+              <div className="space-y-2">
+                {recentProfiles.map(profile=><div key={recentIdentity(profile)}
+                  className="flex items-center gap-1 border border-indigo-100 bg-white rounded-xl p-1.5">
+                  <button type="button" className="flex-1 text-left px-3 py-2 min-w-0 hover:bg-indigo-50 rounded-lg"
+                    onClick={()=>{
+                      setRecentProfiles(rememberTeacherRecentClass(googleUser.sub,profile));
+                      onCompleteSession({
+                        ...profile,role:'TEACHER',userId:googleUser.sub,
+                        loggedInGoogle:true,googleEmail:googleUser.email,
+                        googleCredential:googleUser.credential
+                      });
+                    }}>
+                    <span className="block text-sm font-bold text-indigo-950 break-keep">{profile.schoolName} · {profile.year}학년도</span>
+                    <span className="block text-xs text-slate-600 mt-1">
+                      {profile.teacherType==='HOMEROOM'
+                        ?'담임 · '+profile.grade+'학년 '+profile.classNum+'반'
+                        :'교과 · '+profile.grades.join(', ')+'학년 · '+profile.subjects.join(', ')}
+                    </span>
+                  </button>
+                  <button type="button" aria-label={profile.schoolName+' '+profile.year+'학년도 최근 접속 항목 삭제'}
+                    onClick={()=>{
+                      if(!window.confirm('이 접속 정보만 목록에서 삭제할까요? 실제 학급, 신문사, 기사와 Firebase 저장 자료는 삭제되지 않습니다.'))return;
+                      setRecentProfiles(forgetTeacherRecentClass(googleUser.sub,recentIdentity(profile)));
+                    }}
+                    className="shrink-0 rounded-lg p-2 text-rose-700 hover:bg-rose-50" title="목록에서 삭제">✕</button>
+                </div>)}
+              </div>
+            </>}
+          </section>}
+          {(role==='STUDENT'||role==='TEACHER'&&googleAuthed&&(!recentProfiles.length||newTeacherProfile))&&<>
           {/* 1단계: 학생과 교사가 공통으로 학교 검색 및 선택 */}
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-1">
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                1단계 · 학교 검색 및 선택
+                학교 검색 및 선택
               </label>
               <span className="text-[11px] text-slate-400">
                 두 글자 이상 입력하면 자동 검색 (나이스 실시간 학교 검색)
@@ -1230,41 +1333,20 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast, onClassroo
 
           </div>
 
-          {/* 2단계: 역할 선택 (기본: 학생) */}
-          <div className="space-y-2">
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-              2단계 · 역할 선택 및 이름 입력
-            </label>
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => setRole('STUDENT')}
-                className={`p-3.5 rounded-xl border-2 flex items-center justify-center gap-2 font-bold text-sm transition-all ${
-                  role === 'STUDENT'
-                    ? 'border-stone-900 bg-emerald-50 text-stone-950'
-                    : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                }`}
-              >                <GraduationCap className="w-4 h-4" />
-                학생으로 시작
-              </button>
-              <button
-                type="button"
-                onClick={() => setRole('TEACHER')}
-                className={`p-3.5 rounded-xl border-2 flex items-center justify-center gap-2 font-bold text-sm transition-all ${
-                  role === 'TEACHER'
-                    ? 'border-stone-900 bg-amber-50 text-stone-950'
-                    : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                }`}
-              >
-                <School className="w-4 h-4" />
-                교사로 시작
-              </button>
-            </div>
-          </div>
 
+          </>}
           {/* 역할별 상세 입력 폼 */}
-          {role === 'TEACHER' ? (
+          {role === 'TEACHER'&&googleAuthed&&(!recentProfiles.length||newTeacherProfile) ? (
             <form onSubmit={handleTeacherStart} className="space-y-4 pt-2 border-t border-slate-100">
+              <label className="block text-xs font-bold text-slate-700">학년도
+                <select value={teacherYear} onChange={e=>setTeacherYear(e.target.value)}
+                  className="block mt-2 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm">
+                  {Array.from({length:7},(_,i)=>currentSchoolYear()-2+i).filter(y=>y>=2020&&y<=2100).map(y=>
+                    <option key={y} value={y}>{y}학년도{y===currentSchoolYear()?' (현재)':''}</option>
+                  )}
+                </select>
+                <span className="block mt-1 font-normal text-[11px] text-slate-500">학년도는 3월에 변경됩니다. 학생은 별도 입력 없이 현재 학년도로 입장합니다.</span>
+              </label>
               <div className="grid grid-cols-2 gap-2 bg-slate-100 p-1 rounded-xl">
                 <button
                   type="button"
@@ -1380,63 +1462,15 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast, onClassroo
                   placeholder="예: 홍길동 선생님" className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"/>
                 <p className="text-xs text-slate-500">신문사 생성은 로그인 후 개인 Firebase 작업실에서 학년도·학급을 선택해 진행합니다. 이전 시험 신문사·원고는 가져오지 않습니다.</p>
               </div>
-              <div className="pt-3 space-y-4 border-t border-slate-100">
-                <div className="flex flex-col items-start gap-2 min-w-0">
-                  <div className="text-xs font-extrabold text-slate-700">Google 교사 계정 인증</div>
-                  {googleAuthed ? (
-                    <div className="w-full flex flex-wrap items-center gap-3 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-3 text-xs">
-                      <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />
-                      <div className="min-w-0 flex-1">
-                        <div className="font-extrabold text-emerald-950">Google 계정 인증 완료</div>
-                        <div className="mt-1 text-emerald-800 break-all">{googleUser.email}</div>
-                      </div>
-                      <button
-                        type="button"
-                        className="shrink-0 px-3 py-1.5 rounded-lg border border-emerald-300 bg-white text-emerald-800 font-bold hover:bg-emerald-100"
-                        onClick={() => {
-                          window.google?.accounts?.id?.disableAutoSelect();
-                          clearGoogleLoginSession();
-                          setGoogleUser(null);
-                        }}
-                      >계정 변경</button>
-                    </div>
-                  ) : (
-                    <div className="max-w-full">
-                      <GoogleAccountSignIn
-                        onAuthenticated={(user) => {
-                          rememberGoogleLoginSession(user);
-                          setGoogleUser(user);
-                          showToast('Google 계정 인증을 완료했습니다: ' + user.email, 'success');
-                        }}
-                        onError={(message) => showToast(message, 'error')}
-                      />
-                    </div>
-                  )}
-                  <p className="text-xs text-slate-500 leading-relaxed break-keep max-w-full">
-                    {googleAuthed
-                      ? '이 탭에서는 새로고침해도 인증 상태가 유지됩니다. 보안을 위해 Google 인증 유효시간이 지나면 다시 로그인해야 합니다.'
-                      : 'Google 버튼에 계정 이름이 미리 보여도 인증이 완료된 것은 아닙니다. 버튼을 눌러 인증하면 신문사 생성이 활성화됩니다.'}
-                  </p>
-                </div>
-                {googleAuthed && (
-                  <TeacherFirebaseSetup
-                    session={{userId:googleUser.sub,schoolName:selectedSchool?.name||'',googleCredential:googleUser.credential,googleEmail:googleUser.email}}
-                    showToast={showToast}
-                  />
-                )}
-
-                <button
-                  type="submit"
-                  disabled={!googleAuthed}
-                  title={!googleAuthed ? 'Google 계정 인증 완료 후 작업실에 입장할 수 있습니다.' : '개인 Firebase 신문 제작실로 입장합니다.'}
-                  className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-amber-300 font-extrabold text-sm shadow-sm flex items-center justify-center gap-2 whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
-                >
-                  신문 제작실 열기
-                  <ChevronRight className="w-4 h-4 shrink-0" />
+              <div className="pt-3 border-t border-slate-100 space-y-3">
+                <p className="text-xs font-semibold text-emerald-800">Google 교사 계정 인증 완료 · {googleUser.email}</p>
+                <button type="submit" disabled={!googleAuthed}
+                  className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-stone-900 text-amber-300 font-extrabold text-sm">
+                  신문 제작실 열기 →
                 </button>
               </div>
             </form>
-          ) : (
+          ) : role==='STUDENT' ? (
             <form className="space-y-4 pt-2 border-t border-slate-100" onSubmit={async e=>{
               e.preventDefault();
               if(!selectedSchool){showToast('학교를 먼저 선택해 주세요.','error');return;}
