@@ -190,7 +190,11 @@ export async function startTeacherFirebaseSetup(args: {
 
   progress('교사 소유 Google Cloud 프로젝트 생성');
   const result=await googleApi(token,'https://cloudresourcemanager.googleapis.com/v3/projects','POST',{
-    projectId,displayName:String(args.displayName||'WePress 개인 신문사').slice(0,30)
+    projectId,displayName:(()=>{
+      const wanted=String(args.displayName||'').trim();
+      if(/^[A-Za-z0-9 '\"!-]{4,30}$/.test(wanted)&&/[A-Za-z0-9]$/.test(wanted))return wanted;
+      return ('WePress '+projectId).slice(0,30).replace(/[^A-Za-z0-9]+$/,'');
+    })()
   });
   if(result.name)await waitOperation(token,result.name,'https://cloudresourcemanager.googleapis.com/v3',20);
 

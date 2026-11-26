@@ -1517,7 +1517,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
     try {
       const args={clientId:GOOGLE_CLIENT_ID,ownerSub:session.userId,projectId:name,onProgress:setProgress};
       const item=mode==='create'
-        ? await startTeacherFirebaseSetup({...args,displayName:'WePress - '+(session.schoolName||'교사 신문사')})
+        ? await startTeacherFirebaseSetup({...args,displayName:'WePress '+name})
         : await connectExistingTeacherFirebase(args);
       setConnection(item);
       onStorageChanged?.();
