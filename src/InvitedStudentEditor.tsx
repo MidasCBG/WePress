@@ -4,7 +4,7 @@ import type {ArticleChart} from './lib/personalArticleCharts';
 import type {EditorialArticle} from './lib/personalEditorial';
 import type {SharedPreview} from './lib/personalSharedPreview';
 import type {NewspaperSlot} from './lib/personalSlots';
-import {slotArticles,assignArticle,vacateSlot} from './lib/personalSlots';
+import {slotArticles,assignArticle,vacateSlot,createNewspaperSlots} from './lib/personalSlots';
 import type {NewspaperDesign} from './lib/personalDesign';
 import {compressMastheadLogo} from './lib/personalDesign';
 import {
@@ -22,6 +22,7 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
   const [slots,setSlots]=useState<NewspaperSlot[]>([]);
   const [design,setDesign]=useState<NewspaperDesign|null>(null);
   const [selected,setSelected]=useState<string|null>(null);
+  const [currentPage,setCurrentPage]=useState(1);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [notice,setNotice]=useState('');
@@ -90,6 +91,15 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
   const articles:EditorialArticle[]=(preview?.articles||[]).map(a=>({
     ...a,authorUid:'',submitted:true,updatedAtToken:null
   }));
+  const maxPage=Math.max(1,...slots.map(slot=>slot.page||1));
+  const addPage=()=>{
+    if(!started||disabled||busy||maxPage>=3)return;
+    const next=maxPage+1;
+    setSlots(old=>[...old,...createNewspaperSlots(2,next)]);
+    setCurrentPage(next);
+    setDirty(true);
+    setNotice(next+'면을 추가했습니다. 기사 영역을 배치한 뒤 저장 및 공유하세요.');
+  };
   const changeSlots=(next:NewspaperSlot[])=>{
     if(!started||disabled)return;
     setSlots(next);setDirty(true);
@@ -260,7 +270,18 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
         </label>}
       </aside>
       <div className="min-w-0">
-        <PersonalPageCanvas articles={articles} slots={slots} photos={{}} charts={charts} design={design} onMediaChange={changeMedia}
+        <div className="flex flex-wrap gap-2 mb-2 items-center">
+          {Array.from({length:maxPage},(_,index)=>index+1).map(page=>
+            <button key={page} type="button" onClick={()=>setCurrentPage(page)}
+              className={'rounded-lg px-3 py-1.5 text-xs font-bold border '+(page===currentPage?'bg-indigo-900 text-white':'bg-white')}>
+              {page}면
+            </button>)}
+          {started&&maxPage<3&&<button type="button" onClick={addPage}
+            disabled={busy||disabled} className="rounded-lg px-3 py-1.5 text-xs font-bold bg-amber-200 text-stone-900 disabled:opacity-40">
+            + 지면 추가
+          </button>}
+        </div>
+        <PersonalPageCanvas articles={articles} slots={slots} photos={{}} charts={charts} design={design} page={currentPage} onMediaChange={changeMedia}
           selected={selected} onSelect={setSelected} onChange={changeSlots}
           disabled={!started||busy||disabled}/>
       </div>
