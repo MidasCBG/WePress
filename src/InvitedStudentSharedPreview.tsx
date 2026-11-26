@@ -1,7 +1,8 @@
 import React from 'react';
 import type {SharedPreview} from './lib/personalSharedPreview';
+import type {ArticleChart} from './lib/personalArticleCharts';
 
-export default function InvitedStudentSharedPreview({preview}:{preview:SharedPreview|null}){
+export default function InvitedStudentSharedPreview({preview,charts={}}:{preview:SharedPreview|null;charts?:Record<string,ArticleChart[]>}){
   if(!preview)return null;
   const h=preview.masthead;
   return <section className="mt-5 border-t border-slate-200 pt-5 space-y-2">
@@ -29,6 +30,8 @@ export default function InvitedStudentSharedPreview({preview}:{preview:SharedPre
               style={{fontSize:Math.max(8,Math.min(18,preview.fonts[item.articleId||'']||11))+'px',lineHeight:1.35}}>
               {article?.subtitle&&<p className="italic font-bold">{article.subtitle}</p>}
               {article?.content}
+              {(charts[item.articleId||'']||[]).map(chart=><img key={chart.id} src={chart.imageData}
+                alt={chart.title} className="w-full h-auto max-h-24 object-contain mt-1"/>)}
             </div>
           </div>;
         })}
