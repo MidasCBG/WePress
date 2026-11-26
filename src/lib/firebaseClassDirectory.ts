@@ -18,14 +18,14 @@ const directoryConfig={
   projectId:import.meta.env.VITE_WEPRESS_DIRECTORY_PROJECT_ID||'wepress-515805',
   appId:import.meta.env.VITE_WEPRESS_DIRECTORY_APP_ID||''
 };
-function directoryApp(){
+export function directoryApp(){
   if(Object.values(directoryConfig).some(value=>!value)){
     throw Error('공통 Firebase 학급 디렉터리가 아직 설정되지 않았습니다. 관리자가 Firebase 디렉터리를 연결해야 학생이 학교·학급으로 입장할 수 있습니다.');
   }
   const name='wepress-class-directory';
   return getApps().find(app=>app.name===name)||initializeApp(directoryConfig,name);
 }
-const directoryId=(schoolId:string,grade:number,classNum:number)=>{
+export const directoryId=(schoolId:string,grade:number,classNum:number)=>{
   if(!/^[A-Za-z0-9_-]{2,100}$/.test(schoolId)||
     !Number.isInteger(grade)||grade<1||grade>6||
     !Number.isInteger(classNum)||classNum<1||classNum>99)
@@ -71,4 +71,12 @@ export async function publishClassToFirebase(googleToken:string,route:ClassroomR
       ownerUid:result.user.uid,route,active:true,updatedAt:serverTimestamp()
     },{merge:true});
   });
+}
+
+/** Student and teacher use different named Firebase apps so anonymous student
+ * sign-in never overwrites a teacher's Google session on a shared device. */
+export function preLobbyStudentApp(){
+  if(Object.values(directoryConfig).some(value=>!value))throw Error('공통 Firebase 디렉터리 설정이 필요합니다.');
+  const name='wepress-prelobby-anonymous';
+  return getApps().find(app=>app.name===name)||initializeApp(directoryConfig,name);
 }
