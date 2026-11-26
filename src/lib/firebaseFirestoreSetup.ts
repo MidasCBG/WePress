@@ -36,7 +36,7 @@ service cloud.firestore {
           get(studentRef()).data.get('classFolderId',null) == null
           || (
             exists(/databases/$(database)/documents/teachers/${uid}/classLobbies/$(get(studentRef()).data.classFolderId)/students/$(request.auth.uid))
-            && get(/databases/$(database)/documents/teachers/${uid}/classLobbies/$(get(studentRef()).data.classFolderId)/students/$(request.auth.uid)).data.status in ['WAITING','APPROVED']
+            && get(/databases/$(database)/documents/teachers/${uid}/classLobbies/$(get(studentRef()).data.classFolderId)/students/$(request.auth.uid)).data.status == 'APPROVED'
           )
         );
     }
@@ -76,7 +76,7 @@ service cloud.firestore {
       function activeClassMember(folderId) {
         return anonymousStudent()
           && exists(/databases/$(database)/documents/teachers/${uid}/classLobbies/$(folderId)/students/$(request.auth.uid))
-          && get(/databases/$(database)/documents/teachers/${uid}/classLobbies/$(folderId)/students/$(request.auth.uid)).data.status in ['WAITING','APPROVED'];
+          && get(/databases/$(database)/documents/teachers/${uid}/classLobbies/$(folderId)/students/$(request.auth.uid)).data.status == 'APPROVED';
       }
 
 
