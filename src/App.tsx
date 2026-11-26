@@ -1560,7 +1560,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
     const connection=getFirebaseConnection(session.userId);
     if(!connection||connection.status!=='READY')return 'idle';
     try{
-      return localStorage.getItem('wepress:firebase-security-v3:'+session.userId+':'+connection.projectId)==='verified'?'ready':'idle';
+      return localStorage.getItem('wepress:firebase-security-v4:'+session.userId+':'+connection.projectId)==='verified'?'ready':'idle';
     }catch{return 'idle';}
   });
   const [firestoreMessage,setFirestoreMessage] = useState('');
@@ -1622,10 +1622,10 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
       const ready={...connection,status:'READY'};
       saveFirebaseConnection(ready);
       setConnection(ready);
-      setFirestoreMessage('개인 데이터베이스·승인 전 접근 차단 보안 규칙(V3)·저장 검증 완료');
+      setFirestoreMessage('개인 데이터베이스·승인 전 접근 차단 보안 규칙(V4)·저장 검증 완료');
       onStorageChanged?.();
       try{
-        localStorage.setItem('wepress:firebase-security-v3:'+session.userId+':'+ready.projectId,'verified');
+        localStorage.setItem('wepress:firebase-security-v4:'+session.userId+':'+ready.projectId,'verified');
       }catch{ /* Only a convenience flag: Firestore still enforces the real rules. */ }
       setFirestoreCheck('ready');
       setProgress('모든 저장 공간 점검 완료');
@@ -1689,7 +1689,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
       if(!item){showToast('이 Google 계정에는 저장된 Firebase 연결 정보가 없습니다.','info');return;}
       setConnection(item);
       let verified=false;
-      try{verified=localStorage.getItem('wepress:firebase-security-v3:'+session.userId+':'+item.projectId)==='verified';}catch{}
+      try{verified=localStorage.getItem('wepress:firebase-security-v4:'+session.userId+':'+item.projectId)==='verified';}catch{}
       setFirestoreCheck(verified?'ready':'idle');
       setSavedOnDrive(true);setProjectId(item.projectId);
       try{localStorage.setItem('wepress:firebase-drive-backed-up:'+session.userId+':'+item.projectId,'yes');}catch{}
