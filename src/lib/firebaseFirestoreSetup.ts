@@ -247,6 +247,69 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if teacher();
       }
+      // A classroom editor's invitation is only a request. The editorUid
+      // changes on the recipient's ACCEPTED response in the SAME transaction.
+      match /editorTransferRequests/{paperId} {
+        function assignmentPath() {
+          return /databases/$(database)/documents/teachers/${uid}/editorAssignments/$(paperId);
+        }
+        function assignmentOwner() {
+          return exists(assignmentPath()) &&
+            get(assignmentPath()).data.editorUid == request.auth.uid;
+        }
+        function shape() {
+          return request.resource.data.keys().hasOnly(
+            ['fromUid','toUid','fromName','toName','status','createdAt','respondedAt'])
+            && request.resource.data.fromUid is string
+            && request.resource.data.toUid is string
+            && request.resource.data.fromName is string
+            && request.resource.data.fromName.size() > 0
+            && request.resource.data.fromName.size() <= 40
+            && request.resource.data.toName is string
+            && request.resource.data.toName.size() > 0
+            && request.resource.data.toName.size() <= 40;
+        }
+        function newRequest() {
+          return assignmentOwner() && shape()
+            && request.resource.data.keys().hasOnly(
+              ['fromUid','toUid','fromName','toName','status','createdAt'])
+            && request.resource.data.fromUid == request.auth.uid
+            && request.resource.data.toUid != request.auth.uid
+            && editorCandidate(paperId,request.resource.data.toUid)
+            && request.resource.data.status == 'PENDING'
+            && request.resource.data.createdAt == request.time;
+        }
+        allow get: if teacher() || hasPaperAccess(paperId);
+        allow list: if teacher();
+        allow create: if hasPaperAccess(paperId) && paperEditable(paperId)
+          && newRequest();
+        allow update: if teacher() || (
+          hasPaperAccess(paperId) && paperEditable(paperId)
+          && (
+            (resource.data.status != 'PENDING' && newRequest())
+            ||
+            (resource.data.status == 'PENDING'
+              && request.auth.uid == resource.data.toUid
+              && assignmentOwner() == false
+              && exists(assignmentPath())
+              && get(assignmentPath()).data.editorUid == resource.data.fromUid
+              && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['status','respondedAt'])
+              && request.resource.data.respondedAt == request.time
+              && request.resource.data.status in ['ACCEPTED','DECLINED']
+              && (
+                (request.resource.data.status == 'ACCEPTED'
+                  && getAfter(assignmentPath()).data.editorUid == request.auth.uid
+                  && getAfter(assignmentPath()).data.updatedAt == request.time)
+                ||
+                (request.resource.data.status == 'DECLINED'
+                  && getAfter(assignmentPath()).data.editorUid == resource.data.fromUid)
+              )
+            )
+          )
+        );
+        allow delete: if teacher();
+      }
       match /editorAssignments/{paperId} {
         allow get: if teacher() || hasPaperAccess(paperId);
         allow list, delete: if teacher();
@@ -257,7 +320,22 @@ service cloud.firestore {
           && request.resource.data.editorUid == request.auth.uid
           && request.resource.data.editingUntil == timestamp.date(1970,1,1)
           && request.resource.data.updatedAt == request.time);
-        allow update: if teacher() || (hasPaperAccess(paperId)
+        // Recipient acceptance is the ONLY student path to editorUid change.
+        allow update: if teacher() || (
+          hasPaperAccess(paperId) && paperEditable(paperId)
+          && request.resource.data.editorUid == request.auth.uid
+          && resource.data.editorUid != request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['editorUid','editingUntil','updatedAt'])
+          && request.resource.data.editingUntil == timestamp.date(1970,1,1)
+          && request.resource.data.updatedAt == request.time
+          && exists(/databases/$(database)/documents/teachers/${uid}/editorTransferRequests/$(paperId))
+          && get(/databases/$(database)/documents/teachers/${uid}/editorTransferRequests/$(paperId)).data.status == 'PENDING'
+          && get(/databases/$(database)/documents/teachers/${uid}/editorTransferRequests/$(paperId)).data.toUid == request.auth.uid
+          && get(/databases/$(database)/documents/teachers/${uid}/editorTransferRequests/$(paperId)).data.fromUid == resource.data.editorUid
+          && getAfter(/databases/$(database)/documents/teachers/${uid}/editorTransferRequests/$(paperId)).data.status == 'ACCEPTED'
+          && getAfter(/databases/$(database)/documents/teachers/${uid}/editorTransferRequests/$(paperId)).data.respondedAt == request.time
+        ) || (hasPaperAccess(paperId)
           && paperEditable(paperId)
           && resource.data.editorUid == request.auth.uid
           && request.resource.data.keys().hasOnly(['editorUid','editingUntil','updatedAt'])
@@ -266,8 +344,7 @@ service cloud.firestore {
           && (
             (request.resource.data.editorUid != request.auth.uid
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['editorUid','editingUntil','updatedAt'])
-              && editorCandidate(paperId,request.resource.data.editorUid)
-              && request.resource.data.editingUntil == timestamp.date(1970,1,1))
+              && false)
             ||
             (request.resource.data.editorUid == request.auth.uid
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['editingUntil','updatedAt'])
