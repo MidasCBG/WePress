@@ -8,7 +8,7 @@ import type { FirebaseConnection } from './lib/firebaseProvisioning';
 const tips: Record<string,string> = {
   project:'Firebase 프로젝트는 교사 개인 데이터 저장 공간의 최상위 단위입니다. 학년마다 새로 만들 필요가 없습니다.',
   firestore:'Firestore는 신문사 설정, 기사, 편집 상태 같은 정보를 저장하는 데이터베이스입니다.',
-  folders:'폴더는 Firestore의 학년도·학급 구분 정보입니다. 실제 컴퓨터 폴더가 아니며 프로젝트를 새로 만들지 않습니다.',
+  folders:'학급 보관함은 학년도·학급 기준으로 하나만 만들면 됩니다. 같은 보관함에서 여러 회차의 신문사를 별도로 발간할 수 있으며, 기존 발간본은 유지됩니다.',
   drive:'Google Drive는 연결 설정을 다른 기기에서 복원하고 완성본·백업 파일을 보관하는 용도입니다.',
 };
 
@@ -67,6 +67,7 @@ export default function PersonalClassFolders({
       <p className="text-xs text-slate-600 leading-relaxed">
         프로젝트는 하나만 사용합니다. 그 안에 학년도와 학급 구분을 추가해 자료를 체계적으로 관리합니다.
         생성한 보관함은 개인 Firestore에 저장되며 다른 기기에서도 다시 불러올 수 있습니다.
+        같은 학급에서 두 번째·세 번째 신문을 발간할 때는 보관함을 다시 만들지 않고 기존 학급 보관함을 선택해 새 신문사를 만드세요.
       </p>
       <div className="grid grid-cols-3 gap-2">
         <label className="text-xs font-bold text-slate-700">학년도
@@ -105,6 +106,11 @@ export default function PersonalClassFolders({
           </div>)}
         </div>
       )}
+      <div className="rounded-lg border border-indigo-100 bg-indigo-50 p-3 text-xs text-indigo-950 space-y-1">
+        <p className="font-bold">예: 2026학년도 6학년 2반</p>
+        <p>학급 보관함 1개 아래에서 1차 신문, 2차 신문 등 여러 신문사를 별도로 생성할 수 있습니다.</p>
+        <p>발간된 신문은 교사 기록으로 남습니다. 새 발간을 시작할 때는 이전 신문사의 학생 배정·입장 코드를 정리하고 새 신문사 코드를 안내해 주세요.</p>
+      </div>
       <p className="text-[11px] text-slate-500">학급 보관함을 추가하면 신문사 생성 목록에 자동으로 반영됩니다.</p>
     </section>
   );
