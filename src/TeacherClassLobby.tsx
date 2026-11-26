@@ -140,9 +140,9 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
   const approveAll=async()=>{
     const waiting=preRows.filter(x=>x.status==='WAITING');
     if(!waiting.length||!room)return;
-    const names=preRows.map(r=>r.name);
+    const names=preRows.map(r=>r.classNum+':'+r.name);
     const duplicateNames=new Set(names.filter((name,i)=>names.indexOf(name)!==i));
-    const safe=waiting.filter(row=>!duplicateNames.has(row.name));
+    const safe=waiting.filter(row=>!duplicateNames.has(row.classNum+':'+row.name));
     if(!safe.length){setProblem('동일한 이름으로 중복 입장한 학생이 있습니다. 학생을 확인하고 개별 승인하거나 잘못 들어온 학생을 퇴장시켜 주세요.');return;}
     if(!window.confirm(safe.length+'명을 일괄 승인할까요?'+
       (safe.length<waiting.length?' 중복된 이름 '+(waiting.length-safe.length)+'명은 확인이 필요하여 제외합니다.':' 학교·학급·이름을 확인해 주세요.')))return;
@@ -249,7 +249,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
     paper,members:presentStudents.filter(row=>row.accessActive&&row.accessPaperId===paper.id)
   }));
   return <section className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3">
-    <h4 className="font-extrabold text-lg text-indigo-950">우리 반 실시간 현황 · {folder.label}</h4>
+    <h4 className="font-extrabold text-lg text-indigo-950">선생님 대기실 현황 · {folder.label} · {session.name} 선생님</h4>
     <p className="text-sm text-slate-700">학생이 이 선생님의 대기실을 선택하면 아래 명단에 표시됩니다. 학생이 신문사 코드를 입력하면 해당 신문사(모둠)로 자동 이동합니다.</p>
     <p role="status" className={`text-xs font-bold ${registered?'text-emerald-800':'text-amber-800'}`}>{registrationPending?'학급 공간과 학생 입장 연결을 준비하는 중…':registered?'선생님별 대기실 개설 완료 · 학생 입장 가능':localClassReady?'학급 대기실 저장 완료 · 학생용 학교·학급 검색 서버 연결 확인 필요':'학급 준비 상태 확인 필요 · 아래 오류를 점검해 주세요'}</p>
     <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-3">
@@ -267,7 +267,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
       <div className="flex flex-wrap gap-2">
         {preRows.length===0&&<span className="text-sm text-slate-500">대기 학생이 없습니다.</span>}
         {preRows.map(row=><div key={row.uid} className="flex items-center gap-2 rounded-lg border bg-white px-3 py-2">
-          <span className="text-sm font-semibold">{row.name}</span>
+          <span className="text-sm font-semibold">{row.name}{room?.scope==='GRADE'?' ('+row.classNum+'반)':''}</span>
           <span className="text-xs text-slate-600">{row.status==='WAITING'?'승인 대기':row.status==='APPROVED'?'승인됨':'차단됨'}</span>
           {row.status==='WAITING'&&<button type="button" disabled={busy} onClick={()=>void approveOne(row)}
             className="text-xs text-emerald-800 border border-emerald-200 rounded px-2 py-1">승인</button>}
