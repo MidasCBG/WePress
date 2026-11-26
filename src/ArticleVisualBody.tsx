@@ -25,6 +25,7 @@ export default function ArticleVisualBody({
   body,visuals,positions={},widthStyles={},editable=false,allowWidthEdit=false,onPositionChange,onWidthChange,compact=false,printMode=false,printMaxHeight='18mm'
 }:ArticleVisualsProps){
   const [dragged,setDragged]=React.useState<string|null>(null);
+  const [cutKey,setCutKey]=React.useState<string|null>(null);
   // Plain-text articles should keep the original one-paragraph print model.
   // Wrapping every line in extra block elements can cause false clipping in
   // short newspaper slots despite the contents being unchanged.
@@ -71,7 +72,9 @@ export default function ArticleVisualBody({
         style={{width:row?Math.min(100,width)+'%':'100%',maxHeight:printMode?printMaxHeight:compact?150:310,objectFit:'contain',
           margin:row?'0 auto':undefined}}/>
       {(editable||(allowWidthEdit&&!!onWidthChange))&&<figcaption className="bg-white border-t p-2 space-y-1 text-[11px]">
-        <strong className="block truncate">{item.title}{editable?' · 위치를 끌어서 이동':' · 기자 지정 위치 유지'}</strong>
+        <strong className="block truncate">{item.title}{editable?' · 위치를 끌거나 잘라내어 붙이기':' · 기자 지정 위치 유지'}</strong>
+        {editable&&<button type="button" onClick={()=>setCutKey(item.key)}
+          className="rounded border border-indigo-200 px-2 py-1 font-bold">잘라내기</button>}
         {editable&&<div className="flex flex-wrap gap-2">
           <label>글자 배치
             <select className="ml-1 border rounded bg-white" value={item.position.flow}
@@ -123,6 +126,13 @@ export default function ArticleVisualBody({
         className={'my-1 border border-dashed rounded text-[10px] text-center transition-colors '+
           (dragged?'border-indigo-500 text-indigo-700 min-h-7 py-1':'border-transparent text-slate-400 hover:border-indigo-300')}>
         {dragged?'여기에 이미지 배치':'이미지 이동 위치'}
+        {cutKey&&<button type="button" className="ml-2 rounded bg-indigo-900 px-2 py-1 text-white"
+          onClick={e=>{
+            e.stopPropagation();
+            const image=positioned.find(item=>item.key===cutKey);
+            if(image)onPositionChange?.({...image.position,afterParagraph:at});
+            setCutKey(null);
+          }}>여기에 붙여넣기</button>}
       </div>}
       {images.map(imageCard)}
       {at<parts.length&&<p className="whitespace-pre-wrap break-words min-h-[1em]">{parts[at]||'\u00a0'}</p>}
