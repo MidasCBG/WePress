@@ -67,6 +67,14 @@ export async function publishTeacherRoom(googleToken:string,route:ClassroomRoute
     const prior=await tx.get(ref);
     if(prior.exists()&&prior.data().ownerUid!==user.uid)
       throw Error('다른 교사 소유의 대기실은 변경할 수 없습니다.');
+    // A grade-wide subject room has ONE personal Firebase folder backing it.
+    // Never silently rebind that room to another class folder and strand
+    // students who are already approved in the previous project path.
+    if(prior.exists()&&scope==='GRADE'&&
+       (prior.data().route?.classNum!==route.classNum||
+        prior.data().route?.projectId!==route.projectId||
+        prior.data().route?.teacherUid!==route.teacherUid))
+      throw Error('이 학년 전체 대기실은 다른 학급 보관함에 이미 연결되어 있습니다. 처음 연결한 보관함을 선택해 주세요.');
     tx.set(ref,record);
   });
   return {id:user.uid,ownerUid:user.uid,teacherName:teacherName.trim(),
