@@ -1,6 +1,8 @@
 import React,{useEffect,useRef,useState} from 'react';
 import { BookOpen, CheckCircle2, Download, LogIn, RefreshCcw, Save, Upload } from 'lucide-react';
 import {collection,doc,onSnapshot} from 'firebase/firestore';
+import {classSurveyFolder} from './lib/studentClassSurveys';
+import {requestEditorTransfer,answerEditorTransfer,type EditorTransferRequest} from './lib/editorTransferRequests';
 import {articleRevisionToken} from './lib/personalStudent';
 import {
   claimPersonalInvitation,getMyPersonalArticle,saveMyPersonalArticle,
@@ -12,7 +14,7 @@ import StudentClassSurveys from './StudentClassSurveys';
 import {confirmStudentNewspaperCode,matchesInvitedClass} from './lib/personalJoinCode';
 import InvitedStudentSharedPreview from './InvitedStudentSharedPreview';
 import InvitedStudentEditor from './InvitedStudentEditor';
-import {electSelfAsEditor,transferEditor,editingIsActive,normalizeSharedView,type EditorAssignment,type EditorCommittedDesign} from './lib/personalEditorWorkspace';
+import {electSelfAsEditor,editingIsActive,normalizeSharedView,type EditorAssignment,type EditorCommittedDesign} from './lib/personalEditorWorkspace';
 import type {SharedPreview} from './lib/personalSharedPreview';
 import {compressArticlePhoto,getMyArticlePhoto,saveMyArticlePhoto,deleteMyArticlePhoto} from './lib/personalPhotos';
 import {saveMyArticleChart,listMyArticleCharts,type ArticleChart} from './lib/personalArticleCharts';
@@ -68,7 +70,10 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   const [sharedPreview,setSharedPreview]=useState<SharedPreview|null>(null);
   const [assignment,setAssignment]=useState<EditorAssignment|null>(null);
   const [committedView,setCommittedView]=useState<EditorCommittedDesign|null>(null);
-  const [transferTarget,setTransferTarget]=useState('');
+  const [classmates,setClassmates]=useState<Array<{uid:string;name:string;paperId:string;status:string}>>([]);
+  const [transferRequest,setTransferRequest]=useState<EditorTransferRequest|null>(null);
+  const [transferChoice,setTransferChoice]=useState<{uid:string;name:string}|null>(null);
+  const lastTransferStatus=useRef<string|null>(null);
   const [editorBusy,setEditorBusy]=useState(false);
   const [editorNotice,setEditorNotice]=useState('');
   const [editorError,setEditorError]=useState('');
@@ -97,6 +102,33 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
     if(!ctx||!accessReady||revoked)return;
     return watchMyEditorRevision(ctx,setEditorRevision,
       e=>setEditorError('편집장 수정 요청 동기화 실패: '+e.message));
+  },[ctx?.uid,ctx?.paperId,ctx?.link.teacherUid,accessReady,revoked]);
+  useEffect(()=>{
+    if(!ctx?.classroom||!accessReady||revoked)return;
+    const folderId=classSurveyFolder(ctx);
+    return onSnapshot(collection(ctx.db,'teachers',ctx.link.teacherUid,'classLobbies',folderId,'students'),
+      snap=>setClassmates(snap.docs.map(entry=>({
+        uid:entry.id,name:String(entry.data().name||'').trim(),
+        paperId:String(entry.data().assignedNewspaperId||''),
+        status:String(entry.data().status||'')
+      }))),error=>setEditorError('신문사 친구 목록을 불러오지 못했습니다: '+error.message));
+  },[ctx?.uid,ctx?.paperId,ctx?.link.teacherUid,accessReady,revoked]);
+  useEffect(()=>{
+    if(!ctx||!accessReady||revoked)return;
+    const ref=doc(ctx.db,'teachers',ctx.link.teacherUid,'editorTransferRequests',ctx.paperId);
+    return onSnapshot(ref,snap=>{
+      const value=snap.exists()?snap.data() as EditorTransferRequest:null;
+      setTransferRequest(value);
+      if(value?.fromUid===ctx.uid&&value.status!=='PENDING'){
+        const signature=value.createdAt?.toMillis?.()+':'+value.status;
+        if(lastTransferStatus.current!==signature){
+          lastTransferStatus.current=signature;
+          setEditorNotice(value.status==='DECLINED'
+            ?value.toName+' 학생이 편집장 권한 받기를 거절했습니다. 현재 편집장 권한은 그대로 유지됩니다.'
+            :value.toName+' 학생이 편집장 권한을 수락했습니다.');
+        }
+      }
+    },error=>setEditorError('편집장 권한 요청 확인 실패: '+error.message));
   },[ctx?.uid,ctx?.paperId,ctx?.link.teacherUid,accessReady,revoked]);
   const photoInput=useRef<HTMLInputElement|null>(null);
   const importRef=useRef<HTMLInputElement|null>(null);
@@ -213,14 +245,24 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
     finally{setEditorBusy(false);}
   };
   const handover=async()=>{
-    if(!ctx||!accessReady||accessBlocked||!isEditor||editorBusy)return;
-    if(!window.confirm('기사를 제출한 다른 학생에게 편집장 권한을 넘기시겠습니까?'))return;
+    if(!ctx||!accessReady||accessBlocked||!isEditor||editorBusy||!transferChoice)return;
     setEditorBusy(true);setEditorError('');setEditorNotice('');
     try{
-      await transferEditor(ctx,transferTarget.trim());
-      setTransferTarget('');
-      setEditorNotice('편집장 권한을 전달했습니다.');
-    }catch(e:any){setEditorError(e?.message||'편집장 권한을 넘기지 못했습니다.');}
+      const sender=classmates.find(item=>item.uid===ctx.uid);
+      await requestEditorTransfer(ctx,transferChoice.uid,sender?.name||'현재 편집장',transferChoice.name);
+      setTransferChoice(null);
+      setEditorNotice(transferChoice.name+' 학생에게 편집장 권한 수락 요청을 보냈습니다.');
+    }catch(e:any){setEditorError(e?.message||'편집장 권한 요청을 보내지 못했습니다.');}
+    finally{setEditorBusy(false);}
+  };
+  const answerTransfer=async(accept:boolean)=>{
+    if(!ctx||!accessReady||accessBlocked||editorBusy)return;
+    setEditorBusy(true);setEditorError('');setEditorNotice('');
+    try{
+      await answerEditorTransfer(ctx,accept);
+      setEditorNotice(accept?'편집장 권한을 수락했습니다. 이제 신문을 편집할 수 있습니다.':
+        '편집장 권한을 거절했습니다. 요청한 학생에게 거절 사실이 전달됩니다.');
+    }catch(e:any){setEditorError(e?.message||'요청 응답에 실패했습니다.');}
     finally{setEditorBusy(false);}
   };
   const markDirty=()=>{
@@ -505,21 +547,49 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             {!assignment&&!submitted&&<p className="text-xs text-amber-800">기사를 먼저 제출한 뒤 편집장을 맡을 수 있습니다.</p>}
             {isEditor&&!published&&<div className="space-y-2 rounded-lg border p-3">
               <p className="text-xs font-semibold">다른 학생에게 편집장 권한 넘기기</p>
-              <p className="text-[11px] text-slate-500">권한을 받을 친구에게 본인의 학생 입장 번호를 확인하고 아래에 입력해 주세요. 기사를 제출한 친구에게만 이양됩니다.</p>
-              <input value={transferTarget} onChange={e=>setTransferTarget(e.target.value)}
-                className="w-full border rounded-lg p-2 text-xs" placeholder="받을 학생의 입장 번호"/>
-              <button type="button" disabled={editorBusy||!transferTarget.trim()} onClick={()=>void handover()}
-                className="rounded-lg border border-indigo-300 px-3 py-2 text-xs disabled:opacity-40">
-                편집장 권한 넘기기
-              </button>
+              <p className="text-[11px] text-slate-500">같은 신문사에서 기사를 제출한 친구를 선택하세요. 친구가 수락해야 권한이 넘어갑니다.</p>
+              {transferRequest?.status==='PENDING'&&transferRequest.fromUid===ctx.uid&&
+                <p role="status" className="bg-amber-50 p-2 rounded text-xs text-amber-900">
+                  {transferRequest.toName} 학생의 응답을 기다리는 중입니다.
+                </p>}
+              <div className="flex flex-wrap gap-2">
+                {classmates.filter(item=>item.uid!==ctx.uid && item.paperId===ctx.paperId &&
+                  item.status==='APPROVED'&&item.name)
+                  .sort((a,b)=>a.name.localeCompare(b.name,'ko'))
+                  .map(item=><button type="button" key={item.uid}
+                    disabled={editorBusy||publicationRequested||transferRequest?.status==='PENDING'}
+                    onClick={()=>setTransferChoice({uid:item.uid,name:item.name})}
+                    className="border border-indigo-200 bg-indigo-50 text-indigo-900 rounded-lg px-3 py-2 text-sm font-bold disabled:opacity-40">
+                    {item.name}
+                  </button>)}
+              </div>
+              {!classmates.some(item=>item.uid!==ctx.uid&&item.paperId===ctx.paperId&&
+                item.status==='APPROVED'&&item.name)&&
+                <p className="text-xs text-slate-500">현재 같은 신문사에 승인된 다른 학생이 없습니다.</p>}
             </div>}
-            {submitted&&<div className="flex items-center gap-2 flex-wrap">
-              <span className="text-[11px] text-slate-600">내 학생 입장 번호: <code className="break-all">{ctx?.uid}</code></span>
-              <button type="button" className="text-xs border rounded px-2 py-1"
-                onClick={()=>ctx&&navigator.clipboard?.writeText(ctx.uid)}>
-                입장 번호 복사
-              </button>
+            {transferChoice&&isEditor&&!published&&<div role="dialog" aria-modal="true"
+              aria-label="편집장 권한 넘기기 확인" className="rounded-xl border-2 border-indigo-300 bg-indigo-50 p-4 space-y-3">
+              <p className="font-bold text-sm">{transferChoice.name} 학생에게 편집장 권한을 넘기겠습니까?</p>
+              <p className="text-xs">상대방이 수락하기 전까지 현재 편집장 권한은 유지됩니다.</p>
+              <div className="flex gap-2">
+                <button type="button" disabled={editorBusy} onClick={()=>void handover()}
+                  className="rounded-lg bg-indigo-900 text-white px-4 py-2 text-sm">확인</button>
+                <button type="button" onClick={()=>setTransferChoice(null)}
+                  className="rounded-lg bg-white border px-4 py-2 text-sm">취소</button>
+              </div>
             </div>}
+            {transferRequest?.status==='PENDING'&&transferRequest.toUid===ctx.uid&&
+              !published&&!revoked&&<div role="dialog" aria-modal="true"
+                aria-label="편집장 권한 요청" className="rounded-xl border-2 border-amber-400 bg-amber-50 p-4 space-y-3">
+                <p className="font-bold text-sm">{transferRequest.fromName} 학생이 편집장 권한을 넘기려고 합니다.</p>
+                <p className="text-xs">편집장 권한을 받으시겠습니까?</p>
+                <div className="flex gap-2">
+                  <button type="button" disabled={editorBusy} onClick={()=>void answerTransfer(true)}
+                    className="rounded-lg bg-indigo-900 text-white px-4 py-2 text-sm disabled:opacity-40">확인 · 수락</button>
+                  <button type="button" disabled={editorBusy} onClick={()=>void answerTransfer(false)}
+                    className="rounded-lg bg-white border px-4 py-2 text-sm disabled:opacity-40">거절</button>
+                </div>
+              </div>}
             {editing&&<p role="status" className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900 font-bold">
               편집장이 신문을 편집 중입니다. 마지막으로 저장된 신문을 보여드립니다.
             </p>}
