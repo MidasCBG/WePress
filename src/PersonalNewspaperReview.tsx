@@ -1,7 +1,7 @@
 import React,{useCallback,useEffect,useState} from 'react';
 import {flushSync} from 'react-dom';
 import {toJpeg,toPng} from 'html-to-image';
-import {collection,doc,getDoc,getDocs,onSnapshot,updateDoc,serverTimestamp} from 'firebase/firestore';
+import {collection,doc,getDoc,getDocs,deleteDoc,onSnapshot,updateDoc,serverTimestamp} from 'firebase/firestore';
 import {ArrowDown,ArrowUp,CheckCircle2,Printer,RefreshCcw,RotateCcw} from 'lucide-react';
 import {connectTeacherFirestore,type PersonalNewspaper} from './lib/personalFirestore';
 import {getFirebaseConnection} from './lib/firebaseProvisioning';
@@ -248,7 +248,19 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     }catch(e:any){setError(e.message||'발간에 실패했습니다.');}
     finally{setBusy(false);}
   };
-  const correct=async()=>{
+  const returnToEditor=async()=>{
+    if(!publicationRequest||busy)return;
+    if(!window.confirm('발간 요청을 반려하고 편집장 학생에게 다시 편집 권한을 넘기시겠습니까?'))return;
+    setBusy(true);setError('');
+    try{
+      const ctx=await connect();
+      await deleteDoc(doc(ctx.db,'teachers',ctx.uid,'publicationRequests',paper.id));
+      setPublicationRequest(null);
+      showToast('학생 편집장에게 편집 권한을 다시 열었습니다.','success');
+    }catch(e:any){setError('반려 처리 실패: '+(e?.message||'권한을 확인하세요.'));}
+    finally{setBusy(false);}
+  };
+    const correct=async()=>{
     if(!data||!editingId||busy)return;
     setBusy(true);setError('');
     try{
@@ -663,6 +675,11 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
           <CheckCircle2 className="w-4 h-4"/> 교사 최종 발간
         </button>
         {changed&&<p className="text-xs text-amber-800">배치 변경 사항을 저장해야 발간할 수 있습니다.</p>}
+        {publicationRequest&&data.status!=='PUBLISHED'&&<button type="button" disabled={busy}
+          onClick={()=>void returnToEditor()}
+          className="rounded-lg border border-amber-300 bg-amber-50 text-amber-900 px-3 py-2 text-xs font-bold disabled:opacity-40">
+          수정 요청 · 학생 편집 다시 열기
+        </button>}
         {publicationRequest
           ?<p role="status" className="text-xs text-emerald-800 font-semibold">편집장 발간 요청 접수 완료 · 학생 편집 잠금 · 교사 최종 검토 중</p>
           :<p role="status" className="text-xs text-amber-800">편집장이 저장 및 공유 후 발간 요청을 보내면 최종 발간을 선택할 수 있습니다.</p>}
