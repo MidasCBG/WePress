@@ -8,7 +8,7 @@ export default function InvitedStudentSharedPreview({preview,charts={},published
   return <section className="mt-5 border-t border-slate-200 pt-5 space-y-2">
     <h2 className="font-extrabold text-sm text-indigo-950">함께 보는 신문 편집 화면</h2>
     <p className="text-xs text-slate-600">편집장이 [저장 및 공유]를 누른 최종 배치를 보여줍니다. 편집 중에는 이전에 저장한 신문을 유지하고, 저장이 끝나면 자동으로 갱신됩니다.</p>
-    <div className="relative mx-auto w-full max-w-lg aspect-[1/1.414] border border-stone-400 shadow-sm overflow-hidden"
+    <div className={"relative mx-auto w-full max-w-lg aspect-[1/1.414] border border-stone-400 shadow-sm overflow-hidden "+(h.background==="#f8f3e8"?"wepress-newsprint-sheet":"")}
       style={{background:h.background}}>
       <div className="absolute inset-x-0 top-0 px-[5%] pt-[4%] border-b-2"
         style={{height:'24%',textAlign:h.align,color:h.accent,borderColor:h.accent}}>
