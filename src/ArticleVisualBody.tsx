@@ -24,6 +24,12 @@ export type ArticleVisualsProps={
 export default function ArticleVisualBody({
   body,visuals,positions={},widthStyles={},editable=false,allowWidthEdit=false,onPositionChange,onWidthChange,compact=false,printMode=false,printMaxHeight='18mm'
 }:ArticleVisualsProps){
+  // Plain-text articles should keep the original one-paragraph print model.
+  // Wrapping every line in extra block elements can cause false clipping in
+  // short newspaper slots despite the contents being unchanged.
+  if(!visuals.length&&!editable){
+    return <p className={printMode?'wepress-print-copy':'whitespace-pre-wrap break-words'}>{body}</p>;
+  }
   const parts=paragraphs(body);
   const [dragged,setDragged]=React.useState<string|null>(null);
   const positioned=visuals.map((item,index)=>{
