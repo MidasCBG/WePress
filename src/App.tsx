@@ -16,13 +16,13 @@ import {preparePersonalFirestore} from './lib/firebaseFirestoreSetup';
 import PersonalClassFolders, {StorageTip} from './PersonalClassFolders';
 import PersonalNewspapersPanel from './PersonalNewspapersPanel';
 import {draftKey, loadStudentDraft, saveStudentDraft, clearStudentDraft, approximateRequestLength, compressArticleImage, downloadStudentDraft, parseStudentBackup, ARTICLE_REQUEST_MAX_CHARS} from './lib/studentDraft';
+import {searchSchoolsFirebase} from './lib/schoolLookupFirebase';
 
 // ============================================================================
 // 1. 초기 모의 데이터 및 디자인 상수 (요구사항 명세서 기반)
 // ============================================================================
 
 const SCHOOLS = [];
-const SCHOOL_API_BASE = 'https://wepress-neis-api.whiteplus20.workers.dev';
 const SUBJECTS = ['국어', '도덕', '사회', '수학', '과학', '실과', '체육', '음악', '미술', '영어'];
 
 const NEWSPAPER_STYLES = [
@@ -870,9 +870,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast, onClassroo
           if(cached?.timestamp && Date.now()-cached.timestamp<24*60*60*1000)data=cached.data;
         } catch { /* Browser session storage may be unavailable. */ }
         if(!data) {
-          const response = await fetch(SCHOOL_API_BASE + '/api/schools?name=' + encodeURIComponent(query), { signal: controller.signal });
-          if (!response.ok) throw new Error('학교 검색 서버 응답 오류 (' + response.status + ')');
-          data = await response.json();
+          data = await searchSchoolsFirebase(query,controller.signal);
           if(Array.isArray(data.schools))try {
             sessionStorage.setItem(cacheKey,JSON.stringify({timestamp:Date.now(),data}));
           } catch { /* Cache miss next time. */ }
