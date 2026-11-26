@@ -174,18 +174,21 @@ export async function createPersonalNewspapers(
   const ownerRef = doc(ctx.db, 'teachers', ctx.uid);
   const receiptRef = doc(ctx.db, 'teachers', ctx.uid, 'creationRequests', requestId);
 
-  // Prepare IDs and codes outside runTransaction: retry callbacks must not
-  // generate new random data or trigger side effects.
-  const planned: Array<{id:string;code:string}> = [];
-  const reserved = new Set<string>();
-  while(planned.length<count){
-    const code=fourDigitCode();
-    if(reserved.has(code))continue;
-    reserved.add(code);
-    planned.push({id:doc(newspaperCollection(ctx)).id,code});
-  }
-
-  const result = await runTransaction(ctx.db, async (transaction: Transaction) => {
+  // Random four-digit codes may collide with older groups. Retry with a fresh
+  // candidate set while retaining the original idempotency request receipt.
+  // All random values are generated OUTSIDE the transaction callback.
+  let result: Array<{id:string;code:string;title:string}>|null=null;
+  for(let attempt=0;attempt<8;attempt++){
+    const planned: Array<{id:string;code:string}> = [];
+    const reserved = new Set<string>();
+    while(planned.length<count){
+      const code=fourDigitCode();
+      if(reserved.has(code))continue;
+      reserved.add(code);
+      planned.push({id:doc(newspaperCollection(ctx)).id,code});
+    }
+    try{
+      result = await runTransaction(ctx.db, async (transaction: Transaction) => {
     const receipt = await transaction.get(receiptRef);
     if (receipt.exists()) {
       const saved = receipt.data();
@@ -251,7 +254,14 @@ export async function createPersonalNewspapers(
       count, items, createdAt:serverTimestamp()
     });
     return items;
-  });
+      });
+      break;
+    }catch(error:any){
+      if(String(error?.message||'').includes('이미 발급된 신문사 코드와 충돌했습니다') && attempt<7)continue;
+      throw error;
+    }
+  }
+  if(!result)throw Error('사용 가능한 신문사 코드를 발급하지 못했습니다.');
   // Receipt already existed -> no new documents created.
   return result.map(item => ({
     ...draft, ...item, teacherId:ctx.uid, status:'WRITING' as const
