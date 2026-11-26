@@ -3,6 +3,7 @@ import type {EditorialSnapshot} from './lib/personalEditorial';
 import type {ArticleChart} from './lib/personalArticleCharts';
 import {mapPositions,type ArticleImagePosition} from './lib/articleImagePositions';
 import ArticleVisualBody from './ArticleVisualBody';
+import {applyTypoPatches} from './lib/editorProofs';
 import {preparePrintableNewspaper} from './lib/personalPrint';
 
 export type NewspaperPaperSize='A4'|'A3';
@@ -40,10 +41,12 @@ export default function PersonalPrintablePage({data,photos,charts={},imagePositi
         className="wepress-print-tile"
         style={{left:story.x+'%',top:story.y+'%',
           width:story.width+'%',height:story.height+'%',
-          fontSize:story.fontSize+'pt'}}>
+          fontSize:story.fontSize+'pt',
+          color:data.design.ink?.[story.id]||'#111827',
+          fontFamily:data.design.faces?.[story.id]||'serif'}}>
         <h2>{story.title}</h2>
         {story.subtitle&&<p className="wepress-print-subtitle">{story.subtitle}</p>}
-        <ArticleVisualBody body={story.content}
+        <ArticleVisualBody body={applyTypoPatches(story.content,data.design.proofs?.[story.id])}
           visuals={[
             ...(story.photo?[{key:'photo',src:story.photo,title:story.title+' 사진'}]:[]),
             ...(charts[story.id]||[]).map(chart=>({key:chart.id,src:chart.imageData,title:chart.title}))
