@@ -528,12 +528,15 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             <p className="whitespace-pre-wrap text-xs text-amber-950">{editorRevision.message}</p>
             <p className="text-xs text-stone-700">원고를 수정하거나 이미지 위치를 조정하고 기사를 다시 제출하면 요청이 완료로 표시됩니다.</p>
           </div>}
-          <label className="block text-sm font-bold text-slate-800">기사 본문
-            <textarea value={content} disabled={published||revoked||busy} onChange={e=>{setContent(e.target.value);markDirty();}} rows={13}
-              className="mt-1 block w-full rounded-xl border border-slate-300 p-3 text-sm leading-relaxed"
+          <div className="grid xl:grid-cols-2 gap-4 items-start">
+            <div className="min-w-0">
+              <label className="block text-sm font-bold text-slate-800">기사 본문
+            <textarea value={content} disabled={published||revoked||busy} onChange={e=>{setContent(e.target.value);markDirty();}} rows={20}
+              className="mt-1 block w-full rounded-xl border border-slate-300 p-3 text-sm leading-relaxed min-h-[28rem]"
               placeholder="자신의 기사를 작성하세요"/>
           </label>
-          <section className="mt-4 rounded-xl border border-amber-200 bg-[#f5eedb] p-4 space-y-2" aria-label="기사 이미지 배치 미리보기">
+            </div>
+          <section className="rounded-xl border border-amber-200 bg-[#f5eedb] p-4 space-y-2 max-h-[75vh] overflow-y-auto" aria-label="기사 이미지 배치 미리보기">
             <h3 className="font-bold text-sm text-stone-900">기사 미리보기 · 사진 및 설문 이미지 배치</h3>
             <p className="text-xs text-stone-700">사진과 설문 이미지는 처음에는 기사 아래에 붙습니다.
               이미지를 잡아 문단 사이로 끌어다 놓으면 해당 위치로 옮겨지고 주변 글이 자동으로 배치됩니다.
@@ -546,6 +549,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
                 onPositionChange={position=>void updateImagePosition(position)}/>
             </div>
           </section>
+          </div>
           <div className="flex flex-wrap gap-2 items-center">
             <button type="button" disabled={busy||!title.trim()||published||revoked||!hydrated}
               onClick={()=>save(false)}
