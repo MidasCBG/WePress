@@ -324,6 +324,16 @@ export function validateClassFolder(year:unknown, grade:unknown, classNum:unknow
   if(!Number.isInteger(c)||c<1||c>99)throw Error('반은 1~99 사이의 숫자여야 합니다.');
   return {id:`${y}-g${g}-c${c}`,year:y,grade:g,classNum:c,label:`${y}학년도 · ${g}학년 ${c}반`};
 }
+/** A single teacher Firebase project can hold the same year/class from
+ * different schools without reusing a document or newspaper-code scope. */
+export function schoolClassFolderId(schoolId:string,year:number,grade:number,classNum:number){
+  if(!/^[A-Za-z0-9_-]{2,100}$/.test(schoolId))
+    throw Error('학교 식별자가 올바르지 않습니다.');
+  const base=validateClassFolder(year,grade,classNum);
+  const result=schoolId+'-'+base.id;
+  if(result.length>128)throw Error('학교 및 학급 식별자가 너무 깁니다.');
+  return result;
+}
 export async function listClassFolders(ctx:TeacherFirestore):Promise<ClassFolder[]> {
   const ref=collection(ctx.db,'teachers',ctx.uid,'classrooms');
   const snap=await getDocs(ref);
@@ -334,8 +344,16 @@ export async function addClassFolder(
   ctx:TeacherFirestore, year:unknown, grade:unknown, classNum:unknown, schoolId?:string
 ):Promise<ClassFolder> {
   const folder=validateClassFolder(year,grade,classNum);
-  if(schoolId)folder.schoolId=schoolId;
-  await setDoc(doc(ctx.db,'teachers',ctx.uid,'classrooms',folder.id),{
+  if(schoolId){
+    folder.schoolId=schoolId;
+    folder.id=schoolClassFolderId(schoolId,folder.year,folder.grade,folder.classNum);
+    folder.label=schoolId+' · '+folder.label;
+  }
+  const ref=doc(ctx.db,'teachers',ctx.uid,'classrooms',folder.id);
+  const previous=await getDocFromServer(ref);
+  if(previous.exists()&&previous.data().schoolId!==folder.schoolId)
+    throw Error('이미 다른 학교의 학급 보관함으로 등록된 식별자입니다.');
+  await setDoc(ref,{
     ...folder,updatedAt:serverTimestamp()
   },{merge:true});
   return folder;
