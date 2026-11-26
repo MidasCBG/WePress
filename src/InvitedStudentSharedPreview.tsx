@@ -1,8 +1,10 @@
 import React from 'react';
 import type {SharedPreview} from './lib/personalSharedPreview';
 import type {ArticleChart} from './lib/personalArticleCharts';
+import ArticleVisualBody from './ArticleVisualBody';
+import {mapPositions,type ArticleImagePosition} from './lib/articleImagePositions';
 
-export default function InvitedStudentSharedPreview({preview,charts={},published=false}:{preview:SharedPreview|null;charts?:Record<string,ArticleChart[]>;published?:boolean}){
+export default function InvitedStudentSharedPreview({preview,charts={},photos={},imagePositions={},published=false}:{preview:SharedPreview|null;charts?:Record<string,ArticleChart[]>;photos?:Record<string,string>;imagePositions?:Record<string,ArticleImagePosition[]>;published?:boolean}){
   const [currentPage,setCurrentPage]=React.useState(1);
   if(!preview)return null;
   const h=preview.masthead;
@@ -39,15 +41,13 @@ export default function InvitedStudentSharedPreview({preview,charts={},published
             <div className="p-1 whitespace-pre-wrap break-words overflow-hidden"
               style={{fontSize:Math.max(8,Math.min(18,preview.fonts[item.articleId||'']||11))+'px',lineHeight:1.35}}>
               {article?.subtitle&&<p className="italic font-bold">{article.subtitle}</p>}
-              {(charts[item.articleId||'']||[]).map((chart,index)=>({
-                ...chart,placement:preview.media?.[item.articleId||'']?.[chart.id]||
-                  {width:60,align:'left' as const,order:index}
-              })).sort((a,b)=>a.placement.order-b.placement.order).map(chart=>
-                <img key={chart.id} src={chart.imageData} alt={chart.title}
-                  style={{width:chart.placement.width+'%',float:chart.placement.align,
-                    margin:chart.placement.align==='left'?'0 6px 4px 0':'0 0 4px 6px'}}
-                  className="h-auto max-h-24 object-contain"/>)}
-              {article?.content}
+              <ArticleVisualBody body={article?.content||''} compact
+                visuals={[
+                  ...(photos[item.articleId||'']?[{key:'photo',src:photos[item.articleId||''],title:'기사 사진'}]:[]),
+                  ...(charts[item.articleId||'']||[]).map(chart=>({key:chart.id,src:chart.imageData,title:chart.title}))
+                ]}
+                positions={mapPositions(imagePositions[item.articleId||'']||[])}
+                widthStyles={preview.media?.[item.articleId||'']||{}}/>
               {article?.authorName&&<p className="text-[9px] text-right font-bold mt-1">
                 {article.authorName} 기자
               </p>}
