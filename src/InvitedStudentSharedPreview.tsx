@@ -3,11 +3,21 @@ import type {SharedPreview} from './lib/personalSharedPreview';
 import type {ArticleChart} from './lib/personalArticleCharts';
 
 export default function InvitedStudentSharedPreview({preview,charts={},published=false}:{preview:SharedPreview|null;charts?:Record<string,ArticleChart[]>;published?:boolean}){
+  const [currentPage,setCurrentPage]=React.useState(1);
   if(!preview)return null;
   const h=preview.masthead;
+  const pageItems=preview.slots?.length?preview.slots:preview.items;
+  const maxPage=Math.max(1,...pageItems.map(item=>item.page||1));
   return <section className="mt-5 border-t border-slate-200 pt-5 space-y-2">
     <h2 className="font-extrabold text-sm text-indigo-950">함께 보는 신문 편집 화면</h2>
     <p className="text-xs text-slate-600">편집장이 [저장 및 공유]를 누른 최종 배치를 보여줍니다. 편집 중에는 이전에 저장한 신문을 유지하고, 저장이 끝나면 자동으로 갱신됩니다.</p>
+    <div className="flex flex-wrap justify-center gap-2">
+      {Array.from({length:maxPage},(_,index)=>index+1).map(page=>
+        <button type="button" key={page} onClick={()=>setCurrentPage(page)}
+          className={'rounded-lg px-3 py-1.5 text-xs border font-bold '+(currentPage===page?'bg-indigo-900 text-white':'bg-white')}>
+          {page}면
+        </button>)}
+    </div>
     <div className={"relative mx-auto w-full max-w-lg aspect-[1/1.414] border border-stone-400 shadow-sm overflow-hidden "+(h.background==="#f8f3e8"?"wepress-newsprint-sheet":"")}
       style={{background:h.background}}>
       <div className="absolute inset-x-0 top-0 px-[5%] pt-[4%] border-b-2"
@@ -21,7 +31,7 @@ export default function InvitedStudentSharedPreview({preview,charts={},published
         <p className="text-[9px] mt-2">{h.date&&'발간일 '+h.date}{h.publishers&&' · 발간 '+h.publishers}</p>
       </div>
       <div className="absolute left-[3%] right-[3%] top-[25%] bottom-[2%]">
-        {(preview.slots?.length?preview.slots:preview.items).map(item=>{
+        {pageItems.filter(item=>(item.page||1)===currentPage).map(item=>{
           const article=preview.articles.find(a=>a.id===item.articleId);
           return <div key={'slotId' in item?item.slotId:item.articleId} className="absolute overflow-hidden border border-stone-300 bg-white/90"
             style={{left:item.x+'%',top:item.y+'%',width:item.width+'%',height:item.height+'%'}}>
