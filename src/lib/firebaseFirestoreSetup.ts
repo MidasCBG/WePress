@@ -325,6 +325,26 @@ service cloud.firestore {
         // internal codes, private memos and class/editorial metadata.
         allow get, list, write: if teacher();
 
+        // Student article survey result images: each student can only change
+        // their own document; all members of the same newspaper may view them.
+        match /articleCharts/{studentUid} {
+          allow get, list: if teacher() || hasPaperAccess(paperId);
+          allow create, update: if teacher() || (
+            hasPaperAccess(paperId) && paperEditable(paperId)
+            && studentUid == request.auth.uid
+            && request.resource.data.keys().hasOnly(['authorUid','charts','updatedAt'])
+            && request.resource.data.authorUid == request.auth.uid
+            && request.resource.data.charts is list
+            && request.resource.data.charts.size() >= 1
+            && request.resource.data.charts.size() <= 4
+            && request.resource.data.updatedAt == request.time
+          );
+          allow delete: if teacher() || (
+            hasPaperAccess(paperId) && paperEditable(paperId)
+            && studentUid == request.auth.uid
+          );
+        }
+
         match /articleImages/{studentUid} {
           allow get: if teacher() || (hasPaperAccess(paperId) && studentUid == request.auth.uid);
           allow list: if teacher();
