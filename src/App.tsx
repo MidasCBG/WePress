@@ -348,8 +348,14 @@ export default function App() {
   },[session?.role,session?.studentToken,session?.newspaperId]);
 
   // 화면 전환 상태
-  const [activeTab, setActiveTab] = useState('WRITE'); // 학생용: 'WRITE' | 'EDIT'
-  const [selectedNewspaperId, setSelectedNewspaperId] = useState(null);
+  const [activeTab, setActiveTab] = useState(() =>
+    window.history.state?.wepressNav?.role==='STUDENT' &&
+    window.history.state.wepressNav.activeTab==='EDIT' ? 'EDIT' : 'WRITE'
+  ); // 학생용: 'WRITE' | 'EDIT'
+  const [selectedNewspaperId, setSelectedNewspaperId] = useState(() =>
+    window.history.state?.wepressNav?.role==='TEACHER' && session?.role==='TEACHER'
+      ? window.history.state.wepressNav.teacherPaperId||null : null
+  );
   const navigationReplayRef = useRef(false);
   const sessionRef = useRef(session);
   const lastAuthorizedSessionRef = useRef(session);
