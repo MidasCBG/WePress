@@ -1,14 +1,16 @@
 import React from 'react';
 import type {EditorialSnapshot} from './lib/personalEditorial';
 import type {ArticleChart} from './lib/personalArticleCharts';
+import {mapPositions,type ArticleImagePosition} from './lib/articleImagePositions';
+import ArticleVisualBody from './ArticleVisualBody';
 import {preparePrintableNewspaper} from './lib/personalPrint';
 
 export type NewspaperPaperSize='A4'|'A3';
 export const PAPER_DIMENSIONS={A4:{widthMm:210,heightMm:297},A3:{widthMm:297,heightMm:420}} as const;
 export const PAPER_EXPORT_DPI=300;
 
-export default function PersonalPrintablePage({data,photos,charts={},reporterNames={},paperSize='A4'}:{
-  data:EditorialSnapshot;photos:Record<string,string>;charts?:Record<string,ArticleChart[]>;reporterNames?:Record<string,string>;paperSize?:NewspaperPaperSize;
+export default function PersonalPrintablePage({data,photos,charts={},imagePositions={},reporterNames={},paperSize='A4'}:{
+  data:EditorialSnapshot;photos:Record<string,string>;charts?:Record<string,ArticleChart[]>;imagePositions?:Record<string,ArticleImagePosition[]>;reporterNames?:Record<string,string>;paperSize?:NewspaperPaperSize;
 }){
   const model=preparePrintableNewspaper(data,photos);
   const header=data.design.masthead;
@@ -41,20 +43,13 @@ export default function PersonalPrintablePage({data,photos,charts={},reporterNam
           fontSize:story.fontSize+'pt'}}>
         <h2>{story.title}</h2>
         {story.subtitle&&<p className="wepress-print-subtitle">{story.subtitle}</p>}
-        {[
-          ...(story.photo?[{key:'photo',src:story.photo,title:story.title+' 사진'}]:[]),
-          ...(charts[story.id]||[]).map(chart=>({key:chart.id,src:chart.imageData,title:chart.title}))
-        ].map((image,index)=>({
-          ...image,
-          placement:data.design.media?.[story.id]?.[image.key]||
-            {width:60,align:'left' as const,order:index}
-        })).sort((a,b)=>a.placement.order-b.placement.order).map(image=>
-          <img key={image.key} src={image.src} alt={image.title}
-            className="wepress-print-photo"
-            style={{width:image.placement.width+'%',float:image.placement.align,
-              margin:image.placement.align==='left'?'1mm 2mm 1mm 0':'1mm 0 1mm 2mm'}}/>
-        )}
-        <p className="wepress-print-copy">{story.content}</p>
+        <ArticleVisualBody body={story.content}
+          visuals={[
+            ...(story.photo?[{key:'photo',src:story.photo,title:story.title+' 사진'}]:[]),
+            ...(charts[story.id]||[]).map(chart=>({key:chart.id,src:chart.imageData,title:chart.title}))
+          ]}
+          positions={mapPositions(imagePositions[story.id]||[])}
+          widthStyles={data.design.media?.[story.id]||{}}/>
         {reporterNames[story.authorUid]&&<p className="wepress-print-reporter">
           {reporterNames[story.authorUid]} 기자
         </p>}
