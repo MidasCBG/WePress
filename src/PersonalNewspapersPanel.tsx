@@ -38,6 +38,11 @@ export default function PersonalNewspapersPanel({
   const [joinCheckResult,setJoinCheckResult]=useState<Record<string,string>>({});
   const [reviewPaper,setReviewPaper]=useState<PersonalNewspaper|null>(null);
   const pendingRef=useRef<string|null>(null);
+  // Parent toast callbacks may be recreated every render; they must not
+  // restart the teacher's Firestore loading effect or flicker action buttons.
+  const toastRef=useRef(showToast);
+  toastRef.current=showToast;
+  const refreshSeqRef=useRef(0);
   const connect=useCallback(async()=>{
     const connection=getFirebaseConnection(session.userId);
     if(!connection||connection.status!=='READY')
@@ -47,21 +52,28 @@ export default function PersonalNewspapersPanel({
     return connectTeacherFirestore(connection,session.googleCredential,session.googleEmail);
   },[session.userId,session.googleCredential,session.googleEmail]);
   const refresh=useCallback(async()=>{
+    const seq=++refreshSeqRef.current;
     setBusy(true);
     try{
       const ctx=await connect();
       const [allPapers,allFolders]=await Promise.all([listPersonalNewspapers(ctx),listClassFolders(ctx)]);
+      // Ignore older requests that completed after a newer refresh.
+      if(seq!==refreshSeqRef.current)return;
       setPapers(allPapers.filter(x=>x.schoolId===session.schoolId));
       setFolders(allFolders);
       setSelectedFolder(previous=>allFolders.some(x=>x.id===previous)?previous:(allFolders[0]?.id||''));
       setReady(true);
     }catch(e:any){
+      if(seq!==refreshSeqRef.current)return;
       setReady(false);
-      showToast('개인 저장 공간 확인 실패: '+e.message,'error');
-    }finally{setBusy(false);}
-  },[connect,session.schoolId,showToast]);
+      toastRef.current('개인 저장 공간 확인 실패: '+e.message,'error');
+    }finally{
+      if(seq===refreshSeqRef.current)setBusy(false);
+    }
+  },[connect,session.schoolId]);
   useEffect(()=>{
     if(getFirebaseConnection(session.userId)?.status==='READY')void refresh();
+    return ()=>{refreshSeqRef.current++;};
   },[refresh,session.userId]);
   const verifyJoin=async(paper:PersonalNewspaper)=>{
     if(joinCheckBusy)return;
@@ -134,7 +146,7 @@ export default function PersonalNewspapersPanel({
         <span className="text-[10px] bg-amber-100 text-amber-900 px-2 py-1 rounded-full">교사 전용</span>
       </div>
       <p className="text-xs text-slate-600 leading-relaxed">
-        학생은 학교·학년·반을 선택하고 이름을 입력해 학급에 들어옵니다. 모둠별 4자리 코드만 안내하거나 1인 1신문으로 일괄 배정하세요.
+        이 영역에서 학급에 필요한 모둠 신문사를 생성합니다. ‘생성할 신문사 수’는 새로 만드는 신문사의 개수이며, 기존 신문사는 유지됩니다. 학생은 학교·학년·반·이름으로 입장한 뒤 모둠별 4자리 코드를 사용하거나 1인 1신문을 배정받습니다.
       </p>
       <div className="flex flex-wrap gap-2 items-center">
         <button type="button" disabled={busy} onClick={refresh}
@@ -149,14 +161,14 @@ export default function PersonalNewspapersPanel({
           </select>
         </label>
         <label className="text-xs text-slate-700 font-bold">
-          추가 수
+          생성할 신문사 수
           <input type="number" min="1" max="20" value={count} disabled={busy}
             onChange={e=>{setCount(e.target.value);pendingRef.current=null;}}
             className="ml-2 w-16 border border-slate-300 rounded-lg px-2 py-2"/>
         </label>
         <button type="button" disabled={busy} onClick={create}
           className="inline-flex gap-1 items-center rounded-lg bg-indigo-800 text-white px-3 py-2 text-xs font-bold disabled:opacity-40">
-          <Plus className="w-4 h-4"/> 개인 보관함에 추가
+          <Plus className="w-4 h-4"/> 선택 학급에 신문사 만들기
         </button>
       </div>
       {folders.some(folder=>folder.id===selectedFolder)&&<TeacherClassLobby key={selectedFolder} session={session} folder={folders.find(folder=>folder.id===selectedFolder)!} papers={papers.filter(p=>p.classFolderId===selectedFolder)} refreshPapers={refresh} showToast={showToast}/>} 
