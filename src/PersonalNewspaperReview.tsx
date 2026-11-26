@@ -8,7 +8,7 @@ import {getFirebaseConnection} from './lib/firebaseProvisioning';
 import {listStudentInvitations,revokeStudentInvitation,type TeacherInvitationRecord} from './lib/personalInvitations';
 import PersonalSurveysPanel from './PersonalSurveysPanel';
 import PersonalPageCanvas from './PersonalPageCanvas';
-import PersonalPrintablePage,{personalPrintableCss} from './PersonalPrintablePage';
+import PersonalPrintablePage,{personalPrintableCss,PAPER_DIMENSIONS,PAPER_EXPORT_DPI,type NewspaperPaperSize} from './PersonalPrintablePage';
 import {preparePrintableNewspaper} from './lib/personalPrint';
 import {inspectRenderedNewspaper,printOverflowMessage,type PrintOverflowReport} from './lib/personalPrintPreflight';
 import {defaultDesign,compressMastheadLogo,type NewspaperDesign} from './lib/personalDesign';
@@ -31,6 +31,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const [data,setData]=useState<EditorialSnapshot|null>(null);
   const [photos,setPhotos]=useState<Record<string,string>>({});
   const [printMode,setPrintMode]=useState<'page'|'articles'>('page');
+  const [paperSize,setPaperSize]=useState<NewspaperPaperSize>('A4');
   const [printBusy,setPrintBusy]=useState(false);
   const [measuringPrint,setMeasuringPrint]=useState(false);
   const [exportingImage,setExportingImage]=useState(false);
@@ -302,7 +303,8 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     if(!data||busy||changed||remoteUpdate||printBusy)return;
     setPrintBusy(true);setError('');
     try{
-      // Mount the exact 210mm print page off-screen to get real line wrapping.
+      // Mount the saved page off-screen at its A4 layout size, optionally
+      // scaled to A3 without changing story slots or line wrapping.
       flushSync(()=>{
         setPrintMode(mode);
         setMeasuringPrint(mode==='page');
@@ -359,19 +361,19 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         if(!window.confirm(printOverflowMessage(report)+
           '\\n\\n잘린 글자는 이미지에도 포함되지 않습니다. 그래도 저장하시겠습니까?'))return;
       }
-      // Capture the saved A4 page directly. No extra server/Drive usage.
-      // 2x pixels yields approximately 1588×2244 on a 96dpi browser.
-      const options={pixelRatio:2,backgroundColor:'#ffffff',cacheBust:false};
+      // 300 dpi at the real paper size: A4 ≈ 2480×3508 px;
+      // A3 ≈ 3508×4961 px. Browser-only export; no cloud upload.
+      const options={pixelRatio:PAPER_EXPORT_DPI/96,backgroundColor:'#ffffff',cacheBust:false,skipAutoScale:true};
       const url=format==='jpg'?await toJpeg(sheet,{...options,quality:0.94}):await toPng(sheet,options);
       const link=document.createElement('a');
       const safeName=(data.design.masthead.paperTitle||data.title||paper.title||'WePress-신문')
         .replace(/[\\/:*?"<>|\\u0000-\\u001f]/g,'_').slice(0,80);
       link.href=url;
-      link.download=safeName+'.'+format;
+      link.download=safeName+'-'+paperSize+'-300dpi.'+format;
       document.body.appendChild(link);
       link.click();
       link.remove();
-      showToast(format.toUpperCase()+' 이미지가 내 컴퓨터에 저장되었습니다.','success');
+      showToast(paperSize+' · 300dpi '+format.toUpperCase()+' 이미지가 내 컴퓨터에 저장되었습니다.','success');
     }catch(e:any){setError('이미지 저장 실패: '+(e?.message||'브라우저 이미지 변환 오류'));}
     finally{
       setExportingImage(false);
@@ -415,6 +417,15 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
             (sharing?'border-emerald-300 bg-emerald-50 text-emerald-900':'border-indigo-200')}>
           {sharing?'친구들과 공유 중 · 종료':'친구들과 지면 공유'}
         </button>
+        <label className="inline-flex items-center gap-2 rounded-lg border border-indigo-200 bg-white px-3 py-2 text-xs font-bold text-indigo-950">
+          인쇄·저장 용지
+          <select aria-label="신문 인쇄 및 저장 용지 크기" value={paperSize}
+            disabled={printBusy} onChange={e=>setPaperSize(e.target.value as NewspaperPaperSize)}
+            className="bg-white text-xs font-bold focus:outline-none">
+            <option value="A4">A4 · 210×297mm</option>
+            <option value="A3">A3 · 297×420mm</option>
+          </select>
+        </label>
         <button type="button" disabled={!data||busy||changed||remoteUpdate||printBusy||!printModel?.stories.length}
           onClick={()=>void requestPrint('page')}
           className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold flex items-center gap-1 disabled:opacity-40">
@@ -438,7 +449,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         <button type="button" onClick={onClose} className="rounded-lg border px-3 py-2 text-xs">닫기</button>
       </div>
     </div>
-    <p className="text-[11px] text-slate-600">PDF는 인쇄 화면에서 PDF 저장을 선택하세요. JPG·PNG는 A4 신문 지면을 고화질 이미지로 변환하여 이 컴퓨터에 저장합니다. 신문사 데이터나 교사 Drive 사용량은 증가하지 않습니다.</p>
+    <p className="text-[11px] text-slate-600">A4/A3 용지를 선택한 뒤 PDF는 인쇄 화면에서 PDF 저장을 선택하세요. JPG·PNG는 선택한 신문 지면을 300dpi 고해상도 이미지로 변환하여 이 컴퓨터에 저장합니다. 신문사 데이터나 교사 Drive 사용량은 증가하지 않습니다.</p>
     {error&&<p role="alert" className="p-3 text-xs rounded-lg bg-red-50 text-red-800">{error} 필요하면 새로고침 후 다시 확인해 주세요.</p>}
     {printModel&&printModel.possibleOverflowIds.length>0&&<p role="status"
       className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
@@ -695,11 +706,12 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       </div>
     </>}
     <style>{`${personalPrintableCss}
+      @page { size: ${paperSize} portrait; margin: 0; }
       @media screen {
         #wepress-personal-print { display: none !important; }
         #wepress-personal-print.wepress-print-measure {
           display: block !important; visibility: hidden !important;
-          position: fixed !important; width: 210mm !important;
+          position: fixed !important; width: ${PAPER_DIMENSIONS[paperSize].widthMm}mm !important;
           top: 0 !important; left: -15000px !important;
           pointer-events: none !important; opacity: 0 !important;
         }
@@ -714,7 +726,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         }
         #wepress-personal-print {
           display: block !important; position: absolute; top: 0; left: 0;
-          width: 210mm; color: #111; background: white;
+          width: ${PAPER_DIMENSIONS[paperSize].widthMm}mm; color: #111; background: white;
         }
         #wepress-personal-print .paper-articles {
           padding: 0 16mm 16mm; display: block;
@@ -732,7 +744,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     `}</style>
     {data&&<div id="wepress-personal-print" aria-hidden="true"
       className={'text-stone-950 '+(measuringPrint?'wepress-print-measure':'')+(exportingImage?' wepress-print-export':'')}>
-      {printMode==='page'?<PersonalPrintablePage data={data} photos={photos}/>:<>
+      {printMode==='page'?<PersonalPrintablePage data={data} photos={photos} paperSize={paperSize}/>:<>
       <header className="article-print-header border-b-4 border-stone-800 pb-3 mb-5">
         <div className="flex items-center justify-center gap-3">
           {data.design.masthead.logoDataUrl&&<img src={data.design.masthead.logoDataUrl} alt="신문 마크"
