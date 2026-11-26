@@ -1,5 +1,8 @@
 import React,{useEffect,useState} from 'react';
 import App from './App';
+import {getApps} from 'firebase/app';
+import {getAuth,signOut} from 'firebase/auth';
+import {preLobbyStudentApp} from './lib/firebaseClassDirectory';
 import ClassroomStudentLobby from './ClassroomStudentLobby';
 import {enterPreLobby,type PreLobbyIdentity} from './lib/preClassLobby';
 
@@ -50,8 +53,14 @@ export default function ClassroomEntry(){
       window.removeEventListener('wepress:navigate',sync);
     };
   },[]);
-  const leave=()=>{
+  const leave=async()=>{
+    // Explicitly leaving (unlike closing the browser) ends the saved identity.
+    // Shared Chromebooks can then be used by another student of the same class.
     localStorage.removeItem(SESSION_KEY);
+    try{
+      const apps=[preLobbyStudentApp(),...getApps().filter(a=>a.name.startsWith('wepress-class-student-'))];
+      await Promise.all(apps.map(a=>signOut(getAuth(a))));
+    }catch{ /* UI still returns home; Firebase guards any remaining session. */ }
     setJoined(null);
     navigateClassroom('#/home');
   };
