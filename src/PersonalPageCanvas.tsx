@@ -131,8 +131,11 @@ export default function PersonalPageCanvas({articles,slots,photos,charts={},onCh
                     if(disabled||!onMediaChange||!item.articleId)return;
                     const source=e.dataTransfer.getData('application/x-wepress-media');
                     if(!source||source===media.key)return;
+                    const sourceIndex=source==='photo'?0:
+                      (photos[item.articleId]?1:0)+
+                      Math.max(0,(charts[item.articleId]||[]).findIndex(chart=>chart.id===source));
                     const sourcePlacement=design.media?.[item.articleId]?.[source]||
-                      {width:60,align:'left' as const,order:0};
+                      {width:60,align:'left' as const,order:sourceIndex};
                     onMediaChange(item.articleId,source,{...sourcePlacement,order:media.placement.order});
                     onMediaChange(item.articleId,media.key,{...media.placement,order:sourcePlacement.order});
                   }}
