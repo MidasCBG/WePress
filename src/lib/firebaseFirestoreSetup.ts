@@ -4,12 +4,13 @@
  */
 import type { FirebaseConnection } from './firebaseProvisioning';
 import { connectTeacherFirestore, verifyPersonalFirestoreWrites } from './personalFirestore';
+import {doc,setDoc,serverTimestamp} from 'firebase/firestore';
 
 export function ownerPinnedRules(uid: string): string {
   if (!/^[A-Za-z0-9:_-]{1,128}$/.test(uid)) throw Error('잘못된 Firebase 사용자 식별자입니다.');
   return `rules_version = '2';
 // WEPRESS_OWNER_UID:${uid}
-// WEPRESS_RULES_V2: invitation-scoped anonymous students
+// WEPRESS_RULES_V3: teacher-approved classroom members
 service cloud.firestore {
   match /databases/{database}/documents {
     function teacher() {
@@ -549,6 +550,12 @@ export async function preparePersonalFirestore(args:{
     ]);
     progress('교사 본인에게만 접근을 허용하는 보안 규칙 적용');
     await releaseRules(token,connection.projectId,ctx.uid);
+    // A teacher-only marker allows the classroom UI to refuse student
+    // onboarding until the stricter approved-only rules have really been
+    // published to the teacher's project.
+    await setDoc(doc(ctx.db,'teachers',ctx.uid,'securityStatus','rules'),{
+      version:3,updatedAt:serverTimestamp()
+    },{merge:true});
     progress('실제 쓰기·읽기 및 임시 데이터 삭제 확인');
     await Promise.race([
       verifyPersonalFirestoreWrites(ctx),
