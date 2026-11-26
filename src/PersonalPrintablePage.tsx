@@ -7,8 +7,8 @@ export type NewspaperPaperSize='A4'|'A3';
 export const PAPER_DIMENSIONS={A4:{widthMm:210,heightMm:297},A3:{widthMm:297,heightMm:420}} as const;
 export const PAPER_EXPORT_DPI=300;
 
-export default function PersonalPrintablePage({data,photos,charts={},paperSize='A4'}:{
-  data:EditorialSnapshot;photos:Record<string,string>;charts?:Record<string,ArticleChart[]>;paperSize?:NewspaperPaperSize;
+export default function PersonalPrintablePage({data,photos,charts={},reporterNames={},paperSize='A4'}:{
+  data:EditorialSnapshot;photos:Record<string,string>;charts?:Record<string,ArticleChart[]>;reporterNames?:Record<string,string>;paperSize?:NewspaperPaperSize;
 }){
   const model=preparePrintableNewspaper(data,photos);
   const header=data.design.masthead;
@@ -53,6 +53,9 @@ export default function PersonalPrintablePage({data,photos,charts={},paperSize='
               margin:image.placement.align==='left'?'1mm 2mm 1mm 0':'1mm 0 1mm 2mm'}}/>
         )}
         <p className="wepress-print-copy">{story.content}</p>
+        {reporterNames[story.authorUid]&&<p className="wepress-print-reporter">
+          {reporterNames[story.authorUid]} 기자
+        </p>}
       </article>)}
       {model.slots.filter(slot=>!model.stories.some(story=>story.slotId===slot.slotId))
         .map(slot=><div key={slot.slotId}
@@ -104,6 +107,7 @@ export const personalPrintableCss=`
   .wepress-print-photo { max-width: 100%; max-height: 38%; display: block;
     margin: 1mm auto 2mm; object-fit: contain; }
   .wepress-print-copy { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+  .wepress-print-reporter {font-size:9pt;font-weight:700;text-align:right;margin:2mm 0 0;}
   .wepress-print-empty { position: absolute; box-sizing: border-box;
     border: 0.25mm dashed #ddd; }
   .wepress-print-footer { position: absolute; bottom: 3mm;
