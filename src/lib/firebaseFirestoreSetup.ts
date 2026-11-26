@@ -489,11 +489,22 @@ export async function preparePersonalFirestore(args:{
     await ensureGoogleAuthProvider(token,connection.projectId);
     progress('학생용 익명 인증 준비');
     await ensureAnonymousAuthProvider(token,connection.projectId);
-    const ctx=await connectTeacherFirestore(connection,args.googleIdToken,args.email);
+    progress('교사 개인 Firebase 계정 인증');
+    const ctx=await Promise.race([
+      connectTeacherFirestore(connection,args.googleIdToken,args.email),
+      new Promise<never>((_,reject)=>setTimeout(()=>reject(
+        Error('Firebase 교사 인증이 30초 이상 응답하지 않습니다. Authentication 로그인 제공업체 및 허용된 OAuth 클라이언트 ID를 확인해 주세요.')
+      ),30000))
+    ]);
     progress('교사 본인에게만 접근을 허용하는 보안 규칙 적용');
     await releaseRules(token,connection.projectId,ctx.uid);
     progress('실제 쓰기·읽기 및 임시 데이터 삭제 확인');
-    await verifyPersonalFirestoreWrites(ctx);
+    await Promise.race([
+      verifyPersonalFirestoreWrites(ctx),
+      new Promise<never>((_,reject)=>setTimeout(()=>reject(
+        Error('Firestore 쓰기·읽기·삭제 검증이 30초 이상 끝나지 않았습니다. 데이터베이스 생성 여부 및 보안 규칙을 확인해 주세요.')
+      ),30000))
+    ]);
     progress('개인 저장 공간 초기화 완료');
     return {projectId:connection.projectId,uid:ctx.uid};
   }finally{
