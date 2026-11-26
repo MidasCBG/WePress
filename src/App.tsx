@@ -3546,161 +3546,116 @@ function StudentArticleWriter({ session, newspaper, db, setDb, isLocked, showToa
 // 10. 설문 생성 카드 & 학생 설문 응답 모달 (요구사항 4장)
 // ============================================================================
 
+
 function SurveyCreatorCard({ session, newspaper, onCreateSurvey, onCancel }) {
-  const [title, setTitle] = useState('');
-  const [scopeType, setScopeType] = useState('CLASS'); // 'SCHOOL' | 'GRADE' | 'CLASS'
-  const [targetGrade, setTargetGrade] = useState(session.grade);
-  const [targetClass, setTargetClass] = useState(session.classNum);
-  const [qText, setQText] = useState('');
-  const [qType, setQType] = useState('SINGLE');
-  const [options, setOptions] = useState(['찬성한다', '반대한다', '잘 모르겠다']);
-
-  const handleSubmit = (e) => {
+  const [title,setTitle] = useState('');
+  const [scopeType,setScopeType] = useState('CLASS');
+  const [targetGrade,setTargetGrade] = useState(Number(session.grade)||6);
+  const [targetClass,setTargetClass] = useState(Number(session.classNum)||1);
+  const newQuestion=()=>({id:'Q-'+crypto.randomUUID(),text:'',type:'SINGLE',required:true,maxSelect:2,options:['',''],responses:[0,0],textResponses:[]});
+  const [questions,setQuestions] = useState(()=>[newQuestion()]);
+  const updateQuestion=(id,patch)=>setQuestions(prev=>prev.map(q=>q.id===id?{...q,...patch}:q));
+  const send=e=>{
     e.preventDefault();
-    if (!title.trim() || !qText.trim()) return;
-    const newSrv = {
-      id: 'SRV-' + Date.now(),
-      schoolId: session.schoolId,
-      creatorId: session.userId,
-      creatorName: session.name,
-      newspaperId: newspaper.id,
-      title: title.trim(),
-      scopeType,
-      targetGrade: Number(targetGrade),
-      targetClass: Number(targetClass),
-      status: 'OPEN',
-      respondedStudentIds: [],
-      questions: [
-        {
-          id: 'Q-' + Date.now(),
-          type: qType,
-          text: qText.trim(),
-          required: true,
-          maxSelect: qType === 'MULTIPLE' ? 2 : 1,
-          options: qType === 'TEXT' ? [] : options.filter((o) => o.trim()),
-          responses: options.map(() => 0),
-          textResponses: [],
-        },
-      ],
-    };
-    onCreateSurvey(newSrv);
+    const name=title.trim();
+    if(!name) return;
+    const cleaned=questions.map(q=>({
+      ...q,text:q.text.trim(),
+      options:q.type==='TEXT'?[]:q.options.map(x=>x.trim()).filter(Boolean),
+      responses:q.type==='TEXT'?[]:q.options.map(x=>x.trim()).filter(Boolean).map(()=>0),
+      textResponses:[]
+    }));
+    if(cleaned.some(q=>!q.text || (q.type!=='TEXT' && q.options.length<2))){
+      window.alert('질문 내용을 입력하고 객관식 문항에는 서로 다른 보기 2개 이상을 입력해 주세요.');
+      return;
+    }
+    if(cleaned.some(q=>q.type!=='TEXT' && new Set(q.options).size!==q.options.length)){
+      window.alert('같은 질문에 중복된 보기를 사용할 수 없습니다.');return;
+    }
+    onCreateSurvey({
+      id:'SRV-'+crypto.randomUUID(),schoolId:session.schoolId,creatorId:session.userId,
+      creatorName:session.name,newspaperId:newspaper.id,title:name,
+      scopeType,targetGrade:scopeType==='SCHOOL'?null:targetGrade,
+      targetClass:scopeType==='CLASS'?targetClass:null,
+      status:'OPEN',respondedStudentIds:[],questions:cleaned,createdAt:new Date().toISOString()
+    });
   };
-
   return (
-    <form
-      onSubmit={handleSubmit}
-      className="bg-amber-50 rounded-3xl border-2 border-amber-300 p-5 space-y-3 shadow-md"
-    >
-      <div className="flex items-center justify-between">
-        <h4 className="font-extrabold text-sm text-amber-950">새 설문 만들기</h4>
-        <button type="button" onClick={onCancel} className="text-amber-800">
-          <X className="w-4 h-4" />
+    <form onSubmit={send} className="bg-amber-50 rounded-3xl border-2 border-amber-300 p-5 space-y-4 shadow-md">
+      <div className="flex items-center justify-between gap-2">
+        <h4 className="font-extrabold text-sm text-amber-950">기사 자료 조사 · 설문 만들기</h4>
+        <button type="button" onClick={onCancel} aria-label="설문 작성 취소"><X className="w-4 h-4"/></button>
+      </div>
+      <label className="block text-xs font-bold text-amber-900">설문 제목
+        <input required maxLength={100} value={title} onChange={e=>setTitle(e.target.value)}
+          placeholder="예: 우리 반이 원하는 체육 활동" className="mt-1 w-full border border-amber-300 bg-white rounded-lg p-2"/>
+      </label>
+      <fieldset className="space-y-2">
+        <legend className="text-xs font-bold text-amber-900">설문 대상</legend>
+        <div className="grid grid-cols-3 gap-1">
+          {['CLASS','GRADE','SCHOOL'].map(scope=><button type="button" key={scope} onClick={()=>setScopeType(scope)}
+            className={`rounded-lg p-2 text-xs font-bold border ${scopeType===scope?'bg-stone-900 text-white':'bg-white text-stone-800'}`}>
+            {{CLASS:'학급',GRADE:'학년',SCHOOL:'학교'}[scope]}
+          </button>)}
+        </div>
+        {scopeType!=='SCHOOL' && <div className="flex gap-2">
+          <label className="text-xs flex-1">학년
+            <select value={targetGrade} onChange={e=>setTargetGrade(Number(e.target.value))}
+              className="block w-full p-2 border border-amber-300 rounded-lg bg-white">
+              {[1,2,3,4,5,6].map(n=><option key={n} value={n}>{n}학년</option>)}
+            </select>
+          </label>
+          {scopeType==='CLASS' && <label className="text-xs flex-1">반
+            <input type="number" min={1} max={99} value={targetClass}
+              onChange={e=>setTargetClass(Number(e.target.value))}
+              className="block w-full p-2 border border-amber-300 rounded-lg bg-white"/>
+          </label>}
+        </div>}
+      </fieldset>
+      <div className="space-y-3">
+        {questions.map((q,index)=><fieldset key={q.id} className="rounded-xl border border-amber-200 bg-white p-3 space-y-2">
+          <div className="flex justify-between items-center gap-2">
+            <legend className="text-xs font-bold">질문 {index+1}</legend>
+            <button type="button" disabled={questions.length===1} onClick={()=>setQuestions(prev=>prev.filter(x=>x.id!==q.id))}
+              className="text-xs text-red-700 disabled:opacity-30">질문 삭제</button>
+          </div>
+          <input required maxLength={300} value={q.text} onChange={e=>updateQuestion(q.id,{text:e.target.value})}
+            placeholder="질문을 입력하세요" className="w-full border border-slate-300 rounded-lg p-2 text-xs"/>
+          <div className="grid grid-cols-2 gap-2">
+            <select value={q.type} onChange={e=>updateQuestion(q.id,{type:e.target.value})}
+              aria-label={`질문 ${index+1} 형식`} className="border border-slate-300 rounded-lg p-2 text-xs">
+              <option value="SINGLE">객관식 단일 선택</option>
+              <option value="MULTIPLE">객관식 복수 선택</option>
+              <option value="TEXT">서술형 응답</option>
+            </select>
+            <label className="text-xs flex items-center gap-1">
+              <input type="checkbox" checked={q.required} onChange={e=>updateQuestion(q.id,{required:e.target.checked})}/> 필수 응답
+            </label>
+          </div>
+          {q.type==='MULTIPLE' && <label className="block text-xs">최대 선택 개수
+            <input type="number" min={1} max={Math.max(1,q.options.length)} value={q.maxSelect}
+              onChange={e=>updateQuestion(q.id,{maxSelect:Number(e.target.value)})}
+              className="ml-2 w-14 border rounded p-1"/>
+          </label>}
+          {q.type!=='TEXT' && <div className="space-y-1">
+            {q.options.map((option,i)=><div className="flex gap-1" key={i}>
+              <input value={option} onChange={e=>updateQuestion(q.id,{options:q.options.map((x,j)=>i===j?e.target.value:x)})}
+                placeholder={`보기 ${i+1}`} className="flex-1 min-w-0 border border-slate-200 rounded-lg p-2 text-xs"/>
+              <button type="button" aria-label={`보기 ${i+1} 삭제`} disabled={q.options.length<=2}
+                onClick={()=>updateQuestion(q.id,{options:q.options.filter((_,j)=>i!==j)})}
+                className="px-2 text-red-600 disabled:opacity-30">×</button>
+            </div>)}
+            <button type="button" disabled={q.options.length>=12}
+              onClick={()=>updateQuestion(q.id,{options:[...q.options,'']})}
+              className="text-xs font-bold text-indigo-700 disabled:opacity-40">+ 보기 추가</button>
+          </div>}
+        </fieldset>)}
+        <button type="button" disabled={questions.length>=15} onClick={()=>setQuestions(prev=>[...prev,newQuestion()])}
+          className="w-full border border-dashed border-amber-400 rounded-lg py-2 text-xs font-bold disabled:opacity-40">
+          + 질문 추가
         </button>
       </div>
-
-      <input
-        type="text"
-        required
-        value={title}
-        onChange={(e) => setTitle(e.target.value)}
-        placeholder="설문 주제 (예: 교실 놀이시간 개선)"
-        className="w-full px-3 py-2 rounded-xl border border-amber-300 bg-white text-xs"
-      />
-
-      <div>
-        <label className="block text-[11px] font-bold text-amber-900 mb-1">설문 대상 범위</label>
-        <div className="grid grid-cols-3 gap-1">
-          {[
-            { id: 'SCHOOL', label: '학교 전체' },
-            { id: 'GRADE', label: '지정 학년' },
-            { id: 'CLASS', label: '지정 학급' },
-          ].map((sc) => (
-            <button
-              type="button"
-              key={sc.id}
-              onClick={() => setScopeType(sc.id)}
-              className={`py-1.5 rounded-lg text-[11px] font-bold border ${
-                scopeType === sc.id
-                  ? 'bg-stone-900 text-white border-stone-900'
-                  : 'bg-white text-slate-700 border-amber-200'
-              }`}
-            >
-              {sc.label}
-            </button>
-          ))}
-        </div>
-        {scopeType !== 'SCHOOL' && (
-          <div className="flex gap-2 mt-2">
-            <select
-              value={targetGrade}
-              onChange={(e) => setTargetGrade(Number(e.target.value))}
-              className="flex-1 px-2 py-1.5 rounded-lg border border-amber-300 bg-white text-xs"
-            >
-              {[1, 2, 3, 4, 5, 6].map((g) => (
-                <option key={g} value={g}>{g}학년</option>
-              ))}
-            </select>
-            {scopeType === 'CLASS' && (
-              <select
-                value={targetClass}
-                onChange={(e) => setTargetClass(Number(e.target.value))}
-                className="flex-1 px-2 py-1.5 rounded-lg border border-amber-300 bg-white text-xs"
-              >
-                {[1, 2, 3, 4, 5, 6, 7, 8].map((c) => (
-                  <option key={c} value={c}>{c}반</option>
-                ))}
-              </select>
-            )}
-          </div>
-        )}
-      </div>
-
-      <div className="space-y-2 pt-1 border-t border-amber-200">
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] font-bold text-amber-900">질문 유형</span>
-          <select
-            value={qType}
-            onChange={(e) => setQType(e.target.value)}
-            className="text-[11px] px-2 py-1 rounded border border-amber-300 bg-white"
-          >
-            <option value="SINGLE">객관식 단일 선택</option>
-            <option value="MULTIPLE">객관식 복수 선택</option>
-            <option value="TEXT">주관식 입력</option>
-          </select>
-        </div>
-        <input
-          type="text"
-          required
-          value={qText}
-          onChange={(e) => setQText(e.target.value)}
-          placeholder="질문 내용을 입력하세요"
-          className="w-full px-3 py-2 rounded-xl border border-amber-300 bg-white text-xs"
-        />
-        {qType !== 'TEXT' && (
-          <div className="space-y-1">
-            {options.map((opt, idx) => (
-              <input
-                key={idx}
-                type="text"
-                value={opt}
-                onChange={(e) => {
-                  const next = [...options];
-                  next[idx] = e.target.value;
-                  setOptions(next);
-                }}
-                className="w-full px-2.5 py-1.5 rounded-lg border border-amber-200 bg-white text-xs"
-              />
-            ))}
-          </div>
-        )}
-      </div>
-
-      <button
-        type="submit"
-        className="w-full py-2.5 rounded-xl bg-stone-900 text-amber-300 font-bold text-xs"
-      >
-        대상에게 설문 요청 보내기
-      </button>
+      <button type="submit" className="w-full rounded-xl bg-stone-900 text-amber-300 p-3 text-xs font-bold">설문 배포</button>
     </form>
   );
 }
