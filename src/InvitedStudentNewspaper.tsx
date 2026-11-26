@@ -505,6 +505,44 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             : <InvitedStudentSurveys ctx={ctx} disabled={busy||published||publicationRequested||revoked}/>}
 
 
+                <section className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 space-y-3" aria-label="기사 저장 및 제출 도구">
+                  <h3 className="text-sm font-extrabold text-indigo-950">기사 저장 · 제출</h3>
+          <div className="flex flex-wrap gap-2 items-center">
+            <button type="button" disabled={busy||!title.trim()||published||revoked||!hydrated}
+              onClick={()=>save(false)}
+              className="inline-flex items-center gap-2 rounded-xl border border-indigo-300 bg-white text-indigo-900 px-5 py-2.5 text-sm font-bold disabled:opacity-40">
+              <Save className="w-4 h-4"/> 임시 저장
+            </button>
+            <button type="button" disabled={busy||!title.trim()||published||revoked||!hydrated}
+              onClick={()=>save(true)}
+              className="inline-flex items-center gap-2 rounded-xl bg-indigo-900 text-white px-5 py-2.5 text-sm font-bold disabled:opacity-40">
+              <LogIn className="w-4 h-4"/> 기사 제출
+            </button>
+            {submitted&&<span className="text-xs font-bold text-emerald-700">기사 제출 기록 있음</span>}
+          </div>
+          <div className="rounded-lg bg-slate-50 p-3 space-y-2">
+            <p role="status" className="text-xs text-slate-700">{saveMessage||'기사를 쓰면 기기에 즉시 백업하고, 입력을 멈춘 뒤 5초 후 개인 Firestore에 자동저장합니다. 기사 제출은 별도 버튼으로 확정합니다.'}</p>
+            {remoteNotice&&<p role="alert" className="text-xs font-semibold text-amber-900">{remoteNotice}</p>}
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={busy} onClick={restoreLatest}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-xs flex items-center gap-1 disabled:opacity-40">
+                <RefreshCcw className="w-4 h-4"/> 서버 최신 원고
+              </button>
+              <button type="button" onClick={exportDraft}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-xs flex items-center gap-1">
+                <Download className="w-4 h-4"/> 작업본 다운로드
+              </button>
+              <button type="button" disabled={busy||published||publicationRequested||revoked} onClick={()=>importRef.current?.click()}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-xs flex items-center gap-1 disabled:opacity-40">
+                <Upload className="w-4 h-4"/> 작업본 불러오기
+              </button>
+              <input ref={importRef} type="file" accept=".json,application/json" className="hidden"
+                onChange={e=>void importDraft(e.target.files?.[0]||null)}/>
+            </div>
+          </div>
+
+
+                </section>
                 <p className="text-[11px] text-slate-500">이미지 크기와 글 배치는 오른쪽 기사 미리보기에서 조정합니다.</p>
               </div>
             </aside>
@@ -550,40 +588,6 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             </div>
           </section>
           </div>
-          <div className="flex flex-wrap gap-2 items-center">
-            <button type="button" disabled={busy||!title.trim()||published||revoked||!hydrated}
-              onClick={()=>save(false)}
-              className="inline-flex items-center gap-2 rounded-xl border border-indigo-300 bg-white text-indigo-900 px-5 py-2.5 text-sm font-bold disabled:opacity-40">
-              <Save className="w-4 h-4"/> 임시 저장
-            </button>
-            <button type="button" disabled={busy||!title.trim()||published||revoked||!hydrated}
-              onClick={()=>save(true)}
-              className="inline-flex items-center gap-2 rounded-xl bg-indigo-900 text-white px-5 py-2.5 text-sm font-bold disabled:opacity-40">
-              <LogIn className="w-4 h-4"/> 기사 제출
-            </button>
-            {submitted&&<span className="text-xs font-bold text-emerald-700">기사 제출 기록 있음</span>}
-          </div>
-          <div className="rounded-lg bg-slate-50 p-3 space-y-2">
-            <p role="status" className="text-xs text-slate-700">{saveMessage||'기사를 쓰면 기기에 즉시 백업하고, 입력을 멈춘 뒤 5초 후 개인 Firestore에 자동저장합니다. 기사 제출은 별도 버튼으로 확정합니다.'}</p>
-            {remoteNotice&&<p role="alert" className="text-xs font-semibold text-amber-900">{remoteNotice}</p>}
-            <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={busy} onClick={restoreLatest}
-                className="rounded-lg border border-slate-300 px-3 py-2 text-xs flex items-center gap-1 disabled:opacity-40">
-                <RefreshCcw className="w-4 h-4"/> 서버 최신 원고
-              </button>
-              <button type="button" onClick={exportDraft}
-                className="rounded-lg border border-slate-300 px-3 py-2 text-xs flex items-center gap-1">
-                <Download className="w-4 h-4"/> 작업본 다운로드
-              </button>
-              <button type="button" disabled={busy||published||publicationRequested||revoked} onClick={()=>importRef.current?.click()}
-                className="rounded-lg border border-slate-300 px-3 py-2 text-xs flex items-center gap-1 disabled:opacity-40">
-                <Upload className="w-4 h-4"/> 작업본 불러오기
-              </button>
-              <input ref={importRef} type="file" accept=".json,application/json" className="hidden"
-                onChange={e=>void importDraft(e.target.files?.[0]||null)}/>
-            </div>
-          </div>
-
             </section>
           </div>
           <div style={{display:workspaceMode==='EDITOR'?'block':'none'}}>
