@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import { collection, doc, getDoc, getDocs, setDoc, updateDoc, onSnapshot, Timestamp, serverTimestamp } from 'firebase/firestore';
 import { ownerPinnedRules, isDefaultDenyRules, isPollableGoogleOperation, makeReleasePatchRequest } from '../src/lib/firebaseFirestoreSetup';
-import { assertNewspaperCount, createPersonalNewspapers, verifyPersonalNewspaperJoin, savePersonalArticle, listPersonalArticles, savePersonalLayout, validateClassFolder } from '../src/lib/personalFirestore';
+import { assertNewspaperCount, createPersonalNewspapers, verifyPersonalNewspaperJoin, savePersonalArticle, listPersonalArticles, savePersonalLayout, validateClassFolder, schoolClassFolderId } from '../src/lib/personalFirestore';
 import {initialLayout,loadEditorialSnapshot,saveEditorialLayout,publishEditorial,validateLayout,correctEditorialArticle,requestArticleRevision} from '../src/lib/personalEditorial';
 import {adjustPageItem,applyPageAdjustment,hitTestOverlap} from '../src/lib/personalPageGeometry';
 import {snapLayout,placeArticle,removeArticle,resizeBoundary,fontSizeForArticle,estimateOverflow} from '../src/lib/personalMagneticLayout';
@@ -1410,4 +1410,15 @@ test('Firebase Rules releases.patch: nested release envelope and update mask',()
     'flat rulesetName is rejected by Firebase Rules UpdateReleaseRequest');
   assert.throws(()=>makeReleasePatchRequest(target,
     'projects/an-unrelated-project/rulesets/uuid123'),/대상 프로젝트/);
+});
+
+test('teacher school-scoped folder IDs prevent same year/grade/class collision across schools',()=>{
+  const first=schoolClassFolderId('B10001',2026,6,2);
+  const second=schoolClassFolderId('B10002',2026,6,2);
+  const nextYear=schoolClassFolderId('B10001',2027,6,2);
+  assert.equal(first,'B10001-2026-g6-c2');
+  assert.notEqual(first,second);
+  assert.notEqual(first,nextYear);
+  assert.match(first,/^[-A-Za-z0-9_]{1,128}$/);
+  assert.throws(()=>schoolClassFolderId('BAD/SCHOOL',2026,6,2),/학교 식별자/);
 });
