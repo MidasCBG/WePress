@@ -1820,7 +1820,7 @@ function TeacherWorkspace({ session, db, setDb, showToast, teacherSyncError }) {
   // 생성된 순서와 상관없이 신문사 카드에는 제목의 번호를 기준으로 오름차순 정렬합니다.
   // 기존 신문사 ID / 4자리 입장 코드 / 학생 배정은 변경하지 않습니다.
   const newspaperNumber = (name) => {
-    const match = String(name || '').match(/^\\s*(\\d+)\\s*번\\s*신문사/);
+    const match = String(name || '').match(/^\s*(\d+)\s*번\s*신문사/);
     return match ? Number(match[1]) : Number.POSITIVE_INFINITY;
   };
   const myNewspapers = db.newspapers
