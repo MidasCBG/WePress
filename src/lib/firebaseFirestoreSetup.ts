@@ -10,7 +10,7 @@ export function ownerPinnedRules(uid: string): string {
   if (!/^[A-Za-z0-9:_-]{1,128}$/.test(uid)) throw Error('잘못된 Firebase 사용자 식별자입니다.');
   return `rules_version = '2';
 // WEPRESS_OWNER_UID:${uid}
-// WEPRESS_RULES_V5: approved classroom surveys and student self-exit
+// WEPRESS_RULES_V6: student surveys and publication handoff
 service cloud.firestore {
   match /databases/{database}/documents {
     function teacher() {
@@ -43,7 +43,8 @@ service cloud.firestore {
     }
     function paperEditable(paperId) {
       return get(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)).data.status
-        in ['WRITING', 'EDITING', 'REVISION'];
+        in ['WRITING', 'EDITING', 'REVISION']
+        && !exists(/databases/$(database)/documents/teachers/${uid}/publicationRequests/$(paperId));
     }
     match /teachers/${uid} {
       allow read, write: if teacher();
@@ -216,6 +217,32 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/teachers/${uid}/studentAccess/$(studentUid)).data.expiresAt > request.time
           && exists(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)/articles/$(studentUid))
           && get(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)/articles/$(studentUid)).data.submitted == true;
+      }
+
+      // Publication request locks all student edits for that newspaper.
+      // Only the current editor who saved the matching committed view can hand off.
+      match /publicationRequests/{paperId} {
+        function currentView() {
+          return /databases/$(database)/documents/teachers/${uid}/editorViews/$(paperId);
+        }
+        function currentAssignment() {
+          return /databases/$(database)/documents/teachers/${uid}/editorAssignments/$(paperId);
+        }
+        allow get: if teacher() || hasPaperAccess(paperId);
+        allow list: if teacher();
+        allow create: if hasPaperAccess(paperId)
+          && paperEditable(paperId)
+          && exists(currentAssignment())
+          && get(currentAssignment()).data.editorUid == request.auth.uid
+          && exists(currentView())
+          && get(currentView()).data.editorUid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['editorUid','baseVersion','revision','requestedAt'])
+          && request.resource.data.editorUid == request.auth.uid
+          && request.resource.data.baseVersion == get(currentView()).data.baseVersion
+          && request.resource.data.revision == get(currentView()).data.revision
+          && request.resource.data.requestedAt == request.time;
+        allow update: if false;
+        allow delete: if teacher();
       }
       match /editorAssignments/{paperId} {
         allow get: if teacher() || hasPaperAccess(paperId);
