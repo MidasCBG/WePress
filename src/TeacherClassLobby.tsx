@@ -133,13 +133,29 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
   const approveAll=async()=>{
     const waiting=preRows.filter(x=>x.status==='WAITING');
     if(!waiting.length)return;
-    if(!window.confirm('대기 중인 학생 '+waiting.length+'명을 모두 승인할까요? 학교·학급·이름을 확인해 주세요.'))return;
+    const names=preRows.filter(r=>r.status!=='BLOCKED').map(r=>r.name);
+    const duplicateNames=new Set(names.filter((name,i)=>names.indexOf(name)!==i));
+    const safe=waiting.filter(row=>!duplicateNames.has(row.name));
+    if(!safe.length){setProblem('동일한 이름으로 중복 입장한 학생이 있습니다. 학생을 확인하고 개별 승인하거나 잘못 들어온 학생을 퇴장시켜 주세요.');return;}
+    if(!window.confirm(safe.length+'명을 일괄 승인할까요?'+
+      (safe.length<waiting.length?' 중복된 이름 '+(waiting.length-safe.length)+'명은 확인이 필요하여 제외합니다.':' 학교·학급·이름을 확인해 주세요.')))return;
     setBusy(true);setProblem('');
     try{
       await approvePreLobbyStudents({
         schoolId:session.schoolId,grade:folder.grade,classNum:folder.classNum
-      },waiting);
-      showToast(waiting.length+'명을 승인했습니다.','success');
+      },safe);
+      showToast(safe.length+'명을 승인했습니다.','success');
+    }catch(e:any){setProblem('학생 승인 실패: '+e.message);}
+    finally{setBusy(false);}
+  };
+  const approveOne=async(row:PreLobbyRow)=>{
+    if(!window.confirm(row.name+' 학생이 실제 이 학급에 소속된 학생인지 확인하셨습니까?'))return;
+    setBusy(true);setProblem('');
+    try{
+      await approvePreLobbyStudents({
+        schoolId:session.schoolId,grade:folder.grade,classNum:folder.classNum
+      },[row]);
+      showToast(row.name+' 학생을 승인했습니다.','success');
     }catch(e:any){setProblem('학생 승인 실패: '+e.message);}
     finally{setBusy(false);}
   };
@@ -246,6 +262,8 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
         {preRows.map(row=><div key={row.uid} className="flex items-center gap-2 rounded-lg border bg-white px-3 py-2">
           <span className="text-sm font-semibold">{row.name}</span>
           <span className="text-xs text-slate-600">{row.status==='WAITING'?'승인 대기':row.status==='APPROVED'?'승인됨':'차단됨'}</span>
+          {row.status==='WAITING'&&<button type="button" disabled={busy} onClick={()=>void approveOne(row)}
+            className="text-xs text-emerald-800 border border-emerald-200 rounded px-2 py-1">승인</button>}
           {row.status!=='BLOCKED'&&<button type="button" disabled={busy} onClick={()=>void blockPre(row)}
             className="text-xs text-rose-700 border border-rose-200 rounded px-2 py-1">퇴장</button>}
         </div>)}
