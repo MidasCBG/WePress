@@ -149,6 +149,11 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         onSnapshot(doc(ctx.db,'teachers',ctx.uid,'publicationRequests',paper.id),snapshot=>{
           setPublicationRequest(snapshot.exists()?snapshot.data() as {editorUid:string;baseVersion:number;revision:number}:null);
         }),
+        onSnapshot(collection(ctx.db,'teachers',ctx.uid,'newspapers',paper.id,'articleMedia'),snapshot=>{
+          setImagePositions(Object.fromEntries(snapshot.docs.map(record=>[
+            record.id,Array.isArray(record.data().items)?record.data().items as ArticleImagePosition[]:[]
+          ])));
+        },error=>setError('기자 이미지 위치 동기화 실패: '+error.message)),
       ];
     }).catch(()=>{});
     return ()=>{stopped=true;stops.forEach(stop=>stop());};
