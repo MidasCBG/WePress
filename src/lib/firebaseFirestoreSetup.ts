@@ -10,7 +10,7 @@ export function ownerPinnedRules(uid: string): string {
   if (!/^[A-Za-z0-9:_-]{1,128}$/.test(uid)) throw Error('잘못된 Firebase 사용자 식별자입니다.');
   return `rules_version = '2';
 // WEPRESS_OWNER_UID:${uid}
-// WEPRESS_RULES_V3: teacher-approved classroom members
+// WEPRESS_RULES_V4: teacher-approved room members and student self-exit
 service cloud.firestore {
   match /databases/{database}/documents {
     function teacher() {
@@ -72,7 +72,16 @@ service cloud.firestore {
           && request.resource.data.status == 'WAITING'
           && request.resource.data.assignedNewspaperId == null
           && request.resource.data.createdAt == request.time;
-        allow update, delete: if teacher();
+        // Students can voluntarily leave a room. That revokes their paper
+        // access immediately because hasPaperAccess requires APPROVED.
+        // They cannot self-approve, unblock or change any other property.
+        allow update: if teacher() || (
+          anonymousStudent() && studentUid == request.auth.uid
+          && resource.data.status in ['WAITING','APPROVED']
+          && request.resource.data.status == 'LEFT'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        );
+        allow delete: if teacher();
       }
       function activeClassMember(folderId) {
         return anonymousStudent()
@@ -573,7 +582,7 @@ export async function preparePersonalFirestore(args:{
     // onboarding until the stricter approved-only rules have really been
     // published to the teacher's project.
     await setDoc(doc(ctx.db,'teachers',ctx.uid,'securityStatus','rules'),{
-      version:3,updatedAt:serverTimestamp()
+      version:4,updatedAt:serverTimestamp()
     },{merge:true});
     progress('실제 쓰기·읽기 및 임시 데이터 삭제 확인');
     await Promise.race([
