@@ -72,7 +72,7 @@ export function validateDesign(raw:NewspaperDesign,allowedIds:Set<string>):Newsp
   const media:NonNullable<NewspaperDesign['media']>={};
   if(raw.media!==undefined){
     if(typeof raw.media!=='object'||raw.media===null||Array.isArray(raw.media)||
-      Object.keys(raw.media).length>12)
+      Object.keys(raw.media).length>36)
       throw Error('기사 이미지 배치 정보가 올바르지 않습니다.');
     for(const [articleId,items] of Object.entries(raw.media)){
       if(!allowedIds.has(articleId)||typeof items!=='object'||items===null||
