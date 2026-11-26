@@ -10,6 +10,7 @@ export type ArticleVisualsProps={
   positions?:ArticleImagePositionMap;
   widthStyles?:Record<string,MediaPlacement>;
   editable?:boolean;
+  allowWidthEdit?:boolean;
   onPositionChange?:(item:ArticleImagePosition)=>void;
   onWidthChange?:(key:string,width:number)=>void;
   compact?:boolean;
@@ -19,7 +20,7 @@ export type ArticleVisualsProps={
  * No automatic image rearrangement is performed when the article box resizes.
  */
 export default function ArticleVisualBody({
-  body,visuals,positions={},widthStyles={},editable=false,onPositionChange,onWidthChange,compact=false
+  body,visuals,positions={},widthStyles={},editable=false,allowWidthEdit=false,onPositionChange,onWidthChange,compact=false
 }:ArticleVisualsProps){
   const parts=paragraphs(body);
   const [dragged,setDragged]=React.useState<string|null>(null);
@@ -60,9 +61,9 @@ export default function ArticleVisualBody({
       <img src={item.src} alt={item.title} draggable={false}
         style={{width:row?Math.min(100,width)+'%':'100%',maxHeight:compact?150:310,objectFit:'contain',
           margin:row?'0 auto':undefined}}/>
-      {editable&&<figcaption className="bg-white border-t p-2 space-y-1 text-[11px]">
-        <strong className="block truncate">{item.title} · 위치를 끌어서 이동</strong>
-        <div className="flex flex-wrap gap-2">
+      {(editable||(allowWidthEdit&&!!onWidthChange))&&<figcaption className="bg-white border-t p-2 space-y-1 text-[11px]">
+        <strong className="block truncate">{item.title}{editable?' · 위치를 끌어서 이동':' · 기자 지정 위치 유지'}</strong>
+        {editable&&<div className="flex flex-wrap gap-2">
           <label>글자 배치
             <select className="ml-1 border rounded bg-white" value={item.position.flow}
               aria-label={item.title+' 글자 배치'} onChange={e=>onPositionChange?.({
@@ -87,7 +88,7 @@ export default function ArticleVisualBody({
               })}/>
             px
           </label>
-        </div>
+        </div>}
         <label className="flex gap-2 items-center">
           이미지 크기
           <input type="range" min="25" max="100" step="5" value={width}
