@@ -8,9 +8,8 @@ export async function renderSurveyChartPng(input:SurveyChartInput,kind:SurveyCha
   if(!input.labels.length||input.labels.length!==input.counts.length)throw Error('결과 보기를 확인해 주세요.');
   if(input.labels.length>12)throw Error('보기는 최대 12개까지 표시할 수 있습니다.');
   const w=960,h=kind==='table'?Math.max(400,240+input.labels.length*50):580;
-  const canvas=document.createElement('canvas');canvas.width=w*2;canvas.height=h*2;
+  const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
   const ctx=canvas.getContext('2d');if(!ctx)throw Error('차트 그리기를 사용할 수 없습니다.');
-  ctx.scale(2,2);
   ctx.fillStyle='#ffffff';ctx.fillRect(0,0,w,h);
   ctx.fillStyle='#0f172a';ctx.font='bold 34px sans-serif';ctx.fillText(String(input.title).slice(0,32),45,66);
   ctx.font='23px sans-serif';ctx.fillStyle='#334155';ctx.fillText(String(input.question).slice(0,57),45,110);
