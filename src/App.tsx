@@ -15,6 +15,7 @@ import {connectTeacherFirestore, listPersonalNewspapers, verifyPersonalFirestore
 import {preparePersonalFirestore} from './lib/firebaseFirestoreSetup';
 import PersonalClassFolders, {StorageTip} from './PersonalClassFolders';
 import PersonalNewspapersPanel from './PersonalNewspapersPanel';
+import ClassNumberSelect,{isValidClassNumber} from './ClassNumberSelect';
 import TeacherStorageUsage from './TeacherStorageUsage';
 import {draftKey, loadStudentDraft, saveStudentDraft, clearStudentDraft, approximateRequestLength, compressArticleImage, downloadStudentDraft, parseStudentBackup, ARTICLE_REQUEST_MAX_CHARS} from './lib/studentDraft';
 import {searchSchoolsCloudflare} from './lib/schoolLookupFirebase';
@@ -986,6 +987,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast, onClassroo
     e.preventDefault();
     if(!selectedSchool){showToast('학교를 먼저 선택해 주세요.','error');return;}
     if(teacherType==='HOMEROOM'&&(!grade||!classNum)){showToast('학급을 자동 개설하려면 담당 학년과 반을 모두 선택해 주세요.','error');return;}
+    if(teacherType==='HOMEROOM'&&!isValidClassNumber(classNum)){showToast('반 번호는 1~99 사이의 정수로 입력해 주세요.','error');return;}
     if(teacherType==='SUBJECT'&&(!selectedGrades.length||!selectedSubjects.length)){
       showToast('담당 학년과 교과를 선택해 주세요.','error');return;
     }
@@ -1305,16 +1307,11 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast, onClassroo
                       <label className="block text-xs font-semibold text-slate-600 mb-1">
                         담당 학급 (필수 · 입장하면 자동 개설)
                       </label>
-                      <select
-                        value={classNum}
-                        onChange={(e) => setClassNum(e.target.value ? Number(e.target.value) : '')}
-                        className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm bg-white"
-                      >
-                        <option value="">학급 선택</option>
-                        {Array.from({length:99},(_,i)=>i+1).map((c) => (
-                          <option key={c} value={c}>{c}반</option>
-                        ))}
-                      </select>
+                      <ClassNumberSelect
+                        value={classNum} onChange={setClassNum}
+                        required
+                        selectClassName="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm bg-white"
+                      />
                     </div>
                   </div>
                   <p className="text-[11px] text-slate-500">
@@ -1441,6 +1438,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast, onClassroo
               e.preventDefault();
               if(!selectedSchool){showToast('학교를 먼저 선택해 주세요.','error');return;}
               if(!studentGrade||!studentClass){showToast('학년과 반을 선택해 주세요.','error');return;}
+              if(!isValidClassNumber(studentClass)){showToast('반 번호는 1~99 사이의 정수로 입력해 주세요.','error');return;}
               if(!userName.trim()){showToast('학생 이름을 입력해 주세요.','error');return;}
               if(!onClassroomJoin){showToast('학급 입장 기능을 확인할 수 없습니다.','error');return;}
               setClassroomJoinBusy(true);
@@ -1469,11 +1467,10 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast, onClassroo
                   </select>
                 </label>
                 <label className="block text-xs font-bold text-slate-700">반
-                  <select value={studentClass} onChange={e=>setStudentClass(e.target.value)} required
-                    className="block mt-2 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm">
-                    <option value="">반 선택</option>
-                    {Array.from({length:99},(_,i)=>i+1).map(n=><option key={n} value={n}>{n}반</option>)}
-                  </select>
+                  <div className="mt-2">
+                    <ClassNumberSelect value={studentClass} onChange={setStudentClass} required
+                      selectClassName="w-full rounded-xl border border-slate-300 px-3 py-3 text-sm"/>
+                  </div>
                 </label>
               </div>
               <label className="block text-xs font-bold text-slate-700">학생 이름
@@ -1485,7 +1482,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast, onClassroo
               <p className="text-xs text-slate-500">
                 학생 이름은 입장 명단 확인에 사용됩니다. 신문사 접근은 해당 학급의 코드 또는 교사 배정에 따라 제한됩니다.
               </p>
-              <button type="submit" disabled={classroomJoinBusy||!selectedSchool||!studentGrade||!studentClass||!userName.trim()}
+              <button type="submit" disabled={classroomJoinBusy||!selectedSchool||!studentGrade||!isValidClassNumber(studentClass)||!userName.trim()}
                 className="w-full min-h-[48px] rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-sm py-3 disabled:opacity-40">
                 {classroomJoinBusy?'학급 확인 중…':'우리 반 입장하기'}
               </button>
