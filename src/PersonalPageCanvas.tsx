@@ -2,6 +2,8 @@ import React,{useRef} from 'react';
 import type {EditorialArticle} from './lib/personalEditorial';
 import type {ArticleChart} from './lib/personalArticleCharts';
 import type {NewspaperDesign,MediaPlacement} from './lib/personalDesign';
+import ArticleVisualBody from './ArticleVisualBody';
+import {mapPositions,type ArticleImagePosition} from './lib/articleImagePositions';
 import {estimateOverflow,fontSizeForArticle} from './lib/personalMagneticLayout';
 import {type NewspaperSlot,assignArticle,resizeSlotEdge,type SlotEdge} from './lib/personalSlots';
 
@@ -9,8 +11,8 @@ type EdgeSession={
   id:string;side:SlotEdge;pointerId:number;x:number;y:number;original:NewspaperSlot[];
 };
 
-export default function PersonalPageCanvas({articles,slots,photos,charts={},reporterNames={},page=1,onChange,onCommit,onMediaChange,disabled,design,selected,onSelect}:{
-  articles:EditorialArticle[];slots:NewspaperSlot[];photos:Record<string,string>;charts?:Record<string,ArticleChart[]>;reporterNames?:Record<string,string>;page?:number;
+export default function PersonalPageCanvas({articles,slots,photos,charts={},imagePositions={},reporterNames={},page=1,onChange,onCommit,onMediaChange,disabled,design,selected,onSelect}:{
+  articles:EditorialArticle[];slots:NewspaperSlot[];photos:Record<string,string>;charts?:Record<string,ArticleChart[]>;imagePositions?:Record<string,ArticleImagePosition[]>;reporterNames?:Record<string,string>;page?:number;
   onChange:(slots:NewspaperSlot[])=>void;onCommit?:(slots:NewspaperSlot[])=>void;
   onMediaChange?:(articleId:string,key:string,placement:MediaPlacement)=>void;disabled:boolean;
   design:NewspaperDesign;selected:string|null;onSelect:(id:string|null)=>void;
@@ -110,64 +112,21 @@ export default function PersonalPageCanvas({articles,slots,photos,charts={},repo
             </div>}
             {item.articleId&&<div className="p-2 overflow-hidden" style={{fontSize:font+'px',lineHeight:1.35}}>
               {article?.subtitle&&<p className="font-semibold italic mb-1">{article.subtitle}</p>}
-              {[
-                ...(photos[item.articleId||'']?[{key:'photo',src:photos[item.articleId||''],title:'기사 사진'}]:[]),
-                ...(charts[item.articleId||'']||[]).map(chart=>({key:chart.id,src:chart.imageData,title:chart.title}))
-              ].map((media,index)=>({
-                ...media,
-                placement:design.media?.[item.articleId||'']?.[media.key]||
-                  {width:60,align:'left' as const,order:index}
-              })).sort((a,b)=>a.placement.order-b.placement.order).map(media=>
-                <figure key={media.key}
-                  draggable={!disabled&&!!onMediaChange}
-                  onDragStart={e=>{
-                    e.stopPropagation();
-                    e.dataTransfer.setData('application/x-wepress-media',media.key);
-                    e.dataTransfer.effectAllowed='move';
-                  }}
-                  onDragOver={e=>{e.preventDefault();e.stopPropagation();}}
-                  onDrop={e=>{
-                    e.preventDefault();e.stopPropagation();
-                    if(disabled||!onMediaChange||!item.articleId)return;
-                    const source=e.dataTransfer.getData('application/x-wepress-media');
-                    if(!source||source===media.key)return;
-                    const sourceIndex=source==='photo'?0:
-                      (photos[item.articleId]?1:0)+
-                      Math.max(0,(charts[item.articleId]||[]).findIndex(chart=>chart.id===source));
-                    const sourcePlacement=design.media?.[item.articleId]?.[source]||
-                      {width:60,align:'left' as const,order:sourceIndex};
-                    onMediaChange(item.articleId,source,{...sourcePlacement,order:media.placement.order});
-                    onMediaChange(item.articleId,media.key,{...media.placement,order:sourcePlacement.order});
-                  }}
-                  style={{width:media.placement.width+'%',
-                    float:media.placement.align,
-                    margin:media.placement.align==='left'?'0 9px 7px 0':'0 0 7px 9px'}}
-                  className="relative mb-1 bg-white/80 border border-stone-300 rounded-sm">
-                  <img src={media.src} alt={media.title} draggable={false}
-                    className="block w-full max-h-32 object-contain"/>
-                  {!disabled&&active&&onMediaChange&&item.articleId&&
-                    <figcaption className="text-[9px] bg-white p-1 space-y-1">
-                      <span className="block truncate" title={media.title}>{media.title}</span>
-                      <label className="flex gap-1 items-center">폭
-                        <input type="range" min="25" max="100" step="5"
-                          aria-label={media.title+' 너비'} value={media.placement.width}
-                          onChange={e=>onMediaChange(item.articleId!,media.key,{
-                            ...media.placement,width:Number(e.target.value)})}
-                          className="w-full min-w-0"/>
-                      </label>
-                      <label className="flex gap-1 items-center">위치
-                        <select value={media.placement.align} aria-label={media.title+' 정렬'}
-                          onChange={e=>onMediaChange(item.articleId!,media.key,{
-                            ...media.placement,align:e.target.value as 'left'|'right'})}
-                          className="min-w-0 border rounded bg-white">
-                          <option value="left">왼쪽</option><option value="right">오른쪽</option>
-                        </select>
-                      </label>
-                      <span className="block text-indigo-700">드래그하여 이미지 순서 변경</span>
-                    </figcaption>}
-                </figure>
-              )}
-              <p className="whitespace-pre-wrap break-words">{article?.content||''}</p>
+              <ArticleVisualBody body={article?.content||''}
+                compact
+                visuals={[
+                  ...(photos[item.articleId||'']?[{key:'photo',src:photos[item.articleId||''],title:'기사 사진'}]:[]),
+                  ...(charts[item.articleId||'']||[]).map(chart=>({key:chart.id,src:chart.imageData,title:chart.title}))
+                ]}
+                positions={mapPositions(imagePositions[item.articleId||'']||[])}
+                widthStyles={design.media?.[item.articleId||'']||{}}
+                allowWidthEdit={!disabled&&active&&!!onMediaChange}
+                onWidthChange={(key,width)=>{
+                  if(!item.articleId||!onMediaChange)return;
+                  const previous=design.media?.[item.articleId]?.[key];
+                  onMediaChange(item.articleId,key,{width,
+                    align:previous?.align||'left',order:previous?.order||0});
+                }}/>
             </div>}
             {item.articleId&&article&&reporterNames[article.authorUid]&&
               <div className="absolute bottom-1 right-2 bg-white/85 px-1 text-[10px] font-semibold text-stone-800">
