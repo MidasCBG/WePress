@@ -45,6 +45,8 @@ export function cleanCommittedDesign(
     design:validateDesign({
       ...design,
       fonts:Object.fromEntries(Object.entries(design.fonts)
+        .filter(([id])=>allowed.has(id))),
+      media:Object.fromEntries(Object.entries(design.media||{})
         .filter(([id])=>allowed.has(id)))
     },allowed),
   };
@@ -178,7 +180,7 @@ export function normalizeSharedView(preview:SharedPreview,view:EditorCommittedDe
   if(!view||!preview.slots?.length||view.baseVersion!==preview.baseVersion)return preview;
   try{
     const {slots,design}=cleanCommittedDesign(preview,view.slots,view.design);
-    return {...preview,masthead:design.masthead,fonts:design.fonts,
+    return {...preview,masthead:design.masthead,fonts:design.fonts,media:design.media||{},
       slots:slots.map(({slotId,articleId,x,y,width,height})=>({
         slotId,articleId,x,y,width,height,
       }))};
