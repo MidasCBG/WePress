@@ -1,5 +1,6 @@
 import React,{useCallback,useEffect,useState} from 'react';
 import {flushSync} from 'react-dom';
+import {toJpeg,toPng} from 'html-to-image';
 import {collection,doc,getDoc,getDocs,onSnapshot,updateDoc,serverTimestamp} from 'firebase/firestore';
 import {ArrowDown,ArrowUp,CheckCircle2,Printer,RefreshCcw,RotateCcw} from 'lucide-react';
 import {connectTeacherFirestore,type PersonalNewspaper} from './lib/personalFirestore';
@@ -32,6 +33,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const [printMode,setPrintMode]=useState<'page'|'articles'>('page');
   const [printBusy,setPrintBusy]=useState(false);
   const [measuringPrint,setMeasuringPrint]=useState(false);
+  const [exportingImage,setExportingImage]=useState(false);
   const [printReport,setPrintReport]=useState<PrintOverflowReport|null>(null);
   const [items,setItems]=useState<PaperLayoutItem[]>([]);
   const [slots,setSlots]=useState<NewspaperSlot[]>([]);
@@ -332,6 +334,52 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     }
   };
 
+  const savePageImage=async(format:'jpg'|'png')=>{
+    if(!data||busy||changed||remoteUpdate||printBusy)return;
+    setPrintBusy(true);setError('');
+    try{
+      flushSync(()=>{
+        setPrintMode('page');
+        setMeasuringPrint(true);
+        setExportingImage(true);
+        setPrintReport(null);
+      });
+      if(document.fonts?.ready)await document.fonts.ready;
+      const root=document.getElementById('wepress-personal-print');
+      const sheet=root?.querySelector<HTMLElement>('.wepress-print-sheet');
+      if(!root||!sheet)throw Error('신문 지면을 이미지로 변환할 수 없습니다.');
+      await Promise.all(Array.from(root.querySelectorAll('img')).map(image=>
+        image.decode?.().catch(()=>{})||Promise.resolve()
+      ));
+      await new Promise<void>(resolve=>requestAnimationFrame(()=>
+        requestAnimationFrame(()=>resolve())));
+      const report=inspectRenderedNewspaper(root);
+      setPrintReport(report);
+      if(report.mastheadOverflow||report.articleIds.length){
+        if(!window.confirm(printOverflowMessage(report)+
+          '\\n\\n잘린 글자는 이미지에도 포함되지 않습니다. 그래도 저장하시겠습니까?'))return;
+      }
+      // Capture the saved A4 page directly. No extra server/Drive usage.
+      // 2x pixels yields approximately 1588×2244 on a 96dpi browser.
+      const options={pixelRatio:2,backgroundColor:'#ffffff',cacheBust:false};
+      const url=format==='jpg'?await toJpeg(sheet,{...options,quality:0.94}):await toPng(sheet,options);
+      const link=document.createElement('a');
+      const safeName=(data.design.masthead.paperTitle||data.title||paper.title||'WePress-신문')
+        .replace(/[\\/:*?"<>|\\u0000-\\u001f]/g,'_').slice(0,80);
+      link.href=url;
+      link.download=safeName+'.'+format;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      showToast(format.toUpperCase()+' 이미지가 내 컴퓨터에 저장되었습니다.','success');
+    }catch(e:any){setError('이미지 저장 실패: '+(e?.message||'브라우저 이미지 변환 오류'));}
+    finally{
+      setExportingImage(false);
+      setMeasuringPrint(false);
+      setPrintBusy(false);
+    }
+  };
+
   const submitted=data?.articles.filter(a=>a.submitted)||[];
   const changed=!!data&&(JSON.stringify(items)!==JSON.stringify(data.items)||
     JSON.stringify(slots)!==JSON.stringify(data.slots)||
@@ -371,6 +419,16 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
           onClick={()=>void requestPrint('page')}
           className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold flex items-center gap-1 disabled:opacity-40">
           <Printer className="w-4 h-4"/> 신문 지면 인쇄·PDF
+        </button>
+        <button type="button" disabled={!data||busy||changed||remoteUpdate||printBusy||!printModel?.stories.length}
+          onClick={()=>void savePageImage('jpg')}
+          className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold disabled:opacity-40">
+          JPG 저장
+        </button>
+        <button type="button" disabled={!data||busy||changed||remoteUpdate||printBusy||!printModel?.stories.length}
+          onClick={()=>void savePageImage('png')}
+          className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold disabled:opacity-40">
+          PNG 저장
         </button>
         <button type="button" disabled={!data||busy||changed||remoteUpdate||printBusy||!printArticles.length}
           onClick={()=>void requestPrint('articles')}
@@ -644,6 +702,9 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
           top: 0 !important; left: -15000px !important;
           pointer-events: none !important; opacity: 0 !important;
         }
+        #wepress-personal-print.wepress-print-export {
+          visibility: visible !important; opacity: 1 !important;
+        }
       }
       @media print {
         body * { visibility: hidden !important; }
@@ -669,7 +730,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       }
     `}</style>
     {data&&<div id="wepress-personal-print" aria-hidden="true"
-      className={'text-stone-950 '+(measuringPrint?'wepress-print-measure':'')}>
+      className={'text-stone-950 '+(measuringPrint?'wepress-print-measure':'')+(exportingImage?' wepress-print-export':'')}>
       {printMode==='page'?<PersonalPrintablePage data={data} photos={photos}/>:<>
       <header className="article-print-header border-b-4 border-stone-800 pb-3 mb-5">
         <div className="flex items-center justify-center gap-3">
