@@ -678,20 +678,23 @@ test('initial newspaper regions stay fixed when a story returns for revision',()
   assert.doesNotThrow(()=>validateSlots(restored,new Set(['story-a','story-b','story-c'])));
   assert.throws(()=>createNewspaperSlots(13),/1~12개/);
 });
-test('fixed newspaper area edges move together even with vacant slots',()=>{
+test('article border resize changes only selected article and preserves neighbor positions',()=>{
   let slots=createNewspaperSlots(4);
   slots=assignArticle(slots,'left-story','slot-1');
   slots=vacateSlot(slots,'left-story',true);
-  const widened=resizeSlotEdge(slots,'slot-1','right',12);
-  assert.equal(widened[0].width,62);
-  assert.equal(widened[1].x,62);
-  assert.equal(widened[1].width,38);
-  assert.equal(widened[2].width,62);
-  assert.equal(widened[0].reservedArticleId,'left-story');
-  const taller=resizeSlotEdge(widened,'slot-1','bottom',9);
-  assert.equal(taller[0].height,59);
-  assert.equal(taller[2].y,59);
-  assert.doesNotThrow(()=>validateSlots(taller,new Set()));
+  const narrowed=resizeSlotEdge(slots,'slot-1','right',-12);
+  assert.equal(narrowed[0].width,38);
+  assert.equal(narrowed[1].x,50);
+  assert.equal(narrowed[1].width,50);
+  assert.equal(narrowed[2].width,50);
+  assert.equal(narrowed[0].reservedArticleId,'left-story');
+  const shorter=resizeSlotEdge(narrowed,'slot-1','bottom',-9);
+  assert.equal(shorter[0].height,41);
+  assert.equal(shorter[2].y,50);
+  assert.equal(shorter[2].height,50);
+  // Growing into another article must not force neighboring articles to move.
+  assert.deepEqual(resizeSlotEdge(shorter,'slot-1','right',20),shorter);
+  assert.doesNotThrow(()=>validateSlots(shorter,new Set()));
 });
 test('newspaper masthead mark allows only small PNG image data',()=>{
   const design=defaultDesign('학교신문');
