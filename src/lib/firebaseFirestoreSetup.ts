@@ -364,7 +364,18 @@ async function api(token:string,url:string,method='GET',body?:unknown):Promise<a
   });
   if(response.status===404)return {notFound:true};
   const data=await response.json().catch(()=>({}));
-  if(!response.ok)throw Error(data.error?.message||data.message||'설정 요청 실패 (HTTP '+response.status+')');
+  if(!response.ok){
+    const message=String(data.error?.message||data.message||'설정 요청 실패 (HTTP '+response.status+')');
+    if(/Identity Toolkit API has not been used|Identity Toolkit API.*disabled/i.test(message)){
+      const number=message.match(/project\s+(\d+)/i)?.[1];
+      const target=number?('?project='+number):'';
+      throw Error('Firebase 인증에 필요한 Identity Toolkit API가 비활성화되어 있습니다. '+
+        'Google Cloud의 API 설정에서 한 번 활성화한 뒤 다시 실행하세요. '+
+        'https://console.cloud.google.com/apis/library/identitytoolkit.googleapis.com'+target+
+        (number?' (오류가 가리킨 프로젝트 번호: '+number+')':''));
+    }
+    throw Error(message);
+  }
   return data;
 }
 const pause=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms));

@@ -1452,7 +1452,6 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
   const [driveBusy,setDriveBusy] = useState(false);
   const [firestoreCheck,setFirestoreCheck] = useState('idle');
   const [firestoreMessage,setFirestoreMessage] = useState('');
-  const [firestoreRegion,setFirestoreRegion] = useState('asia-northeast3');
   const [preparingFirestore,setPreparingFirestore] = useState(false);
   // Initial setup and its real read/write/security smoke check form one step.
   // Reopening an already READY project performs a non-destructive smoke check.
@@ -1487,7 +1486,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
         await preparePersonalFirestore({
           connection,clientId:GOOGLE_CLIENT_ID,ownerSub:session.userId,
           googleIdToken:session.googleCredential,email:session.googleEmail,
-          region:firestoreRegion,onProgress:setProgress
+          region:'asia-northeast3',onProgress:setProgress
         });
         const ready={...connection,status:'READY'};
         saveFirebaseConnection(ready);
@@ -1706,16 +1705,9 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
             <h3 className="font-extrabold text-sm text-slate-900">3 · 저장 공간 준비 및 연결 확인 <StorageTip topic="firestore"/></h3>
             <p className="text-xs text-slate-600 leading-relaxed">
               Google 계정 승인 후 내 프로젝트에 Firestore 데이터베이스·Google 인증·교사 본인 전용 보안 규칙을 설정합니다.
-              처음 한 번만 실행하면 데이터베이스·인증·보안 설정과 저장 테스트를 함께 진행합니다. 최초 생성 리전은 이후 변경하기 어려우므로 한 번만 선택하세요. 기존 보안 규칙을 무단 변경하지 않습니다.
+              처음 한 번만 실행하면 데이터베이스·인증·보안 설정과 저장 테스트를 함께 진행합니다. 새 데이터베이스의 저장 위치는 서울로 고정되며, 이미 생성된 데이터베이스의 지역은 변경하지 않습니다. 기존 보안 규칙을 무단 변경하지 않습니다.
             </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <label htmlFor="firestore-region" className="text-xs font-bold text-slate-700">데이터 저장 위치</label>
-              <select id="firestore-region" value={firestoreRegion} onChange={e=>setFirestoreRegion(e.target.value)}
-                disabled={preparingFirestore} className="rounded-lg border border-slate-300 px-2 py-1.5 text-xs bg-white">
-                <option value="asia-northeast3">서울 (권장)</option>
-                <option value="asia-northeast1">도쿄</option>
-              </select>
-            </div>
+            <p className="text-xs font-semibold text-slate-700">데이터 저장 위치: 서울 (고정)</p>
             <button type="button" disabled={!connection||!session.googleCredential||preparingFirestore}
               onClick={runStorageCheck}
               className="rounded-lg bg-indigo-900 px-4 py-2.5 text-white text-xs font-extrabold disabled:opacity-40">
