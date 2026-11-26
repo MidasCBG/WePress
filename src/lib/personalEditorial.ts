@@ -15,7 +15,7 @@ import {type NewspaperSlot,validateSlots,slotArticles,vacateSlot,isSlotModel} fr
 export type NewspaperStatus='WRITING'|'EDITING'|'REVIEW'|'REVISION'|'PUBLISHED';
 export type PaperLayoutItem={
   articleId:string;
-  x:number;y:number;width:number;height:number;
+  x:number;y:number;width:number;height:number;page?:number;
 };
 export type EditorialSnapshot={
   paperId:string;title:string;status:NewspaperStatus;
@@ -49,12 +49,15 @@ export function validateLayout(items:PaperLayoutItem[],ids:Set<string>):PaperLay
     if(item.x<0||item.y<0||item.width<10||item.height<10||
        item.x+item.width>100||item.y+item.height>100)
       throw Error('기사가 신문 지면 밖으로 배치되었습니다.');
+    if(item.page!==undefined&&(!Number.isInteger(item.page)||item.page<1||item.page>3))
+      throw Error('신문 지면 페이지 번호는 1~3입니다.');
     return {articleId:item.articleId,
-      x:item.x,y:item.y,width:item.width,height:item.height};
+      x:item.x,y:item.y,width:item.width,height:item.height,
+      ...(item.page&&item.page>1?{page:item.page}:{})};
   });
   for(let i=0;i<validated.length;i++){
     for(let j=i+1;j<validated.length;j++){
-      if(hitTestOverlap(validated[i],validated[j]))
+      if((validated[i].page||1)===(validated[j].page||1)&&hitTestOverlap(validated[i],validated[j]))
         throw Error('지면에서 기사 영역이 서로 겹칩니다. 배치를 조정해 주세요.');
     }
   }
