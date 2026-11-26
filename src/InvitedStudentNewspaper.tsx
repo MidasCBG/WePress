@@ -1,6 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import { BookOpen, CheckCircle2, Download, LogIn, RefreshCcw, Save, Upload } from 'lucide-react';
-import {doc,onSnapshot} from 'firebase/firestore';
+import {collection,doc,onSnapshot} from 'firebase/firestore';
 import {articleRevisionToken} from './lib/personalStudent';
 import {
   claimPersonalInvitation,getMyPersonalArticle,saveMyPersonalArticle,
@@ -53,6 +53,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   const [photo,setPhoto]=useState<string|null>(null);
   const [photoBusy,setPhotoBusy]=useState(false);
   const [myCharts,setMyCharts]=useState<ArticleChart[]>([]);
+  const [allCharts,setAllCharts]=useState<Record<string,ArticleChart[]>>({});
   const [sharedPreview,setSharedPreview]=useState<SharedPreview|null>(null);
   const [assignment,setAssignment]=useState<EditorAssignment|null>(null);
   const [committedView,setCommittedView]=useState<EditorCommittedDesign|null>(null);
@@ -61,6 +62,13 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   const [editorNotice,setEditorNotice]=useState('');
   const [editorError,setEditorError]=useState('');
   const [currentTime,setCurrentTime]=useState(Date.now());
+  useEffect(()=>{
+    if(!ctx||!accessReady||revoked)return;
+    const ref=collection(ctx.db,'teachers',ctx.link.teacherUid,'newspapers',ctx.paperId,'articleCharts');
+    return onSnapshot(ref,snap=>{
+      setAllCharts(Object.fromEntries(snap.docs.map(d=>[d.id,Array.isArray(d.data().charts)?d.data().charts:[]])));
+    },e=>setEditorError('첨부 설문 이미지 불러오기 실패: '+e.message));
+  },[ctx?.uid,ctx?.paperId,ctx?.link.teacherUid,accessReady,revoked]);
   const photoInput=useRef<HTMLInputElement|null>(null);
   const importRef=useRef<HTMLInputElement|null>(null);
   const localKey=ctx?draftKey(ctx.link.projectId,ctx.paperId,ctx.uid):'';
@@ -443,9 +451,9 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             {editorNotice&&<p role="status" className="text-xs text-emerald-900">{editorNotice}</p>}
             {editorError&&<p role="alert" className="text-xs text-red-800">{editorError}</p>}
           </section>}
-          {!revoked&&<InvitedStudentSharedPreview preview={sharingView}/>}
+          {!revoked&&<InvitedStudentSharedPreview preview={sharingView} charts={allCharts}/>}
           {ctx&&isEditor&&submitted&&!revoked&&
-            <InvitedStudentEditor ctx={ctx} preview={sharedPreview} committed={committedView}
+            <InvitedStudentEditor ctx={ctx} preview={sharedPreview} committed={committedView} charts={allCharts}
               disabled={busy||published||revoked}/>}
           {ctx.classroom
             ? <StudentClassSurveys ctx={ctx} disabled={busy||published||revoked}
