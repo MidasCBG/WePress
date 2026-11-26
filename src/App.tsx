@@ -986,14 +986,14 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast, onClassroo
   const handleTeacherStart = (e) => {
     e.preventDefault();
     if(!selectedSchool){showToast('학교를 먼저 선택해 주세요.','error');return;}
-    if(teacherType==='HOMEROOM'&&!grade){showToast('담당 학년을 선택해 주세요.','error');return;}
+    if(teacherType==='HOMEROOM'&&(!grade||!classNum)){showToast('학급을 자동 개설하려면 담당 학년과 반을 모두 선택해 주세요.','error');return;}
     if(teacherType==='SUBJECT'&&(!selectedGrades.length||!selectedSubjects.length)){
       showToast('담당 학년과 교과를 선택해 주세요.','error');return;
     }
     if(!userName.trim()){showToast('교사 이름을 입력해 주세요.','error');return;}
     if(!googleAuthed){showToast('Google 계정 인증을 먼저 완료해 주세요.','error');return;}
     enterTeacherWorkspace();
-    showToast('개인 신문 제작실에 입장했습니다. 학급 보관함을 선택한 뒤 새 신문사를 생성하세요.','success');
+    showToast('교사 작업실에 입장했습니다. 선택한 학급을 자동으로 준비하고 있습니다.','success');
   };
 
   // 학생 시작하기: 학급에 먼저 접속 (Google 로그인 불필요)
@@ -1304,22 +1304,22 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast, onClassroo
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-slate-600 mb-1">
-                        담당 학급 (미선택 시 학년 전체)
+                        담당 학급 (필수 · 입장하면 자동 개설)
                       </label>
                       <select
                         value={classNum}
                         onChange={(e) => setClassNum(e.target.value ? Number(e.target.value) : '')}
                         className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm bg-white"
                       >
-                        <option value="">학급 선택 (전체 반)</option>
-                        {[1, 2, 3, 4, 5, 6, 7, 8].map((c) => (
+                        <option value="">학급 선택</option>
+                        {Array.from({length:99},(_,i)=>i+1).map((c) => (
                           <option key={c} value={c}>{c}반</option>
                         ))}
                       </select>
                     </div>
                   </div>
                   <p className="text-[11px] text-slate-500">
-                    * 학급까지 선택하면 해당 반 학생에게만, 학년만 선택하면 해당 학년 전체 학생에게 발급 코드가 표시됩니다.
+                    * 학년과 반을 선택해 교사용 화면에 입장하면 해당 학급을 자동으로 개설합니다. 학생들은 학교·학년·반을 선택하여 입장할 수 있습니다.
                   </p>
                 </div>
               ) : (
