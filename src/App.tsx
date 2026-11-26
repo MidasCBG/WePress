@@ -1524,7 +1524,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast, onClassroo
                 {classroomJoinBusy?'학급 확인 중…':'우리 반 입장하기'}
               </button>
             </form>
-          )}
+          ) : null}
         </div>
       </div>
     </div>
