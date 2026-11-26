@@ -251,7 +251,7 @@ export default function App({onClassroomJoin}:{onClassroomJoin?:(entry:{schoolId
   // school/class choice is presentation state, never a replacement for Firebase
   // Auth or database security rules.
   const restoreTeacherSession=()=>{
-    if(window.location.hash!=='#/teacher')return null;
+    if(!window.location.hash.startsWith('#/teacher'))return null;
     try{
       const meta=JSON.parse(sessionStorage.getItem('wepress-teacher-view-v1')||'null');
       const google=readGoogleLoginSession();
@@ -291,7 +291,7 @@ export default function App({onClassroomJoin}:{onClassroomJoin?:(entry:{schoolId
     const sync=()=>{
       if(window.location.hash==='#/home'&&session?.role==='TEACHER'){
         setSession(null);
-      }else if(window.location.hash==='#/teacher'&&!session){
+      }else if(window.location.hash.startsWith('#/teacher')&&!session){
         const restored=restoreTeacherSession();
         if(restored)setSession(restored);
       }

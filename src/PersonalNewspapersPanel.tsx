@@ -45,6 +45,36 @@ export default function PersonalNewspapersPanel({
   const [joinCheckBusy,setJoinCheckBusy]=useState<string|null>(null);
   const [joinCheckResult,setJoinCheckResult]=useState<Record<string,string>>({});
   const [reviewPaper,setReviewPaper]=useState<PersonalNewspaper|null>(null);
+  const reviewPath=()=>window.location.hash.match(/^#\/teacher\/review\/([A-Za-z0-9_-]{1,128})$/)?.[1]||'';
+  useEffect(()=>{
+    const syncReview=()=>{
+      const id=reviewPath();
+      setReviewPaper(previous=>{
+        if(previous?.id===id)return previous;
+        return papers.find(p=>p.id===id)||null;
+      });
+    };
+    syncReview();
+    window.addEventListener('popstate',syncReview);
+    window.addEventListener('hashchange',syncReview);
+    return ()=>{
+      window.removeEventListener('popstate',syncReview);
+      window.removeEventListener('hashchange',syncReview);
+    };
+  },[papers]);
+  const openReview=(paper:PersonalNewspaper)=>{
+    const path='#/teacher/review/'+paper.id;
+    if(window.location.hash!==path)window.history.pushState({wepressReview:paper.id},'',path);
+    setReviewPaper(paper);
+  };
+  const closeReview=()=>{
+    if(window.history.state?.wepressReview&&window.location.hash.startsWith('#/teacher/review/')){
+      window.history.back();
+    }else{
+      window.history.replaceState({wepressStep:'#/teacher'},'','#/teacher');
+      setReviewPaper(null);
+    }
+  };
   const pendingRef=useRef<string|null>(null);
   // Parent toast callbacks may be recreated every render; they must not
   // restart the teacher's Firestore loading effect or flicker action buttons.
@@ -182,7 +212,7 @@ export default function PersonalNewspapersPanel({
       {folders.some(folder=>folder.id===selectedFolder)&&<TeacherClassLobby key={selectedFolder} session={session} folder={folders.find(folder=>folder.id===selectedFolder)!} papers={papers.filter(p=>p.classFolderId===selectedFolder)} refreshPapers={refresh} showToast={showToast}/>} 
       {reviewPaper && <PersonalNewspaperReview
         session={session} paper={reviewPaper} showToast={showToast}
-        onClose={()=>setReviewPaper(null)}/>}
+        onClose={closeReview}/>}
       {ready&&<div aria-live="polite" className="space-y-2">
         <p className="flex gap-2 items-center text-xs font-bold text-emerald-900">
           <ShieldCheck className="w-4 h-4"/> 선택한 학급 보관함 {papers.filter(p=>p.classFolderId===selectedFolder).length}개 · 이 학교 전체 {papers.length}개
@@ -194,7 +224,7 @@ export default function PersonalNewspapersPanel({
             <span className="rounded-md border border-indigo-300 bg-white px-2 py-1 font-mono font-extrabold tracking-[0.14em]" title="신문사 입장 코드 (학생에게 별도 안내)">
               {p.code}
             </span>
-            <button type="button" onClick={()=>setReviewPaper(p)}
+            <button type="button" onClick={()=>openReview(p)}
               className="rounded-lg bg-white border border-indigo-200 px-2 py-1 text-xs font-bold">
               원고 검토·발간
             </button>

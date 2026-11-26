@@ -7,7 +7,7 @@ type JoinedClass={route:ClassroomRoute;name:string};
 const SESSION_KEY='wepress-classroom-view-v1';
 export const classroomPath=()=>{
   const hash=window.location.hash;
-  return hash==='#/teacher'||hash==='#/classroom'||hash==='#/newspaper'?hash:'#/home';
+  return hash==='#/teacher'||hash.startsWith('#/teacher/review/')||hash==='#/classroom'||hash==='#/newspaper'?(hash.startsWith('#/teacher/review/')?'#/teacher':hash):'#/home';
 };
 export const navigateClassroom=(path:'#/home'|'#/teacher'|'#/classroom'|'#/newspaper')=>{
   if(classroomPath()!==path)window.history.pushState({wepressStep:path},'',path);
