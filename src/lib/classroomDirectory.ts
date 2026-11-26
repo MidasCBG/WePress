@@ -30,7 +30,14 @@ export const classFolderId=(route:Pick<ClassroomRoute,'year'|'grade'|'classNum'>
 
 export async function findSchoolClass(schoolId:string,grade:number,classNum:number):Promise<ClassroomRoute>{
   const params=new URLSearchParams({schoolId,grade:String(grade),classNum:String(classNum)});
-  const data=await requestWePress('classroom/find?'+params);
+  let data;
+  try {
+    data=await requestWePress('classroom/find?'+params);
+  }catch(e:any){
+    if(e?.status===404 && /아직 지원하지 않는 작업/.test(String(e?.message||'')))
+      throw Error('학급 조회 서버가 이전 버전입니다. Cloudflare Worker의 학급 연결 API 배포가 필요합니다.');
+    throw e;
+  }
   const route=data?.classroom as ClassroomRoute;
   if(!route||route.schoolId!==schoolId||route.grade!==grade||route.classNum!==classNum||
      !route.projectId||!route.teacherUid||!route.apiKey||!route.appId)
@@ -40,9 +47,16 @@ export async function findSchoolClass(schoolId:string,grade:number,classNum:numb
 export async function publishSchoolClass(
   googleToken:string, route:ClassroomRoute
 ):Promise<void>{
-  const data=await requestWePress('classroom/register',{
-    method:'POST',token:googleToken,body:route
-  });
+  let data;
+  try {
+    data=await requestWePress('classroom/register',{
+      method:'POST',token:googleToken,body:route
+    });
+  }catch(e:any){
+    if(e?.status===404 && /아직 지원하지 않는 작업/.test(String(e?.message||'')))
+      throw Error('학급은 교사 저장 공간에 준비됐지만 학생용 학급 연결 서버가 이전 버전입니다. Cloudflare Worker 배포와 학급 연결 테이블 설정이 필요합니다.');
+    throw e;
+  }
   if(data?.ok!==true)throw Error('학급 연결 목록을 등록하지 못했습니다.');
 }
 const pendingClassroomJoins=new Map<string,Promise<ClassStudent>>();
