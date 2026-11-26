@@ -38,6 +38,9 @@ export default function InvitedStudentSharedPreview({preview,charts={},published
                     margin:chart.placement.align==='left'?'0 6px 4px 0':'0 0 4px 6px'}}
                   className="h-auto max-h-24 object-contain"/>)}
               {article?.content}
+              {article?.authorName&&<p className="text-[9px] text-right font-bold mt-1">
+                {article.authorName} 기자
+              </p>}
             </div>
           </div>;
         })}
