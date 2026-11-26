@@ -3,6 +3,7 @@ import type {EditorialArticle} from './lib/personalEditorial';
 import type {ArticleChart} from './lib/personalArticleCharts';
 import type {NewspaperDesign,MediaPlacement} from './lib/personalDesign';
 import ArticleVisualBody from './ArticleVisualBody';
+import {applyTypoPatches} from './lib/editorProofs';
 import {mapPositions,type ArticleImagePosition} from './lib/articleImagePositions';
 import {estimateOverflow,fontSizeForArticle} from './lib/personalMagneticLayout';
 import {type NewspaperSlot,assignArticle,resizeSlotEdge,type SlotEdge} from './lib/personalSlots';
@@ -110,9 +111,12 @@ export default function PersonalPageCanvas({articles,slots,photos,charts={},imag
             </div>:<div className="bg-indigo-50/60 text-indigo-800 p-2 text-[10px] font-bold border-b border-dashed border-indigo-200">
               {slot.reservedArticleId?'수정 중인 기사 자리 · 재제출 대기':'빈 기사 영역 '+slot.slotId.replace('slot-','')}
             </div>}
-            {item.articleId&&<div className="p-2 overflow-hidden" style={{fontSize:font+'px',lineHeight:1.35}}>
+            {item.articleId&&<div className="p-2 overflow-hidden"
+              style={{fontSize:font+'px',lineHeight:1.35,
+                color:design.ink?.[item.articleId]||'#111827',
+                fontFamily:design.faces?.[item.articleId]||'sans-serif'}}>
               {article?.subtitle&&<p className="font-semibold italic mb-1">{article.subtitle}</p>}
-              <ArticleVisualBody body={article?.content||''}
+              <ArticleVisualBody body={article?applyTypoPatches(article.content,design.proofs?.[article.id]):''}
                 compact
                 visuals={[
                   ...(photos[item.articleId||'']?[{key:'photo',src:photos[item.articleId||''],title:'기사 사진'}]:[]),
