@@ -1,14 +1,15 @@
 import React,{useEffect,useState} from 'react';
 import App from './App';
 import {getApps} from 'firebase/app';
-import {getAuth,signOut} from 'firebase/auth';
+import {getAuth,signOut,signInAnonymously} from 'firebase/auth';
 import {preLobbyStudentApp} from './lib/firebaseClassDirectory';
 import ClassroomStudentLobby from './ClassroomStudentLobby';
-import {enterPreLobby,type PreLobbyIdentity} from './lib/preClassLobby';
+import {enterYearClass,type YearClassIdentity} from './lib/teacherRoomDirectory';
+import {currentSchoolYear} from './lib/teacherRecentClasses';
 
 const SESSION_KEY='wepress-classroom-view-v2';
 const SEVEN_DAYS=7*24*60*60*1000;
-type SavedClass={identity:PreLobbyIdentity;expiresAt:number};
+type SavedClass={identity:YearClassIdentity;expiresAt:number};
 export const classroomPath=()=>{
   const hash=window.location.hash;
   return hash==='#/teacher'||hash.startsWith('#/teacher/review/')||hash==='#/classroom'||hash==='#/newspaper'?(hash.startsWith('#/teacher/review/')?'#/teacher':hash):'#/home';
@@ -17,11 +18,12 @@ export const navigateClassroom=(path:'#/home'|'#/teacher'|'#/classroom'|'#/newsp
   if(classroomPath()!==path)window.history.pushState({wepressStep:path},'',path);
   window.dispatchEvent(new Event('wepress:navigate'));
 };
-function restoreClass():PreLobbyIdentity|null{
+function restoreClass():YearClassIdentity|null{
   try{
     const value=JSON.parse(localStorage.getItem(SESSION_KEY)||'null') as SavedClass|null;
     const r=value?.identity;
     if(!r||typeof value?.expiresAt!=='number'||value.expiresAt<Date.now()||
+      r.year!==currentSchoolYear()||
       typeof r.uid!=='string'||typeof r.schoolId!=='string'||
       typeof r.name!=='string'||typeof r.year!=='number'||
       typeof r.grade!=='number'||typeof r.classNum!=='number'){
@@ -35,7 +37,7 @@ function restoreClass():PreLobbyIdentity|null{
  * Firebase rules verify the anonymous student and teacher approval anew. */
 export default function ClassroomEntry(){
   const [path,setPath]=useState(classroomPath);
-  const [joined,setJoined]=useState<PreLobbyIdentity|null>(restoreClass);
+  const [joined,setJoined]=useState<YearClassIdentity|null>(restoreClass);
   // Reopening the site's normal URL within seven days restores the student's
   // waiting room without forcing another school/name/code entry. Direct
   // teacher URLs (#/teacher) are never redirected.
@@ -78,7 +80,11 @@ export default function ClassroomEntry(){
       onExit={leave}/>;
   }
   return <App onClassroomJoin={async entry=>{
-    const identity=await enterPreLobby({...entry,year:new Date().getFullYear()});
+    const auth=getAuth(preLobbyStudentApp());
+    await auth.authStateReady();
+    const user=auth.currentUser?.isAnonymous?auth.currentUser:(await signInAnonymously(auth)).user;
+    const identity:YearClassIdentity={...entry,year:currentSchoolYear(),uid:user.uid};
+    await enterYearClass(identity);
     localStorage.setItem(SESSION_KEY,JSON.stringify({
       identity,expiresAt:Date.now()+SEVEN_DAYS
     }));
