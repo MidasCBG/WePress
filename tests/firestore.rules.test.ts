@@ -25,6 +25,7 @@ import {validatePreviewImageData,saveMyArticlePhoto,getMyArticlePhoto,deleteMyAr
 import {validateClassSurvey,validateClassAnswers} from '../src/lib/studentClassSurveys';
 import {defaultImagePosition,validateImagePositions,mapPositions,saveMyImagePositions,loadMyImagePositions,listTeacherImagePositions} from '../src/lib/articleImagePositions';
 import {createTypoPatch,applyTypoPatches} from '../src/lib/editorProofs';
+import {sendEditorRevisionRequest,resolveMyEditorRevision} from '../src/lib/editorRevisionRequests';
 
 const projectId='demo-wepress-owner-security';
 let env:any;
@@ -918,6 +919,13 @@ test('student editor uses one final save to publish design and end editing statu
   await assert.rejects(()=>commitEditorDesign(watcher,publicPreview,slots,design,fresh.version,1));
   await assert.rejects(()=>commitEditorDesign(editor,publicPreview,slots,design,fresh.version,0),/다른 화면/);
   assert.equal((await getDoc(designRef)).data()?.revision,1);
+  await sendEditorRevisionRequest(editor,'manual-watcher','이미지 위치와 글을 확인해 주세요.');
+  const requestRef=doc(teacher,...root,'newspapers',paper.id,'editorRevisionRequests','manual-watcher');
+  assert.equal((await getDoc(requestRef)).data()?.status,'OPEN');
+  assert.equal((await getDoc(doc(watcherDb,...root,'newspapers',paper.id,
+    'editorRevisionRequests','manual-watcher'))).data()?.message,'이미지 위치와 글을 확인해 주세요.');
+  await resolveMyEditorRevision(watcher);
+  assert.equal((await getDoc(requestRef)).data()?.status,'RESOLVED');
   await requestStudentPublication(editor,fresh.version,1);
   const requestDoc=await getDoc(doc(teacher,...root,'publicationRequests',paper.id));
   assert.equal(requestDoc.data()?.editorUid,'manual-editor');
