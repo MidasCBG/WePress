@@ -36,6 +36,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   const [codeError,setCodeError]=useState('');
   const [codeFailures,setCodeFailures]=useState(0);
   const [published,setPublished]=useState(false);
+  const [publicationRequested,setPublicationRequested]=useState(false);
   const [revoked,setRevoked]=useState(false);
   const [accessReady,setAccessReady]=useState(false);
   const [accessExpiresAt,setAccessExpiresAt]=useState<number|null>(null);
@@ -112,7 +113,11 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
     const accessRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'studentAccess',ctx.uid);
     const articleRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'newspapers',ctx.paperId,'articles',ctx.uid);
     const assignmentRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'editorAssignments',ctx.paperId);
+    const publicationRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'publicationRequests',ctx.paperId);
     const viewRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'editorViews',ctx.paperId);
+    const unsubscribePublication=onSnapshot(publicationRef,snapshot=>{
+      setPublicationRequested(snapshot.exists());
+    },e=>setEditorError('발간 요청 확인 실패: '+e.message));
     const unsubscribePaper=onSnapshot(paperRef,snapshot=>{
       if(!snapshot.exists()){setRevoked(true);return;}
       setPublished(snapshot.data().status==='PUBLISHED');
@@ -151,7 +156,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
     const unsubscribeView=onSnapshot(viewRef,snapshot=>{
       setCommittedView(snapshot.exists()?snapshot.data() as EditorCommittedDesign:null);
     },()=>setCommittedView(null));
-    return ()=>{unsubscribePaper();unsubscribeAccess();unsubscribeArticle();unsubscribeAssignment();unsubscribeView();};
+    return ()=>{unsubscribePublication();unsubscribePaper();unsubscribeAccess();unsubscribeArticle();unsubscribeAssignment();unsubscribeView();};
   },[ctx]);
   useEffect(()=>{
     if(!hydrated||!ctx||!dirty)return;
@@ -395,7 +400,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
                 className="rounded-lg border border-slate-300 px-3 py-2 text-xs flex items-center gap-1">
                 <Download className="w-4 h-4"/> 작업본 다운로드
               </button>
-              <button type="button" disabled={busy||published||revoked} onClick={()=>importRef.current?.click()}
+              <button type="button" disabled={busy||published||publicationRequested||revoked} onClick={()=>importRef.current?.click()}
                 className="rounded-lg border border-slate-300 px-3 py-2 text-xs flex items-center gap-1 disabled:opacity-40">
                 <Upload className="w-4 h-4"/> 작업본 불러오기
               </button>
@@ -453,7 +458,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
           </section>}
           {!revoked&&<InvitedStudentSharedPreview preview={sharingView} charts={allCharts} published={published}/>}
           {ctx&&isEditor&&submitted&&!revoked&&
-            <InvitedStudentEditor ctx={ctx} preview={sharedPreview} committed={committedView} charts={allCharts}
+            <InvitedStudentEditor ctx={ctx} preview={sharedPreview} committed={committedView} charts={allCharts} publicationRequested={publicationRequested}
               disabled={busy||published||revoked}/>}
           {ctx.classroom
             ? <StudentClassSurveys ctx={ctx} disabled={busy||published||revoked}
