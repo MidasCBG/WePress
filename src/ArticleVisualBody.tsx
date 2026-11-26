@@ -14,13 +14,14 @@ export type ArticleVisualsProps={
   onPositionChange?:(item:ArticleImagePosition)=>void;
   onWidthChange?:(key:string,width:number)=>void;
   compact?:boolean;
+  printMode?:boolean;
 };
 
 /** One renderer for journalist, student editor, teacher, and final print.
  * No automatic image rearrangement is performed when the article box resizes.
  */
 export default function ArticleVisualBody({
-  body,visuals,positions={},widthStyles={},editable=false,allowWidthEdit=false,onPositionChange,onWidthChange,compact=false
+  body,visuals,positions={},widthStyles={},editable=false,allowWidthEdit=false,onPositionChange,onWidthChange,compact=false,printMode=false
 }:ArticleVisualsProps){
   const parts=paragraphs(body);
   const [dragged,setDragged]=React.useState<string|null>(null);
@@ -59,6 +60,7 @@ export default function ArticleVisualBody({
         boxSizing:'border-box'
       }}>
       <img src={item.src} alt={item.title} draggable={false}
+        className={printMode?'wepress-print-photo':''}
         style={{width:row?Math.min(100,width)+'%':'100%',maxHeight:compact?150:310,objectFit:'contain',
           margin:row?'0 auto':undefined}}/>
       {(editable||(allowWidthEdit&&!!onWidthChange))&&<figcaption className="bg-white border-t p-2 space-y-1 text-[11px]">
