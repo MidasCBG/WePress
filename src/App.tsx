@@ -3807,6 +3807,7 @@ function StudentLayoutEditor({
 }) {
   const [draggingState, setDraggingState] = useState(null); // { type: 'MOVE'|'RESIZE', layoutId, startX, startY, origX, origY, origW, origH }
   const [previewArticle, setPreviewArticle] = useState(null);
+  const [currentPage,setCurrentPage] = useState(1);
   const [mastheadDrag,setMastheadDrag] = useState(null);
   const headerHeight = Math.max(100,Math.min(235,Number(newspaper.headerHeight)||150));
   const editorMember = (newspaper.members||[]).find(m=>m.id===(newspaper.lastEditorId||newspaper.editorId));
@@ -3877,6 +3878,7 @@ function StudentLayoutEditor({
       y: headerHeight + 40 + Math.floor(newspaper.layoutItems.length / 2) * 200,
       width: 350,
       height: 260,
+      page: currentPage,
     };
     updateNewspaperField({
       layoutItems: [...newspaper.layoutItems, newLayout],
@@ -3975,6 +3977,10 @@ function StudentLayoutEditor({
   };
 
   const activeMemos = newspaper.memos.filter((m) => m.status === 'ACTIVE');
+  const maxPage=Math.max(1,...(newspaper.layoutItems||[]).map(item=>Math.max(1,Number(item.page)||1)),currentPage);
+  const updateLayoutMedia=(item,patch)=>{
+    updateNewspaperField({layoutItems:newspaper.layoutItems.map(x=>x.id===item.id?{...x,...patch}:x)});
+  };
 
   return (
     <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 bg-slate-100 overflow-hidden">
@@ -4084,6 +4090,15 @@ function StudentLayoutEditor({
           <span className="font-mono">지면 버전 v{newspaper.version}</span>
         </div>
 
+        <div className="mb-3 flex gap-2 flex-wrap items-center justify-center w-full max-w-[760px]">
+          {Array.from({length:maxPage},(_,idx)=>idx+1).map(page=>
+            <button key={page} type="button" onClick={()=>setCurrentPage(page)}
+              className={`px-3 py-1.5 rounded-md text-xs font-bold border ${currentPage===page?'bg-stone-900 text-amber-300':'bg-white text-slate-700'}`}>
+              {page}면
+            </button>)}
+          {isEditor && !isLocked && <button type="button" onClick={()=>setCurrentPage(maxPage+1)}
+            className="px-3 py-1.5 rounded-md text-xs font-bold bg-amber-200 text-stone-900">+ 새 지면</button>}
+        </div>
         <div
           style={{ color: newspaper.fontColor }}
           className={`relative w-[760px] min-h-[1220px] shrink-0 rounded-sm shadow-2xl border-2 p-6 transition-colors ${paperObj.bg} ${paperObj.border} ${styleObj.fontFamily}`}
@@ -4114,13 +4129,13 @@ function StudentLayoutEditor({
           </div>
 
           {/* 배치된 기사 카드들 */}
-          {newspaper.layoutItems.length === 0 ? (
+          {newspaper.layoutItems.filter(item=>(Number(item.page)||1)===currentPage).length === 0 ? (
             <div className="h-96 border-2 border-dashed border-stone-400/40 rounded-xl flex flex-col items-center justify-center text-stone-500 font-sans text-sm">
               <Newspaper className="w-8 h-8 mb-2 opacity-40" />
               <p>오른쪽 [제출된 기사 목록]에서 기사를 선택해 지면에 배치하세요.</p>
             </div>
           ) : (
-            newspaper.layoutItems.map((item) => {
+            newspaper.layoutItems.filter(item=>(Number(item.page)||1)===currentPage).map((item) => {
               const art = db.articles.find((a) => a.id === item.articleId);
               if (!art) return null;
 
@@ -4174,18 +4189,57 @@ function StudentLayoutEditor({
                     )}
                   </div>
 
-                  {/* 기사 본문 & 첨부 이미지/차트 */}
-                  <div className="flex-1 overflow-hidden space-y-2">
-                    {art.imageData && (
-                      <img
-                        src={art.imageData}
-                        alt=""
-                        className="w-full max-h-24 object-cover rounded-xs"
-                      />
+                  {/* 기사 안 사진·차트의 순서/폭/정렬을 편집장별로 변경. 기사 상자는 고정, 본문은 너비에 맞춰 재배치 */}
+                  {isEditor && (art.imageData||art.chartAttachment) && (
+                    <div className="flex flex-wrap gap-1 items-center text-[10px] bg-amber-50 p-1.5 border rounded mb-1">
+                      <label>사진 위치
+                        <select aria-label="사진 위치" value={item.imageSide||'left'}
+                          onChange={e=>updateLayoutMedia(item,{imageSide:e.target.value})}
+                          className="border ml-1 rounded">
+                          <option value="left">왼쪽</option><option value="right">오른쪽</option>
+                        </select>
+                      </label>
+                      <label>자료 순서
+                        <select aria-label="사진·그래프 순서" value={item.mediaOrder||'image-first'}
+                          onChange={e=>updateLayoutMedia(item,{mediaOrder:e.target.value})}
+                          className="border ml-1 rounded">
+                          <option value="image-first">사진 먼저</option><option value="chart-first">차트 먼저</option>
+                        </select>
+                      </label>
+                      <label>폭
+                        <input aria-label="기사 삽입 자료 폭" type="range" min="25" max="100" step="5"
+                          value={item.mediaWidth||60} onChange={e=>updateLayoutMedia(item,{mediaWidth:Number(e.target.value)})}
+                          className="w-16 align-middle"/>
+                      </label>
+                      <label>지면
+                        <select aria-label="기사 배치 지면" value={Number(item.page)||1}
+                          onChange={e=>updateLayoutMedia(item,{page:Number(e.target.value)})}
+                          className="border ml-1 rounded">
+                          {Array.from({length:maxPage},(_,idx)=>idx+1).map(page=><option key={page} value={page}>{page}면</option>)}
+                        </select>
+                      </label>
+                    </div>
+                  )}
+                  <div className="flex-1 overflow-hidden text-xs leading-relaxed whitespace-pre-line">
+                    {[
+                      {kind:'image',data:art.imageData},
+                      {kind:'chart',data:art.chartAttachment?.imageData}
+                    ].filter(media=>media.data).sort((a,b)=>{
+                      const order=item.mediaOrder==='chart-first'?['chart','image']:['image','chart'];
+                      return order.indexOf(a.kind)-order.indexOf(b.kind);
+                    }).map(media=>
+                      <img key={media.kind} src={media.data} alt={media.kind==='chart'?'설문 결과 차트':'기사 사진'}
+                        draggable={false}
+                        style={{
+                          width:(item.mediaWidth||60)+'%',
+                          float:item.imageSide==='right'?'right':'left',
+                          margin:item.imageSide==='right'?'0 0 8px 10px':'0 10px 8px 0'
+                        }}
+                        className="h-auto max-h-[280px] object-contain bg-white border border-stone-200"/>
                     )}
-                    <p className="text-xs leading-relaxed whitespace-pre-line">{art.content}</p>
-                    {art.chartAttachment && (
-                      <div className="p-2 bg-white/85 rounded border border-stone-300 text-[10px] font-sans">
+                    <p className="whitespace-pre-line break-words">{art.content}</p>
+                    {art.chartAttachment && !art.chartAttachment.imageData && (
+                      <div className="p-2 bg-white/85 rounded border border-stone-300 text-[10px] font-sans clear-both">
                         <div className="font-bold mb-1">📊 {art.chartAttachment.title}</div>
                         {art.chartAttachment.options.map((opt, idx) => (
                           <div key={idx} className="flex items-center gap-1.5 mb-0.5">
@@ -4206,7 +4260,7 @@ function StudentLayoutEditor({
                   </div>
 
                   <div className="flex items-center justify-end gap-2 pt-1 text-[10px] opacity-75 font-sans">
-                    <span>{art.authorName} 기자</span>
+                    <span className="ml-auto">{art.authorName} 기자</span>
                     {isEditor && (
                       <div
                         onMouseDown={(e) => {
