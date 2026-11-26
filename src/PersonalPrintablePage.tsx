@@ -44,7 +44,6 @@ export default function PersonalPrintablePage({data,photos,charts={},paperSize='
         <p className="wepress-print-copy">{story.content}</p>
         {(charts[story.id]||[]).map(chart=><img key={chart.id} src={chart.imageData} alt={chart.title}
           className="wepress-print-photo"/>)}
-        <p className="wepress-print-reporter">{story.id?'기자':''}</p>
       </article>)}
       {model.slots.filter(slot=>!model.stories.some(story=>story.slotId===slot.slotId))
         .map(slot=><div key={slot.slotId}
