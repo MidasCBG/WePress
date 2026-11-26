@@ -27,7 +27,7 @@ jobs:
           ref: main
           path: production-src
       # The test URL is intentionally built from the separate classroom branch.
-      # Includes protected newspaper archive/delete and teacher-shared direct lobby links.
+      # Includes protected newspaper archive/delete, student access revocation, and teacher-shared direct lobby links.
       - name: Check out classroom entry test version
         uses: actions/checkout@v4
         with:
