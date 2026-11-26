@@ -1,8 +1,8 @@
 name: Deploy WePress shared Firebase backend (manual)
 
 on:
-  # One-time rule deployment after testing the student-first waiting room.
-  # Ordinary website changes do not redeploy shared Firebase rules.
+  # Deploy Spark-only school-year and per-Google-teacher room security rules.
+  # Test Firestore in Emulator first; ordinary website changes do not redeploy rules.
   push:
     branches: [main]
     paths:
