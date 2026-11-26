@@ -3,11 +3,11 @@
 ## 확정된 운영 흐름
 
 - **교사:** 학교·학년·반·이름 및 Google 인증 → 개인 Firebase에 학급방 자동 생성 → 공통 Firebase 디렉터리에 학교·학년·반별 개인 Firebase 연결 정보 등록
-- **학생:** 학교 검색(기존 NEIS API만 사용) → 학년·반·이름 → **우리 반 입장하기** → 공통 Firebase에서 학급 연결 정보 조회 → 교사 개인 Firebase 대기실에 익명 UID로 등록
+- **학생:** 학교 검색(Firebase Cloud Function에서 NEIS 조회) → 학년·반·이름 → **우리 반 입장하기** → 공통 Firebase에서 학급 연결 정보 조회 → 교사 개인 Firebase 대기실에 익명 UID로 등록
 - **교사:** 대기실 학생 이름을 실시간 확인, 잘못 들어온 학생 퇴장. 퇴장 처리된 UID 재입장 차단. 다른 브라우저·새 익명 UID로 재가입할 수 있으므로 운영 교사의 확인이 필요함.
 - **모둠:** 학생이 대기실에서 **신문사(모둠) 4자리 코드**를 입력할 때에만 해당 신문사로 입장
 
-학급 검색/등록 과정에는 Cloudflare Workers나 D1을 사용하지 않습니다. Cloudflare는 기존 **나이스 학교 이름 검색**에만 사용합니다.
+학급 검색·등록과 학교 검색 모두 Cloudflare Workers 및 D1을 사용하지 않습니다. 나이스(NEIS)는 원본 학교 정보 제공기관으로 유지하고, Firebase Cloud Function이 비밀 API 키를 사용하여 학교 검색을 수행합니다.
 
 ## 중앙 Firebase 프로젝트 설정 필수
 
@@ -26,7 +26,8 @@
 | `WEPRESS_DIRECTORY_API_KEY` | 공통 Firebase 웹 API Key |
 | `WEPRESS_DIRECTORY_AUTH_DOMAIN` | 공통 Firebase Auth 도메인 |
 
-6. WePress GitHub Pages 배포 워크플로를 실행하면 `/WePress/test/`에 해당 설정이 포함됩니다. 현재 배포 워크플로는 정식 사이트와 테스트 사이트를 분리합니다.
+6. 학교 검색 Cloud Function을 배포하고 해당 HTTPS URL을 GitHub Actions 변수 `WEPRESS_SCHOOL_SEARCH_URL`로 지정합니다(아래 절차 참고).
+7. WePress GitHub Pages 배포 워크플로를 실행하면 `/WePress/test/`에 해당 설정이 포함됩니다. 현재 배포 워크플로는 정식 사이트와 테스트 사이트를 분리합니다.
 
 **주의:** 위 설정을 실제로 완료하기 전에는 코드를 바꿔도 교사·학생 간 학급 입장이 성공하지 않습니다. 앱은 설정이 없을 경우 오류를 숨기거나 다른 서버로 우회하지 않고, 공통 Firebase 디렉터리 설정이 필요하다고 안내합니다.
 
@@ -49,3 +50,32 @@
 6. 신문사 코드를 입력했을 때에만 해당 모둠으로 이동하고, 다른 학급 코드는 거부되는지 확인
 
 코드 수준의 Firestore 접근 규칙 테스트는 `npm run test:firestore`에 포함되어 있습니다.
+
+## 나이스 학교 검색도 Firebase로 이전
+
+Firebase Cloud Functions 2세대에 `searchSchools` HTTPS 함수를 추가했습니다.
+
+- 소스: [functions/index.js](../functions/index.js)
+- 요청: `GET /?name=학교명`
+- 응답: 기존 WePress 학교 검색과 같은 `{schools:[{id,name,region,office,officeCode,schoolCode,type}]}` 형태
+- 보안: NEIS API 키는 Firebase Secret Manager에만 저장하고 브라우저 코드나 GitHub 변수에 넣지 않습니다.
+- 비용: **Cloud Functions를 배포하려면 Firebase Blaze 요금제가 필요**합니다. 함수 실행량과 네트워크 사용량에 따라 비용이 발생할 수 있으므로 청구 알림과 예산을 설정하세요.
+- 서버 캐시: 같은 학교명 검색 결과를 가능한 한 24시간 프로세스 메모리에 재사용합니다. 재시작하면 캐시가 사라지고, 전역 캐시가 아니므로 과금 상한을 보장하지 않습니다.
+
+### 배포
+
+기존 공통 Firebase 프로젝트에서 다음 명령을 실행합니다. 프로젝트 ID는 공통 학급 디렉터리에 사용하는 실제 프로젝트로 교체합니다.
+
+```bash
+npm --prefix functions install
+npx firebase functions:secrets:set NEIS_API_KEY --project <shared-firebase-project-id>
+npx firebase deploy --only functions:wepress-school-search --project <shared-firebase-project-id>
+```
+
+`functions` 설정에서 `codebase`를 `wepress-school-search`로 분리했으므로 교사 개인 Firebase 프로젝트의 다른 함수를 덮어쓰지 않습니다. 실제 배포된 `searchSchools` HTTPS URL을 복사하여 GitHub Actions Repository Variable `WEPRESS_SCHOOL_SEARCH_URL`에 설정하세요.
+
+- 학교 자동 완성 UI는 그대로 유지됩니다.
+- Firebase 함수 URL이 없으면 **Cloudflare로 자동 우회하지 않습니다.** 설정이 안 된 사실을 명확히 보여줍니다.
+- 학교 검색 함수와 공통 학급 디렉터리 모두 배포 완료 후 테스트 페이지에서 교사·학생 실접속 검증이 필요합니다.
+
+> 공유 Firebase 프로젝트 설정, Cloud Functions 요금제, NEIS Secret, GitHub Actions 변수 설정 및 실제 배포는 GitHub 코드 업로드만으로 완료되지 않습니다.
