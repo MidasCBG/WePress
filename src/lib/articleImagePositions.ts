@@ -10,13 +10,13 @@ import type {TeacherFirestore} from './personalFirestore';
 export type ArticleImageFlow='WRAP'|'ROW';
 export type ArticleImagePosition={
   key:string;afterParagraph:number;flow:ArticleImageFlow;
-  side:'left'|'right';gap:number;
+  side:'left'|'right';gap:number;width:number;
 };
 export type ArticleImagePositionMap=Record<string,ArticleImagePosition>;
 const idOk=(key:string)=>key==='photo'||/^chart-[a-zA-Z0-9_-]{1,80}$/.test(key);
 export const paragraphs=(content:string)=>String(content||'').split('\n');
 export const defaultImagePosition=(key:string,body:string):ArticleImagePosition=>({
-  key,afterParagraph:paragraphs(body).length,flow:'ROW',side:'left',gap:8
+  key,afterParagraph:paragraphs(body).length,flow:'ROW',side:'left',gap:8,width:75
 });
 export function validateImagePositions(
   input:ArticleImagePosition[],body:string,allowedKeys:string[]
@@ -33,10 +33,11 @@ export function validateImagePositions(
       throw Error('기사 내 이미지 위치가 잘못되었습니다.');
     if(!['ROW','WRAP'].includes(item.flow)||
        !['left','right'].includes(item.side)||
-       !Number.isInteger(item.gap)||item.gap<0||item.gap>32)
+       !Number.isInteger(item.gap)||item.gap<0||item.gap>32||
+       !Number.isInteger(item.width)||item.width<25||item.width>100)
       throw Error('이미지 줄 배치 및 간격을 확인해 주세요.');
     return {key:item.key,afterParagraph:item.afterParagraph,flow:item.flow,
-      side:item.side,gap:item.gap};
+      side:item.side,gap:item.gap,width:item.width};
   });
 }
 const positionDoc=(ctx:StudentPersonalContext)=>
