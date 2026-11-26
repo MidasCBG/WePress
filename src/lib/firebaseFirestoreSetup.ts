@@ -386,6 +386,43 @@ service cloud.firestore {
         // Image placement belongs to the reporting student; editors can only
         // resize the containing article and may not rewrite the reporter's
         // paragraph anchors, text-wrap mode, or image order.
+        // Only the appointed student editor can ask another submitted
+        // journalist to revise; the journalist alone can mark their request done.
+        match /editorRevisionRequests/{studentUid} {
+          function appointed() {
+            return hasPaperAccess(paperId)
+              && exists(/databases/$(database)/documents/teachers/${uid}/editorAssignments/$(paperId))
+              && get(/databases/$(database)/documents/teachers/${uid}/editorAssignments/$(paperId)).data.editorUid == request.auth.uid;
+          }
+          function validRequest() {
+            return request.resource.data.keys().hasOnly(['editorUid','articleUid','message','status','createdAt'])
+              && request.resource.data.editorUid == request.auth.uid
+              && request.resource.data.articleUid == studentUid
+              && request.resource.data.status == 'OPEN'
+              && request.resource.data.message is string
+              && request.resource.data.message.size() > 0
+              && request.resource.data.message.size() <= 2000
+              && request.resource.data.createdAt == request.time
+              && exists(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)/articles/$(studentUid))
+              && get(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)/articles/$(studentUid)).data.submitted == true;
+          }
+          allow get: if teacher() || (hasPaperAccess(paperId) &&
+            (request.auth.uid == studentUid || appointed()));
+          allow list: if teacher() || appointed();
+          allow create: if appointed() && paperEditable(paperId) && validRequest();
+          allow update: if teacher() || (
+            paperEditable(paperId) && (
+              (appointed() && resource.data.status == 'RESOLVED' && validRequest())
+              || (hasPaperAccess(paperId) && request.auth.uid == studentUid &&
+                resource.data.status == 'OPEN'
+                && request.resource.data.status == 'RESOLVED'
+                && request.resource.data.resolvedAt == request.time
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','resolvedAt']))
+            )
+          );
+          allow delete: if teacher();
+        }
+
         match /articleMedia/{studentUid} {
           allow get, list: if teacher() || hasPaperAccess(paperId);
           allow create, update: if hasPaperAccess(paperId)
