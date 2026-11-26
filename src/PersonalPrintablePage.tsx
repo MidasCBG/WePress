@@ -47,6 +47,7 @@ export default function PersonalPrintablePage({data,photos,charts={},imagePositi
         <h2>{story.title}</h2>
         {story.subtitle&&<p className="wepress-print-subtitle">{story.subtitle}</p>}
         <ArticleVisualBody body={applyTypoPatches(story.content,data.design.proofs?.[story.id])}
+          printMode
           visuals={[
             ...(story.photo?[{key:'photo',src:story.photo,title:story.title+' 사진'}]:[]),
             ...(charts[story.id]||[]).map(chart=>({key:chart.id,src:chart.imageData,title:chart.title}))
