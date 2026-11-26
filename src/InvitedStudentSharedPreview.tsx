@@ -39,7 +39,9 @@ export default function InvitedStudentSharedPreview({preview,charts={},photos={}
             style={{left:item.x+'%',top:item.y+'%',width:item.width+'%',height:item.height+'%'}}>
             <h4 className="font-bold border-b border-stone-200 bg-stone-100 p-1 text-[10px]">{article?.title||'빈 기사 영역'}</h4>
             <div className="p-1 whitespace-pre-wrap break-words overflow-hidden"
-              style={{fontSize:Math.max(8,Math.min(18,preview.fonts[item.articleId||'']||11))+'px',lineHeight:1.35}}>
+              style={{fontSize:Math.max(8,Math.min(18,preview.fonts[item.articleId||'']||11))+'px',
+                lineHeight:1.35,fontFamily:preview.faces?.[item.articleId||'']||'serif',
+                color:preview.ink?.[item.articleId||'']||'#111827'}}>
               {article?.subtitle&&<p className="italic font-bold">{article.subtitle}</p>}
               <ArticleVisualBody body={article?.content||''} compact
                 visuals={[
