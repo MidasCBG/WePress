@@ -56,7 +56,10 @@ service cloud.firestore {
           return get(/databases/$(database)/documents/teachers/${uid}/classrooms/$(folderId)).data;
         }
         allow get: if teacher() || (anonymousStudent() && studentUid == request.auth.uid);
-        allow list: if teacher();
+        // Approved classmates may see their class roster (names and attendance
+        // state) so survey authors can identify outstanding recipients. This
+        // never exposes answers; survey response docs remain author-only.
+        allow list: if teacher() || activeClassMember(folderId);
         allow create: if anonymousStudent()
           && studentUid == request.auth.uid
           && exists(/databases/$(database)/documents/teachers/${uid}/classrooms/$(folderId))
