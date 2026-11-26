@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {onSnapshot,updateDoc} from 'firebase/firestore';
+import {getDocFromServer,onSnapshot,updateDoc} from 'firebase/firestore';
 import {getAuth} from 'firebase/auth';
 import {preLobbyStudentApp} from './lib/firebaseClassDirectory';
 import {joinSchoolClass,enterGroupNewspaper,classroomStudentContext,
@@ -64,9 +64,12 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
       const previous=rooms.find(item=>roomKey(item)===selectedKey);
       // Revoke the old project's newspaper permission before switching rooms.
       // Firestore hasPaperAccess requires personal membership APPROVED.
-      if(previous&&student){
+      if(selectedKey&&student){
         const previousRef=studentLobbyRef(student);
-        const oldState=lobby?.status;
+        // Verify current server state, not a possibly stale snapshot. Refuse
+        // to switch if the old project's access cannot be safely revoked.
+        const previousRecord=await getDocFromServer(previousRef);
+        const oldState=previousRecord.data()?.status;
         if(oldState==='APPROVED'||oldState==='WAITING')
           await updateDoc(previousRef,{status:'LEFT'});
       }
