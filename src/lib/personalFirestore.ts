@@ -112,9 +112,13 @@ export async function managePersonalNewspaper(
   const access=await getDocs(collection(ctx.db,'teachers',ctx.uid,'studentAccess'));
   const assigned=access.docs.filter(x=>x.data().newspaperId===paperId);
   const articles=await getDocs(collection(ctx.db,'teachers',ctx.uid,'newspapers',paperId,'articles'));
+  const allInvitations=await getDocs(collection(ctx.db,'teachers',ctx.uid,'invitations'));
+  const invitations=allInvitations.docs.filter(x=>x.data().newspaperId===paperId);
+  // Firestore batched writes have a limit; fail safely before changing anything.
+  if(assigned.length+invitations.length+3>450)throw Error('연결된 학생·초대 링크가 너무 많습니다. 관리자에게 일괄 보관을 요청해 주세요.');
   // Never permanently remove a paper with any potential user data.
   if(action==='DELETE' && (assigned.length>0 || !articles.empty ||
-    (paper.members||[]).length>0 || paper.status==='PUBLISHED')){
+    (paper.members||[]).length>0 || invitations.length>0 || paper.status==='PUBLISHED')){
     throw Error('학생 배정·원고·발간 기록이 있는 신문사는 삭제할 수 없습니다. 보관을 이용해 주세요.');
   }
   const batch=writeBatch(ctx.db);
@@ -127,6 +131,7 @@ export async function managePersonalNewspaper(
     batch.delete(doc(ctx.db,'teachers',ctx.uid,'newspaperCodes',paper.code));
   }
   for(const student of assigned)batch.update(student.ref,{active:false});
+  for(const invitation of invitations)batch.update(invitation.ref,{status:'revoked'});
   await batch.commit();
   return {affectedStudents:assigned.length};
 }
