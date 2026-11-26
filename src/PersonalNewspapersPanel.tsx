@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FolderKanban, RefreshCw, Plus, ShieldCheck } from 'lucide-react';
 import {
   connectTeacherFirestore, listPersonalNewspapers, createPersonalNewspapers, listClassFolders, addClassFolder,
-  verifyPersonalNewspaperJoin,
+  verifyPersonalNewspaperJoin, isActivePersonalNewspaper, managePersonalNewspaper,
   type PersonalNewspaper, type ClassFolder,
 } from './lib/personalFirestore';
 import { getFirebaseConnection } from './lib/firebaseProvisioning';
@@ -43,6 +43,8 @@ export default function PersonalNewspapersPanel({
   const [busy,setBusy]=useState(false);
   const [inviteBusy,setInviteBusy]=useState<string|null>(null);
   const [joinCheckBusy,setJoinCheckBusy]=useState<string|null>(null);
+  const [managementBusy,setManagementBusy]=useState<string|null>(null);
+  const [showArchived,setShowArchived]=useState(false);
   const [joinCheckResult,setJoinCheckResult]=useState<Record<string,string>>({});
   const [reviewPaper,setReviewPaper]=useState<PersonalNewspaper|null>(null);
   const reviewPath=()=>window.location.hash.match(/^#\/teacher\/review\/([A-Za-z0-9_-]{1,128})$/)?.[1]||'';
@@ -156,7 +158,8 @@ export default function PersonalNewspapersPanel({
     }catch(e:any){showToast('초대 링크 발급 실패: '+e.message,'error');}
     finally{setInviteBusy(null);}
   };
-  const selectedPapers=papers.filter(p=>p.classFolderId===selectedFolder);
+  const selectedPapers=papers.filter(p=>p.classFolderId===selectedFolder&&isActivePersonalNewspaper(p));
+  const archivedPapers=papers.filter(p=>p.classFolderId===selectedFolder&&!isActivePersonalNewspaper(p));
   const create=async()=>{
     if(busy)return;
     const desired=Number(count);
@@ -171,7 +174,7 @@ export default function PersonalNewspapersPanel({
       if(!folder)throw Error('선택한 학급 정보를 찾을 수 없습니다.');
       // Always read the current server count, not a potentially stale UI count.
       const live=(await listPersonalNewspapers(ctx))
-        .filter(p=>p.schoolId===session.schoolId&&p.classFolderId===selectedFolder);
+        .filter(p=>p.schoolId===session.schoolId&&p.classFolderId===selectedFolder&&isActivePersonalNewspaper(p));
       const remaining=desired-live.length;
       if(remaining<=0){
         pendingRef.current=null;
@@ -200,6 +203,22 @@ export default function PersonalNewspapersPanel({
       showToast('신문사 수 설정 실패: '+e.message+' · 작업 결과를 확인한 뒤 다시 시도해 주세요.','error');
     }finally{setBusy(false);}
   };
+  const manage=async(paper:PersonalNewspaper,action:'ARCHIVE'|'DELETE')=>{
+    if(managementBusy||busy)return;
+    const question=action==='ARCHIVE'
+      ? paper.title+'을(를) 보관할까요? 기존 기사와 지면은 보존되지만 학생 코드는 무효화되고 접속이 종료됩니다.'
+      : paper.title+'을(를) 삭제 목록으로 옮길까요? 학생·원고·발간 자료가 없는 신문사만 삭제할 수 있습니다. 원본 데이터는 안전을 위해 보존됩니다.';
+    if(!window.confirm(question))return;
+    setManagementBusy(paper.id);
+    try{
+      const ctx=await connect();
+      const result=await managePersonalNewspaper(ctx,paper.id,action);
+      await refresh();
+      showToast(paper.title+(action==='ARCHIVE'?' 보관 완료':' 삭제 목록으로 이동 완료')+
+        (result.affectedStudents?' · '+result.affectedStudents+'명 접속 종료':''),'success');
+    }catch(e:any){showToast('신문사 관리 실패: '+e.message,'error');}
+    finally{setManagementBusy(null);}
+  };
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
       <div className="flex items-center gap-2">
@@ -208,7 +227,7 @@ export default function PersonalNewspapersPanel({
         <span className="text-[10px] bg-amber-100 text-amber-900 px-2 py-1 rounded-full">교사 전용</span>
       </div>
       <p className="text-xs text-slate-600 leading-relaxed">
-        교사가 입장한 학급은 자동으로 준비됩니다. 학생은 학교·학년·반과 이름으로 바로 입장하고, 생성된 신문사의 4자리 코드를 입력하면 해당 모둠으로 이동합니다. 신문사는 처음에는 0개이며, 운영할 전체 모둠 수를 입력하면 부족한 개수만 생성합니다. 기존 신문사와 원고는 삭제하지 않습니다.
+        교사가 입장한 학급은 자동으로 준비됩니다. 학생은 학교·학년·반과 이름으로 바로 입장하고, 생성된 신문사의 4자리 코드를 입력하면 해당 모둠으로 이동합니다. 신문사는 처음에는 0개이며, 운영할 전체 모둠 수를 입력하면 부족한 개수만 생성합니다. 신문사 삭제는 자료가 없는 경우에만 허용하고, 원고가 있는 신문사는 보관합니다.
       </p>
       <div className="flex flex-wrap gap-2 items-center">
         <button type="button" disabled={busy} onClick={refresh}
@@ -239,10 +258,10 @@ export default function PersonalNewspapersPanel({
         onClose={closeReview}/>}
       {ready&&<div aria-live="polite" className="space-y-2">
         <p className="flex gap-2 items-center text-xs font-bold text-emerald-900">
-          <ShieldCheck className="w-4 h-4"/> 선택한 학급 보관함 {papers.filter(p=>p.classFolderId===selectedFolder).length}개 · 이 학교 전체 {papers.length}개
+          <ShieldCheck className="w-4 h-4"/> 선택한 학급 보관함 {selectedPapers.length}개 · 보관/삭제 {archivedPapers.length}개
         </p>
         <div className="flex flex-wrap gap-2">
-          {papers.filter(p=>p.classFolderId===selectedFolder).map(p=><div key={p.id}
+          {selectedPapers.map(p=><div key={p.id}
             className="flex flex-wrap items-center gap-2 px-3 py-1.5 text-xs rounded-lg bg-indigo-50 border border-indigo-100 text-indigo-900">
             <span>{p.title}</span>
             <span className="rounded-md border border-indigo-300 bg-white px-2 py-1 font-mono font-extrabold tracking-[0.14em]" title="신문사 입장 코드 (학생에게 별도 안내)">
@@ -256,11 +275,30 @@ export default function PersonalNewspapersPanel({
               className="rounded-lg bg-white border border-indigo-200 px-2 py-1 text-xs font-bold disabled:opacity-40">
               {joinCheckBusy===p.id?'점검 중…':'입장 설정 점검'}
             </button>
+            <button type="button" disabled={!!managementBusy||busy} onClick={()=>void manage(p,'ARCHIVE')}
+              className="rounded-lg bg-amber-50 border border-amber-300 text-amber-950 px-2 py-1 text-xs font-bold disabled:opacity-40">
+              보관
+            </button>
+            <button type="button" disabled={!!managementBusy||busy} onClick={()=>void manage(p,'DELETE')}
+              className="rounded-lg bg-rose-50 border border-rose-300 text-rose-800 px-2 py-1 text-xs font-bold disabled:opacity-40">
+              삭제
+            </button>
             {joinCheckResult[p.id]&&<span role="status" className="text-[11px] text-indigo-900">{joinCheckResult[p.id]}</span>}
 
           </div>)}
-          {!papers.some(p=>p.classFolderId===selectedFolder)&&<span className="text-xs text-slate-500">선택한 학급 보관함에 아직 신문사가 없습니다.</span>}
+          {selectedPapers.length===0&&<span className="text-xs text-slate-500">선택한 학급 보관함에 아직 신문사가 없습니다.</span>}
         </div>
+        {archivedPapers.length>0&&<div className="pt-2 border-t border-slate-200">
+          <button type="button" onClick={()=>setShowArchived(v=>!v)}
+            className="text-xs font-bold text-slate-700 underline">
+            보관·삭제된 신문사 {archivedPapers.length}개 {showArchived?'접기':'보기'}
+          </button>
+          {showArchived&&<div className="mt-2 flex flex-wrap gap-2">
+            {archivedPapers.map(p=><span key={p.id} className="rounded-lg border bg-stone-100 px-3 py-2 text-xs text-stone-700">
+              {p.title} · {p.status==='ARCHIVED'?'보관됨':'삭제 처리됨'}
+            </span>)}
+          </div>}
+        </div>}
       </div>}
     </section>
   );
