@@ -20,6 +20,7 @@ import type {ArticleImagePosition} from './lib/articleImagePositions';
 import {loadMyImagePositions,saveMyImagePositions,mapPositions,
   defaultImagePosition} from './lib/articleImagePositions';
 import ArticleVisualBody from './ArticleVisualBody';
+import {watchMyEditorRevision,resolveMyEditorRevision,type EditorRevisionRequest} from './lib/editorRevisionRequests';
 
 export default function InvitedStudentNewspaper({encoded,classroomSession}:{encoded?:string;classroomSession?:StudentPersonalContext}){
   const [ctx,setCtx]=useState<StudentPersonalContext|null>(null);
@@ -60,6 +61,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   const [myCharts,setMyCharts]=useState<ArticleChart[]>([]);
   const [imagePositions,setImagePositions]=useState<ArticleImagePosition[]>([]);
   const [imagePositionBusy,setImagePositionBusy]=useState(false);
+  const [editorRevision,setEditorRevision]=useState<EditorRevisionRequest|null>(null);
   const [allCharts,setAllCharts]=useState<Record<string,ArticleChart[]>>({});
   const [allPhotos,setAllPhotos]=useState<Record<string,string>>({});
   const [allImagePositions,setAllImagePositions]=useState<Record<string,ArticleImagePosition[]>>({});
@@ -90,6 +92,11 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
         Array.isArray(d.data().items)?d.data().items as ArticleImagePosition[]:[]])));
     },e=>setEditorError('기자 이미지 배치 동기화 오류: '+e.message));
     return ()=>{unsubscribePhotos();unsubscribePositions();};
+  },[ctx?.uid,ctx?.paperId,ctx?.link.teacherUid,accessReady,revoked]);
+  useEffect(()=>{
+    if(!ctx||!accessReady||revoked)return;
+    return watchMyEditorRevision(ctx,setEditorRevision,
+      e=>setEditorError('편집장 수정 요청 동기화 실패: '+e.message));
   },[ctx?.uid,ctx?.paperId,ctx?.link.teacherUid,accessReady,revoked]);
   const photoInput=useRef<HTMLInputElement|null>(null);
   const importRef=useRef<HTMLInputElement|null>(null);
@@ -316,6 +323,10 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
       setRevision(savedRevision);
       setSubmitted(final);setDirty(false);setLocalRecovery(null);setRemoteNotice('');setAutoRetryPaused(false);
       clearStudentDraft(localKey);
+      if(final){
+        try{await resolveMyEditorRevision(ctx);}
+        catch{setEditorError('기사는 제출되었지만 편집장 수정 요청의 완료 표시가 반영되지 않았습니다.');}
+      }
       setSaveMessage(final?'기사 제출이 저장되었습니다.':'원고가 개인 저장 공간에 저장되었습니다.');
     }catch(e:any){
       setError(e?.message||'저장에 실패했습니다.');
@@ -410,6 +421,12 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
               maxLength={250} className="mt-1 block w-full rounded-xl border border-slate-300 p-3 text-sm"
               placeholder="기사를 짧게 소개하는 부제목"/>
           </label>
+          {editorRevision?.status==='OPEN'&&<div role="alert"
+            className="rounded-xl border border-amber-400 bg-amber-50 p-4 space-y-1">
+            <h3 className="font-bold text-amber-900 text-sm">편집장이 보낸 수정 요청</h3>
+            <p className="whitespace-pre-wrap text-xs text-amber-950">{editorRevision.message}</p>
+            <p className="text-xs text-stone-700">원고를 수정하거나 이미지 위치를 조정하고 기사를 다시 제출하면 요청이 완료로 표시됩니다.</p>
+          </div>}
           <label className="block text-sm font-bold text-slate-800">기사 본문
             <textarea value={content} disabled={published||revoked||busy} onChange={e=>{setContent(e.target.value);markDirty();}} rows={13}
               className="mt-1 block w-full rounded-xl border border-slate-300 p-3 text-sm leading-relaxed"
