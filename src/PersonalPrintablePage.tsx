@@ -1,13 +1,14 @@
 import React from 'react';
 import type {EditorialSnapshot} from './lib/personalEditorial';
+import type {ArticleChart} from './lib/personalArticleCharts';
 import {preparePrintableNewspaper} from './lib/personalPrint';
 
 export type NewspaperPaperSize='A4'|'A3';
 export const PAPER_DIMENSIONS={A4:{widthMm:210,heightMm:297},A3:{widthMm:297,heightMm:420}} as const;
 export const PAPER_EXPORT_DPI=300;
 
-export default function PersonalPrintablePage({data,photos,paperSize='A4'}:{
-  data:EditorialSnapshot;photos:Record<string,string>;paperSize?:NewspaperPaperSize;
+export default function PersonalPrintablePage({data,photos,charts={},paperSize='A4'}:{
+  data:EditorialSnapshot;photos:Record<string,string>;charts?:Record<string,ArticleChart[]>;paperSize?:NewspaperPaperSize;
 }){
   const model=preparePrintableNewspaper(data,photos);
   const header=data.design.masthead;
@@ -41,6 +42,9 @@ export default function PersonalPrintablePage({data,photos,paperSize='A4'}:{
         {story.photo&&<img src={story.photo} alt={story.title+' 사진'}
           className="wepress-print-photo"/>}
         <p className="wepress-print-copy">{story.content}</p>
+        {(charts[story.id]||[]).map(chart=><img key={chart.id} src={chart.imageData} alt={chart.title}
+          className="wepress-print-photo"/>)}
+        <p className="wepress-print-reporter">{story.id?'기자':''}</p>
       </article>)}
       {model.slots.filter(slot=>!model.stories.some(story=>story.slotId===slot.slotId))
         .map(slot=><div key={slot.slotId}
