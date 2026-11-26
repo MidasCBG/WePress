@@ -401,7 +401,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
         <BookOpen className="w-7 h-7 text-amber-400"/>
         <div>
           <h1 className="text-xl font-extrabold">WePress · 초대받은 기자</h1>
-          <p className="text-xs text-stone-300 mt-1">선생님이 발급한 학생 초대 링크와 신문사 4자리 코드를 확인합니다.</p>
+          {!codeVerified&&<p className="text-xs text-stone-300 mt-1">신문사에 입장하려면 안내받은 학교·학급과 입장 코드를 확인해 주세요.</p>}
         </div>
       </header>
       <div className="p-6 space-y-4">
@@ -477,7 +477,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             </button>
           </div>
           <div style={{display:workspaceMode==='REPORTER'?'grid':'none'}}
-            className="lg:grid-cols-[minmax(290px,350px)_minmax(0,1fr)] gap-4 items-start">
+            className="grid-cols-1 md:grid-cols-[minmax(250px,31%)_minmax(0,1fr)] xl:grid-cols-[minmax(290px,350px)_minmax(0,1fr)] gap-4 items-start">
             <aside className="min-w-0 space-y-3" aria-label="기자 도구 패널">
               <div className="sticky top-2 max-h-[88vh] overflow-y-auto rounded-2xl border border-indigo-200 bg-white p-3 sm:p-4 space-y-4">
                 <h2 className="font-extrabold text-indigo-950 flex items-center gap-2"><BookOpen className="w-5 h-5"/> 기자 도구</h2>
