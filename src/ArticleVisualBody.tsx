@@ -40,7 +40,7 @@ export default function ArticleVisualBody({
   const imageCard=(item:typeof positioned[number])=>{
     const style=item.style;
     const row=item.position.flow==='ROW';
-    const width=style?.width??(row?75:48);
+    const width=style?.width??item.position.width??(row?75:48);
     const side=item.position.side;
     const gap=item.position.gap;
     return <figure key={item.key}
@@ -88,13 +88,14 @@ export default function ArticleVisualBody({
             px
           </label>
         </div>
-        {onWidthChange&&<label className="flex gap-2 items-center">
+        <label className="flex gap-2 items-center">
           이미지 크기
           <input type="range" min="25" max="100" step="5" value={width}
-            aria-label={item.title+' 이미지 크기'} onChange={e=>onWidthChange(item.key,Number(e.target.value))}
+            aria-label={item.title+' 이미지 크기'} onChange={e=>onWidthChange?onWidthChange(item.key,Number(e.target.value)):
+              onPositionChange?.({...item.position,width:Number(e.target.value)})}
             className="flex-1 min-w-0"/>
           {width}%
-        </label>}
+        </label>
       </figcaption>}
     </figure>;
   };
