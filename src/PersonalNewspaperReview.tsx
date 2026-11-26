@@ -438,6 +438,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         <button type="button" onClick={onClose} className="rounded-lg border px-3 py-2 text-xs">닫기</button>
       </div>
     </div>
+    <p className="text-[11px] text-slate-600">PDF는 인쇄 화면에서 PDF 저장을 선택하세요. JPG·PNG는 A4 신문 지면을 고화질 이미지로 변환하여 이 컴퓨터에 저장합니다. 신문사 데이터나 교사 Drive 사용량은 증가하지 않습니다.</p>
     {error&&<p role="alert" className="p-3 text-xs rounded-lg bg-red-50 text-red-800">{error} 필요하면 새로고침 후 다시 확인해 주세요.</p>}
     {printModel&&printModel.possibleOverflowIds.length>0&&<p role="status"
       className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
