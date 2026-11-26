@@ -9,8 +9,8 @@ type EdgeSession={
   id:string;side:SlotEdge;pointerId:number;x:number;y:number;original:NewspaperSlot[];
 };
 
-export default function PersonalPageCanvas({articles,slots,photos,charts={},reporterNames={},onChange,onCommit,onMediaChange,disabled,design,selected,onSelect}:{
-  articles:EditorialArticle[];slots:NewspaperSlot[];photos:Record<string,string>;charts?:Record<string,ArticleChart[]>;reporterNames?:Record<string,string>;
+export default function PersonalPageCanvas({articles,slots,photos,charts={},reporterNames={},page=1,onChange,onCommit,onMediaChange,disabled,design,selected,onSelect}:{
+  articles:EditorialArticle[];slots:NewspaperSlot[];photos:Record<string,string>;charts?:Record<string,ArticleChart[]>;reporterNames?:Record<string,string>;page?:number;
   onChange:(slots:NewspaperSlot[])=>void;onCommit?:(slots:NewspaperSlot[])=>void;
   onMediaChange?:(articleId:string,key:string,placement:MediaPlacement)=>void;disabled:boolean;
   design:NewspaperDesign;selected:string|null;onSelect:(id:string|null)=>void;
@@ -31,7 +31,7 @@ export default function PersonalPageCanvas({articles,slots,photos,charts={},repo
   const onPageDrop=(event:React.DragEvent)=>{
     event.preventDefault();event.stopPropagation();
     const id=event.dataTransfer.getData('application/x-wepress-article');
-    const empty=slots.find(slot=>slot.articleId===null);
+    const empty=slots.find(slot=>(slot.page||1)===page&&slot.articleId===null);
     if(id&&empty&&articles.some(a=>a.id===id&&a.submitted))moveTo(id,empty.slotId);
   };
   const startEdge=(event:React.PointerEvent<HTMLDivElement>,id:string,side:SlotEdge)=>{
@@ -77,7 +77,7 @@ export default function PersonalPageCanvas({articles,slots,photos,charts={},repo
       </div>
       <div ref={area} className="absolute left-[3%] right-[3%] top-[25%] bottom-[2%] touch-none"
         onDragOver={e=>e.preventDefault()} onDrop={onPageDrop}>
-        {slots.map(slot=>{
+        {slots.filter(slot=>(slot.page||1)===page).map(slot=>{
           const item=slot;
           const article=articles.find(a=>a.id===item.articleId);
           const active=selected===item.articleId;
@@ -187,7 +187,7 @@ export default function PersonalPageCanvas({articles,slots,photos,charts={},repo
               style={{touchAction:'none'}}/>)}
           </article>;
         })}
-        {slots.length===0&&<div className="absolute inset-0 flex items-center justify-center border-2 border-dashed border-stone-300 text-stone-500 text-sm text-center p-4">
+        {slots.filter(slot=>(slot.page||1)===page).length===0&&<div className="absolute inset-0 flex items-center justify-center border-2 border-dashed border-stone-300 text-stone-500 text-sm text-center p-4">
           오른쪽 제출 기사에서 제목을 잡아 이곳에 놓으세요
         </div>}
       </div>
