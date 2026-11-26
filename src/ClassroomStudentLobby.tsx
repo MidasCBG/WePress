@@ -17,6 +17,7 @@ export default function ClassroomStudentLobby({route,name,onExit,showNewspaper,o
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
   const navigatedPaperRef=useRef('');
+  const [accessVerified,setAccessVerified]=useState(false);
   useEffect(()=>{
     let stopped=false;
     void joinSchoolClass(route,name).then(record=>{
@@ -39,6 +40,7 @@ export default function ClassroomStudentLobby({route,name,onExit,showNewspaper,o
       }
     },e=>setError(e.message));
     const stopAccess=onSnapshot(studentAccessRef(student),snapshot=>{
+      setAccessVerified(true);
       if(!snapshot.exists()){
         // After a teacher archives a group, the student's access is revoked.
         // The teacher-owned article remains saved, but the student returns
@@ -79,6 +81,11 @@ export default function ClassroomStudentLobby({route,name,onExit,showNewspaper,o
       onNewspaperReady();
     }
   },[student,assignedPaperId,lobby?.status,showNewspaper,onNewspaperReady]);
+  useEffect(()=>{
+    if(showNewspaper&&student&&accessVerified&&!assignedPaperId){
+      onBackToClassroom();
+    }
+  },[showNewspaper,student?.uid,accessVerified,assignedPaperId]);
   if(showNewspaper&&student&&assignedPaperId&&lobby?.status!=='BLOCKED')
     return <div>
       <div className="bg-white border-b border-slate-200 px-4 py-2">
