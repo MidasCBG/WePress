@@ -52,6 +52,13 @@ export default function ClassroomEntry(){
       route={joined.route} name={joined.name}
       showNewspaper={path==='#/newspaper'}
       onNewspaperReady={()=>navigateClassroom('#/newspaper')}
+      onBackToClassroom={()=>{
+        if(window.history.state?.wepressStep==='#/newspaper')window.history.back();
+        else{
+          window.history.replaceState({wepressStep:'#/classroom'},'','#/classroom');
+          window.dispatchEvent(new Event('wepress:navigate'));
+        }
+      }}
       onExit={leave}/>;
   }
   return <App onClassroomJoin={async entry=>{

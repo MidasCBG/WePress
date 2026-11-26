@@ -6,9 +6,9 @@ import {
 } from './lib/classroomDirectory';
 import InvitedStudentNewspaper from './InvitedStudentNewspaper';
 
-export default function ClassroomStudentLobby({route,name,onExit,showNewspaper,onNewspaperReady}:{
+export default function ClassroomStudentLobby({route,name,onExit,showNewspaper,onNewspaperReady,onBackToClassroom}:{
   route:ClassroomRoute;name:string;onExit:()=>void;
-  showNewspaper:boolean;onNewspaperReady:()=>void;
+  showNewspaper:boolean;onNewspaperReady:()=>void;onBackToClassroom:()=>void;
 }){
   const [student,setStudent]=useState<ClassStudent|null>(null);
   const [lobby,setLobby]=useState<LobbyEntry|null>(null);
@@ -73,7 +73,15 @@ export default function ClassroomStudentLobby({route,name,onExit,showNewspaper,o
     }
   },[student,assignedPaperId,lobby?.status,showNewspaper,onNewspaperReady]);
   if(showNewspaper&&student&&assignedPaperId&&lobby?.status!=='BLOCKED')
-    return <InvitedStudentNewspaper classroomSession={classroomStudentContext(student,assignedPaperId)}/>;
+    return <div>
+      <div className="bg-white border-b border-slate-200 px-4 py-2">
+        <button type="button" onClick={onBackToClassroom}
+          className="text-sm font-bold text-indigo-900 border border-indigo-200 rounded-lg px-3 py-2">
+          ← 우리 반 대기실로
+        </button>
+      </div>
+      <InvitedStudentNewspaper classroomSession={classroomStudentContext(student,assignedPaperId)}/>
+    </div>;
   return <main className="min-h-screen bg-stone-100 p-4 sm:p-8">
     <div className="max-w-xl mx-auto bg-white border border-indigo-100 shadow rounded-2xl p-6 space-y-4">
       <h1 className="font-extrabold text-xl text-indigo-950">우리 반 신문 제작실</h1>
