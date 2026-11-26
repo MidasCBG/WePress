@@ -61,7 +61,7 @@ export default function ArticleVisualBody({
       }}
       onDragEnd={()=>setDragged(null)}
       className={(printMode?'border-0 bg-transparent my-0 ':'my-2 rounded border border-stone-300 bg-white/85 ')+ 'overflow-hidden '+(editable?'cursor-grab':'')}
-      style={row?{clear:'both',width:'100%',padding:printMode?'0':gap+'px',boxSizing:'border-box'}:{
+      style={row?{clear:'both',width:'100%',margin:printMode?'0':undefined,padding:printMode?'0':gap+'px',boxSizing:'border-box'}:{
         float:side,width:Math.min(95,width)+'%',
         margin:printMode?'0':side==='left'?gap+'px '+gap+'px '+gap+'px 0':gap+'px 0 '+gap+'px '+gap+'px',
         boxSizing:'border-box'
