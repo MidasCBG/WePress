@@ -62,6 +62,7 @@ jobs:
         run: |
           npx vite build --base /WePress/test/
           node --test tests/studentAccess.test.mjs
+          npm run test:class-picker
           grep -R -q 'wepress-neis-api\|VITE_WEPRESS_API_BASE_URL' src/lib/schoolLookupFirebase.ts
       - name: Attach test build without replacing production homepage
         run: |
