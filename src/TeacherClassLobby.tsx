@@ -83,6 +83,25 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
       .finally(()=>{if(!cancelled)setRegistrationPending(false);});
     return ()=>{cancelled=true;};
   },[folder.id,session.schoolId,session.schoolName,session.userId,session.googleCredential]);
+  // Same school/classroom registration as the directory, but a teacher-shared
+  // classroom link works even when the independent Cloudflare directory is stale.
+  const shareClassroomLink=async()=>{
+    try {
+      if(!connection||!connection.projectId||!connection.appId||!connection.apiKey)
+        throw Error('교사 Firebase 연결 정보를 먼저 확인해 주세요.');
+      const ctx=await connect();
+      const route={
+        schoolId:session.schoolId,schoolName:session.schoolName||session.schoolId,
+        year:folder.year,grade:folder.grade,classNum:folder.classNum,
+        teacherUid:ctx.uid,projectId:connection.projectId,appId:connection.appId,
+        apiKey:connection.apiKey,authDomain:connection.authDomain
+      };
+      const base=window.location.origin+window.location.pathname;
+      const url=base+'#/join-class?data='+encodeURIComponent(JSON.stringify(route));
+      await navigator.clipboard.writeText(url);
+      showToast('학생 대기실 입장 링크를 복사했습니다. 학생에게 전달하세요.','success');
+    }catch(e:any){showToast('입장 링크 복사 실패: '+e.message,'error');}
+  };
   const block=async(row:RosterRow)=>{
     if(!window.confirm(row.name+' 학생의 학급 접속을 차단하시겠습니까?'))return;
     setBusy(true);
@@ -143,8 +162,13 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
   return <section className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3">
     <h4 className="font-extrabold text-lg text-indigo-950">우리 반 실시간 현황 · {folder.label}</h4>
     <p className="text-sm text-slate-700">학생이 학교·학년·반·이름을 입력하면 아래 대기 학생 명단에 표시됩니다. 학생이 신문사 코드를 입력하면 해당 신문사(모둠)로 자동 이동합니다.</p>
-    <p role="status" className={`text-xs font-bold ${registered?'text-emerald-800':'text-amber-800'}`}>{registrationPending?'학급 공간과 학생 입장 연결을 준비하는 중…':registered?'학급 개설 완료 · 학생 입장 가능':localClassReady?'학급 대기실 저장 완료 · 학생용 서버 연결 점검 필요':'학급 준비 상태 확인 필요 · 아래 오류를 점검해 주세요'}</p>
+    <p role="status" className={`text-xs font-bold ${registered?'text-emerald-800':'text-amber-800'}`}>{registrationPending?'학급 공간과 학생 입장 연결을 준비하는 중…':registered?'학급 개설 완료 · 학생 입장 가능':localClassReady?'학급 대기실 저장 완료 · 학생은 입장 링크로 접속 가능 (학교 검색 연결은 점검 필요)':'학급 준비 상태 확인 필요 · 아래 오류를 점검해 주세요'}</p>
     <div className="flex flex-wrap items-center gap-2">
+      <button type="button" onClick={()=>void shareClassroomLink()}
+        disabled={!localClassReady}
+        className="bg-indigo-950 text-white rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-40">
+        학생 대기실 입장 링크 복사
+      </button>
       <button type="button" disabled={busy||students.length===0} onClick={()=>void allocateOnePerStudent()} className="bg-emerald-800 text-white rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-40">
         1인 1신문 일괄 생성·자동 배정
       </button>
