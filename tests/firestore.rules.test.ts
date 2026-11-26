@@ -13,7 +13,7 @@ import {buildSharedPreview} from '../src/lib/personalSharedPreview';
 import {createNewspaperSlots,assignArticle,vacateSlot,restoreReserved,slotArticles,validateSlots,resizeSlotEdge} from '../src/lib/personalSlots';
 import {validateMastheadLogo,MAX_MASTHEAD_LOGO_CHARS} from '../src/lib/personalDesign';
 import {setPersonalStudentEditor,submitEditorProposal,swapEditorSlots,readEditorProposal,applyEditorProposal,dismissEditorProposal} from '../src/lib/personalEditorDelegation';
-import {electSelfAsEditor,transferEditor,beginEditorSession,commitEditorDesign,requestStudentPublication,editingIsActive,normalizeSharedView} from '../src/lib/personalEditorWorkspace';
+import {electSelfAsEditor,beginEditorSession,commitEditorDesign,requestStudentPublication,editingIsActive,normalizeSharedView} from '../src/lib/personalEditorWorkspace';
 import {editorDraftKey,parseEditorDraft,EDITOR_DRAFT_FORMAT,EDITOR_DRAFT_LIFETIME_MS} from '../src/lib/personalEditorDraft';
 import {normalizeNewspaperCode,confirmStudentNewspaperCode,matchesInvitedClass} from '../src/lib/personalJoinCode';
 import {preparePrintableNewspaper} from '../src/lib/personalPrint';
@@ -25,6 +25,7 @@ import {validatePreviewImageData,saveMyArticlePhoto,getMyArticlePhoto,deleteMyAr
 import {validateClassSurvey,validateClassAnswers} from '../src/lib/studentClassSurveys';
 import {defaultImagePosition,validateImagePositions,mapPositions,saveMyImagePositions,loadMyImagePositions,listTeacherImagePositions} from '../src/lib/articleImagePositions';
 import {createTypoPatch,applyTypoPatches} from '../src/lib/editorProofs';
+import {requestEditorTransfer,answerEditorTransfer} from '../src/lib/editorTransferRequests';
 import {sendEditorRevisionRequest,resolveMyEditorRevision} from '../src/lib/editorRevisionRequests';
 
 const projectId='demo-wepress-owner-security';
@@ -857,8 +858,23 @@ test('submitted students self-elect and transfer the newspaper editorship, while
   await assert.rejects(()=>electSelfAsEditor(draft));
   await electSelfAsEditor(first);
   await assert.rejects(()=>electSelfAsEditor(next),/이미 편집장/);
-  await assert.rejects(()=>transferEditor(first,'self-editor-draft'));
-  await transferEditor(first,'self-editor-b');
+  await assert.rejects(()=>requestEditorTransfer(first,'self-editor-draft','가람','다솜'));
+  await requestEditorTransfer(first,'self-editor-b','가람','나래');
+  assert.equal((await getDoc(doc(teacher,...root,'editorAssignments',paper.id))).data()?.editorUid,
+    'self-editor-a','request alone must not transfer authority');
+  await assert.rejects(()=>requestEditorTransfer(first,'self-editor-b','가람','나래'),/기다리는/);
+  await assertFails(updateDoc(doc(firstDb,...root,'editorAssignments',paper.id),{
+    editorUid:'self-editor-b',editingUntil:Timestamp.fromMillis(0),updatedAt:serverTimestamp()
+  }));
+  await answerEditorTransfer(next,false);
+  assert.equal((await getDoc(doc(teacher,...root,'editorTransferRequests',paper.id))).data()?.status,
+    'DECLINED');
+  assert.equal((await getDoc(doc(teacher,...root,'editorAssignments',paper.id))).data()?.editorUid,
+    'self-editor-a','decline must preserve current editor');
+  await requestEditorTransfer(first,'self-editor-b','가람','나래');
+  await answerEditorTransfer(next,true);
+  assert.equal((await getDoc(doc(teacher,...root,'editorTransferRequests',paper.id))).data()?.status,
+    'ACCEPTED');
   await assert.rejects(()=>beginEditorSession(first));
   await beginEditorSession(next);
   const state=(await getDoc(doc(teacher,...root,'editorAssignments',paper.id))).data();
