@@ -25,6 +25,12 @@ service cloud.firestore {
         && route.grade is int && route.grade >= 1 && route.grade <= 6
         && route.classNum is int && route.classNum >= 1 && route.classNum <= 99
         && route.year is int && route.year >= 2020 && route.year <= 2100
+        && (!route.keys().hasAny(['folderId']) || (
+          route.folderId is string
+          && route.folderId.size() >= 1 && route.folderId.size() <= 128
+          && route.folderId == route.schoolId + '-' + string(route.year)
+             + '-g' + string(route.grade) + '-c' + string(route.classNum)
+        ))
         && route.teacherUid is string && route.teacherUid.size() > 0
         && route.projectId is string && route.projectId.matches('[a-z][a-z0-9-]{4,28}[a-z0-9]')
         && route.appId is string && route.appId.size() > 5
@@ -110,7 +116,7 @@ service cloud.firestore {
         && data.scope == scope && data.active == true
         && data.updatedAt == request.time
         && route.keys().hasOnly(['schoolId','schoolName','grade','classNum',
-          'year','teacherUid','projectId','appId','apiKey','authDomain'])
+          'year','folderId','teacherUid','projectId','appId','apiKey','authDomain'])
         && route.schoolId is string
         && route.schoolId.matches('[A-Za-z0-9_-]{2,100}')
         && route.schoolName is string && route.schoolName.size() <= 100
