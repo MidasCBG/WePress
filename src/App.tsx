@@ -1676,10 +1676,11 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
             </a>}
           </div>
           <div className="border-t border-slate-200 pt-4 space-y-2">
-            <h3 className="font-extrabold text-sm text-slate-900">2 · 다른 기기에서 연결 정보 복원 <StorageTip topic="drive"/></h3>
+            <h3 className="font-extrabold text-sm text-slate-900">2 · 다른 컴퓨터·브라우저에서 저장 공간 연결 <StorageTip topic="drive"/></h3>
             <p className="text-xs leading-relaxed text-slate-600 break-keep">
               개인 Google Drive의 비공개 앱 데이터 영역에 Firebase 연결 정보만 보관합니다.
               학생 원고나 Google 관리자 토큰은 저장하지 않습니다. 최초 1회 Drive 권한 승인이 필요합니다.
+              이전에 WePress 저장 공간을 연결했던 교사가 다른 컴퓨터나 브라우저에서 같은 공간을 사용하려는 경우 아래의 불러오기를 이용하세요. 처음 사용하는 교사는 1단계에서 저장 공간을 먼저 준비합니다.
             </p>
             <div className="flex flex-wrap gap-2">
               <button type="button" disabled={!connection||busy||driveBusy} onClick={saveLinkToDrive}
@@ -1688,7 +1689,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
               </button>
               <button type="button" disabled={busy||driveBusy} onClick={restoreLinkFromDrive}
                 className="rounded-lg bg-white border border-slate-300 px-4 py-2 text-slate-800 text-xs font-bold disabled:opacity-40">
-                기존 저장 공간 불러오기 (새 기기 권장)
+                다른 기기에서 저장 공간 불러오기
               </button>
             </div>
           </div>
