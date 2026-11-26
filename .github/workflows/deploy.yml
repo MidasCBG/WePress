@@ -27,7 +27,7 @@ jobs:
           ref: main
           path: production-src
       # The test URL is intentionally built from the separate classroom branch.
-      # Includes protected group archive/delete with student content safeguards, classroom links and collision retries.
+      # Uses direct school/grade/class/name student entry; classroom joins require the current deployed Worker directory API.
       - name: Check out classroom entry test version
         uses: actions/checkout@v4
         with:
