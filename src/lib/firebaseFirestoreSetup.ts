@@ -394,8 +394,9 @@ service cloud.firestore {
         }
 
         match /articleImages/{studentUid} {
-          allow get: if teacher() || (hasPaperAccess(paperId) && studentUid == request.auth.uid);
-          allow list: if teacher();
+          // Photos are part of the submitted newspaper; approved members
+          // of this one paper may view them for page layout, never other papers.
+          allow get, list: if teacher() || hasPaperAccess(paperId);
           allow create, update: if teacher() || (
             hasPaperAccess(paperId) && paperEditable(paperId)
             && studentUid == request.auth.uid
