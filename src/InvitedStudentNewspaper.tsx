@@ -568,7 +568,9 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
                 <p className="text-xs text-slate-500">현재 같은 신문사에 승인된 다른 학생이 없습니다.</p>}
             </div>}
             {transferChoice&&isEditor&&!published&&<div role="dialog" aria-modal="true"
-              aria-label="편집장 권한 넘기기 확인" className="rounded-xl border-2 border-indigo-300 bg-indigo-50 p-4 space-y-3">
+              aria-label="편집장 권한 넘기기 확인"
+              className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+              <div className="w-full max-w-md rounded-2xl border-2 border-indigo-300 bg-white p-5 shadow-2xl space-y-3">
               <p className="font-bold text-sm">{transferChoice.name} 학생에게 편집장 권한을 넘기겠습니까?</p>
               <p className="text-xs">상대방이 수락하기 전까지 현재 편집장 권한은 유지됩니다.</p>
               <div className="flex gap-2">
@@ -577,10 +579,13 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
                 <button type="button" onClick={()=>setTransferChoice(null)}
                   className="rounded-lg bg-white border px-4 py-2 text-sm">취소</button>
               </div>
+              </div>
             </div>}
             {transferRequest?.status==='PENDING'&&transferRequest.toUid===ctx.uid&&
               !published&&!revoked&&<div role="dialog" aria-modal="true"
-                aria-label="편집장 권한 요청" className="rounded-xl border-2 border-amber-400 bg-amber-50 p-4 space-y-3">
+                aria-label="편집장 권한 요청"
+                className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+                <div className="w-full max-w-md rounded-2xl border-2 border-amber-400 bg-white p-5 shadow-2xl space-y-3">
                 <p className="font-bold text-sm">{transferRequest.fromName} 학생이 편집장 권한을 넘기려고 합니다.</p>
                 <p className="text-xs">편집장 권한을 받으시겠습니까?</p>
                 <div className="flex gap-2">
@@ -588,6 +593,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
                     className="rounded-lg bg-indigo-900 text-white px-4 py-2 text-sm disabled:opacity-40">확인 · 수락</button>
                   <button type="button" disabled={editorBusy} onClick={()=>void answerTransfer(false)}
                     className="rounded-lg bg-white border px-4 py-2 text-sm disabled:opacity-40">거절</button>
+                </div>
                 </div>
               </div>}
             {editing&&<p role="status" className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900 font-bold">
