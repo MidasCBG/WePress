@@ -294,12 +294,18 @@ service cloud.firestore {
             && request.resource.data.slots.size() > 0
             && request.resource.data.slots.size() <= 36
             && request.resource.data.design is map
-            && request.resource.data.design.keys().hasOnly(['masthead','fonts','media'])
+            && request.resource.data.design.keys().hasOnly(['masthead','fonts','media','faces','ink','proofs'])
             && request.resource.data.design.keys().hasAll(['masthead','fonts'])
             && request.resource.data.design.fonts is map
             && request.resource.data.design.fonts.size() <= 36
             && request.resource.data.design.get('media',{}) is map
             && request.resource.data.design.get('media',{}).size() <= 36
+            && request.resource.data.design.get('faces',{}) is map
+            && request.resource.data.design.get('faces',{}).size() <= 36
+            && request.resource.data.design.get('ink',{}) is map
+            && request.resource.data.design.get('ink',{}).size() <= 36
+            && request.resource.data.design.get('proofs',{}) is map
+            && request.resource.data.design.get('proofs',{}).size() <= 36
             && request.resource.data.design.masthead is map
             && request.resource.data.design.masthead.keys().hasOnly(['paperTitle','date','publishers','kicker','tagline','accent','background','align','titleSize','logoDataUrl'])
             && request.resource.data.design.masthead.paperTitle is string
