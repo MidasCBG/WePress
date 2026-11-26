@@ -529,7 +529,7 @@ test('photo previews are accessible only to author and teacher, bounded and froz
   assert.equal(await getMyArticlePhoto(personal),preview);
   assert.equal((await listTeacherArticlePhotos(ctx,paper.id)).length,1);
   await assertFails(getDoc(doc(other,...root,'newspapers',paper.id,'articleImages','photo-student')));
-  await assertFails(getDocs(collection(student,...root,'newspapers',paper.id,'articleImages')));
+  assert.equal((await assertSucceeds(getDocs(collection(student,...root,'newspapers',paper.id,'articleImages')))).size,1);
   await assertFails(setDoc(doc(student,...root,'newspapers',paper.id,'articleImages','photo-other'),{
     dataUrl:preview,updatedAt:serverTimestamp()
   }));
