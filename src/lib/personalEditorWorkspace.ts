@@ -200,7 +200,7 @@ export function normalizeSharedView(preview:SharedPreview,view:EditorCommittedDe
     const {slots,design}=cleanCommittedDesign(preview,view.slots,view.design);
     return {...preview,masthead:design.masthead,fonts:design.fonts,media:design.media||{},
       faces:design.faces||{},ink:design.ink||{},proofs:design.proofs||{},
-      articles:preview.articles.map(a=>({...a,content:applyTypoPatches(a.content,design.proofs?.[a.id])})),
+      articles:preview.articles,
       slots:slots.map(({slotId,articleId,x,y,width,height,page})=>({
         slotId,articleId,x,y,width,height,...(page&&page>1?{page}:{})
       }))};
