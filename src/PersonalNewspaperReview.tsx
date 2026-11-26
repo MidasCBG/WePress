@@ -50,6 +50,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const [sessions,setSessions]=useState<Array<{uid:string;active:boolean;role:string}>>([]);
   const [studentEditor,setStudentEditor]=useState<EditorAssignment|null>(null);
   const [studentDesign,setStudentDesign]=useState<EditorCommittedDesign|null>(null);
+  const [publicationRequest,setPublicationRequest]=useState<{editorUid:string;baseVersion:number;revision:number}|null>(null);
   const [invitations,setInvitations]=useState<TeacherInvitationRecord[]>([]);
   const [error,setError]=useState('');
   const [remoteUpdate,setRemoteUpdate]=useState(false);
@@ -126,6 +127,9 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         }),
         onSnapshot(doc(ctx.db,'teachers',ctx.uid,'editorViews',paper.id),snapshot=>{
           setStudentDesign(snapshot.exists()?snapshot.data() as EditorCommittedDesign:null);
+        }),
+        onSnapshot(doc(ctx.db,'teachers',ctx.uid,'publicationRequests',paper.id),snapshot=>{
+          setPublicationRequest(snapshot.exists()?snapshot.data() as {editorUid:string;baseVersion:number;revision:number}:null);
         }),
       ];
     }).catch(()=>{});
@@ -233,6 +237,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   };
   const publish=async()=>{
     if(!data)return;
+    if(!publicationRequest){setError('편집장 학생이 저장 및 공유 후 발간 요청을 보내야 합니다.');return;}
     if(!window.confirm('배치된 기사를 최종 발간하시겠습니까? 발간 후 학생 원고 수정이 차단됩니다.'))return;
     setBusy(true);setError('');
     try{
@@ -653,11 +658,15 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
           배치 저장
         </button>
         <button type="button" onClick={publish}
-          disabled={busy||changed||data.status==='PUBLISHED'||items.length===0}
+          disabled={busy||changed||data.status==='PUBLISHED'||items.length===0||!publicationRequest}
           className="rounded-lg bg-stone-900 text-amber-300 px-4 py-2 text-xs font-bold disabled:opacity-40 flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4"/> 교사 최종 발간
         </button>
         {changed&&<p className="text-xs text-amber-800">배치 변경 사항을 저장해야 발간할 수 있습니다.</p>}
+        {publicationRequest
+          ?<p role="status" className="text-xs text-emerald-800 font-semibold">편집장 발간 요청 접수 완료 · 학생 편집 잠금 · 교사 최종 검토 중</p>
+          :<p role="status" className="text-xs text-amber-800">편집장이 저장 및 공유 후 발간 요청을 보내면 최종 발간을 선택할 수 있습니다.</p>}
+
       </div>
       <p className="text-xs rounded-lg border border-indigo-100 bg-indigo-50 p-3 text-indigo-950">
         설문은 기사를 작성하는 학생이 만들고 학급에 배포합니다. 확정한 결과 이미지는 기자의 기사에 연결되어 편집 지면과 인쇄본에 표시됩니다.
