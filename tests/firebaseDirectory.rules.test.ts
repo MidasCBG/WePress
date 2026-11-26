@@ -113,7 +113,7 @@ test('2026 teacher rooms: two independent Google teachers own same school and cl
     firebase:{sign_in_provider:'anonymous'}
   });
   const publicRoute={...route,schoolId:'B40001',schoolName:'샘플학교',
-    grade:6,classNum:2,year:2026};
+    grade:6,classNum:2,year:2026,folderId:'B40001-2026-g6-c2'};
   const teacherRoom=(ownerUid:string,teacherName:string)=>({
     ownerUid,teacherName,teacherType:'HOMEROOM',scope:'CLASS',
     route:{...publicRoute,teacherUid:'personal-'+ownerUid},active:true,updatedAt:serverTimestamp()
@@ -126,6 +126,11 @@ test('2026 teacher rooms: two independent Google teachers own same school and cl
   assert.equal(choices.docs.length,2);
   await assertFails(setDoc(doc(teacher2.firestore(),'classGroups',key,'rooms','teacher-alpha'),
     teacherRoom('teacher-beta','침입자')));
+  await assertFails(setDoc(doc(teacher2.firestore(),'classGroups',
+    'B40001-g6-c3-y2026','rooms','teacher-beta'),{
+    ...teacherRoom('teacher-beta','잘못된학교'),
+    route:{...publicRoute,folderId:'OTHER-SCHOOL-2026-g6-c2'}
+  }));
 
   const base=doc(anon.firestore(),'classGroups',key,'students','student-park');
   await assertSucceeds(setDoc(base,{name:'이학생',schoolId:'B40001',
@@ -173,6 +178,7 @@ test('subject teacher grade-wide room accepts different homeroom classes, but on
     ownerUid:'subject-teacher',teacherName:'음악선생',
     teacherType:'SUBJECT',scope:'GRADE',
     route:{...route,schoolId:'B40001',year:2026,grade:6,classNum:1,
+      folderId:'B40001-2026-g6-c1',
       teacherUid:'personal-subject'},active:true,updatedAt:serverTimestamp()
   }));
   const own=doc(student.firestore(),'gradeGroups',key,'rooms','subject-teacher',
