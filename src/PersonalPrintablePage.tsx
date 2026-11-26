@@ -12,7 +12,7 @@ export default function PersonalPrintablePage({data,photos,charts={},paperSize='
 }){
   const model=preparePrintableNewspaper(data,photos);
   const header=data.design.masthead;
-  return <div className={'wepress-print-sheet wepress-print-'+paperSize.toLowerCase()}
+  return <div className={'wepress-print-sheet wepress-print-'+paperSize.toLowerCase()+(header.background==='#f8f3e8'?' wepress-newsprint-sheet':'')}
     role="document" aria-label={model.title+' '+paperSize+' 저장된 신문 지면'}>
     <div className="wepress-print-content">
     <header className="wepress-print-masthead"
@@ -65,7 +65,7 @@ export const personalPrintableCss=`
     break-inside: avoid; page-break-inside: avoid;
   }
   .wepress-print-content {
-    width:210mm; height:297mm; position:relative; background:#fff;
+    width:210mm; height:297mm; position:relative; background:transparent;
     transform-origin:top left; box-sizing:border-box;
   }
   .wepress-print-a3 { width:297mm; height:420mm; }
@@ -86,7 +86,7 @@ export const personalPrintableCss=`
     width: 196mm; height: 211mm; overflow: hidden; }
   .wepress-print-tile { position: absolute; box-sizing: border-box;
     overflow: hidden; padding: 2.5mm 2mm; border: 0.25mm solid #a8a29e;
-    background: white; line-height: 1.32; overflow-wrap: anywhere; }
+    background: rgba(249,246,236,.85); line-height: 1.32; overflow-wrap: anywhere; }
   .wepress-print-tile h2 { font-family: Georgia, serif; font-size: 1.22em;
     font-weight: 900; line-height: 1.2; margin: 0 0 1.5mm;
     padding-bottom: 1mm; border-bottom: 0.2mm solid #ddd; }
