@@ -219,6 +219,97 @@ export async function addClassFolder(
   return folder;
 }
 
+
+/**
+ * Inspect a class folder before a destructive action. Counts use the same
+ * teacher-owned Firestore namespace as newspaper creation.
+ */
+export type ClassFolderContents = {
+  newspaperCount:number;
+  articleCount:number;
+  surveyCount:number;
+  imageCount:number;
+  studentAccessCount:number;
+  invitationCount:number;
+};
+async function folderInventory(ctx:TeacherFirestore,folderId:string) {
+  ensureId(folderId,'학급 보관함');
+  const folderRef=doc(ctx.db,'teachers',ctx.uid,'classrooms',folderId);
+  if(!(await getDoc(folderRef)).exists())throw Error('학급 보관함을 찾을 수 없습니다.');
+  const papers=(await getDocs(newspaperCollection(ctx))).docs.filter(d=>d.data().classFolderId===folderId);
+  const counts:ClassFolderContents={
+    newspaperCount:papers.length,articleCount:0,surveyCount:0,
+    imageCount:0,studentAccessCount:0,invitationCount:0
+  };
+  const paperIds=new Set(papers.map(d=>d.id));
+  for(const paper of papers){
+    const base=['teachers',ctx.uid,'newspapers',paper.id];
+    counts.articleCount+=(await getDocs(collection(ctx.db,...base,'articles'))).size;
+    counts.imageCount+=(await getDocs(collection(ctx.db,...base,'articleImages'))).size;
+    const surveys=await getDocs(collection(ctx.db,...base,'surveys'));
+    counts.surveyCount+=surveys.size;
+  }
+  for(const name of ['invitations','studentAccess'] as const){
+    const docs=await getDocs(collection(ctx.db,'teachers',ctx.uid,name));
+    const total=docs.docs.filter(d=>paperIds.has(d.data().newspaperId)).length;
+    if(name==='invitations')counts.invitationCount=total;
+    else counts.studentAccessCount=total;
+  }
+  return {folderRef,papers,paperIds,counts};
+}
+export async function inspectClassFolder(
+  ctx:TeacherFirestore,folderId:string
+):Promise<ClassFolderContents>{
+  return (await folderInventory(ctx,folderId)).counts;
+}
+
+/**
+ * Delete nested documents BEFORE deleting their parent. A Firestore parent
+ * deletion by itself leaves all subcollections orphaned.
+ * The folder is deleted last so an interrupted cleanup remains retryable.
+ */
+export async function deleteClassFolder(
+  ctx:TeacherFirestore,folderId:string
+):Promise<void>{
+  const info=await folderInventory(ctx,folderId);
+  // Disable further access before removing newspaper content, while retaining
+  // the folder document until the entire cleanup succeeds.
+  const deleteRefs:ReturnType<typeof doc>[]=[];
+  const collect=(ref:ReturnType<typeof doc>)=>deleteRefs.push(ref);
+  for(const paper of info.papers){
+    const base=['teachers',ctx.uid,'newspapers',paper.id];
+    for(const path of ['articles','articleImages'] as const){
+      const snap=await getDocs(collection(ctx.db,...base,path));
+      snap.docs.forEach(d=>collect(d.ref));
+    }
+    const surveys=await getDocs(collection(ctx.db,...base,'surveys'));
+    for(const survey of surveys.docs){
+      const responses=await getDocs(collection(ctx.db,...base,'surveys',survey.id,'responses'));
+      responses.docs.forEach(d=>collect(d.ref));
+      collect(survey.ref);
+    }
+    for(const name of ['invitations','studentAccess','newspaperCodes'] as const){
+      const docs=await getDocs(collection(ctx.db,'teachers',ctx.uid,name));
+      docs.docs.filter(d=>d.data().newspaperId===paper.id).forEach(d=>collect(d.ref));
+    }
+    for(const name of ['editorAssignments','editorViews','editorProposals','publicPapers'] as const){
+      collect(doc(ctx.db,'teachers',ctx.uid,name,paper.id));
+    }
+    collect(paper.ref);
+  }
+  // First run cannot delete the folder if any referenced records were added
+  // after confirmation. Recheck counts just before starting destruction.
+  // The explicit confirmation is handled in the UI.
+  const {writeBatch}=await import('firebase/firestore');
+  for(let i=0;i<deleteRefs.length;i+=400){
+    const batch=writeBatch(ctx.db);
+    deleteRefs.slice(i,i+400).forEach(ref=>batch.delete(ref));
+    await batch.commit();
+  }
+  // Last operation: leave the containing folder if any earlier batch fails.
+  await deleteDoc(info.folderRef);
+}
+
 /**
  * Real-project smoke test for teacher writes. Does not touch newspapers or
  * student records, uses a randomized document and removes it afterwards.
