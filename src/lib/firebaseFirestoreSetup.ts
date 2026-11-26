@@ -10,7 +10,7 @@ export function ownerPinnedRules(uid: string): string {
   if (!/^[A-Za-z0-9:_-]{1,128}$/.test(uid)) throw Error('잘못된 Firebase 사용자 식별자입니다.');
   return `rules_version = '2';
 // WEPRESS_OWNER_UID:${uid}
-// WEPRESS_RULES_V4: teacher-approved room members and student self-exit
+// WEPRESS_RULES_V5: approved classroom surveys and student self-exit
 service cloud.firestore {
   match /databases/{database}/documents {
     function teacher() {
@@ -89,6 +89,67 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/teachers/${uid}/classLobbies/$(folderId)/students/$(request.auth.uid)).data.status == 'APPROVED';
       }
 
+
+
+      // Student-authored class surveys are shared ONLY among teacher-approved
+      // students in the same school/year/class folder.
+      match /classLobbies/{folderId}/surveys/{surveyId} {
+        function allowedMember() {
+          return activeClassMember(folderId)
+            && exists(studentRef())
+            && get(studentRef()).data.active == true
+            && get(studentRef()).data.classFolderId == folderId
+            && get(studentRef()).data.expiresAt > request.time;
+        }
+        function ownLobby() {
+          return /databases/$(database)/documents/teachers/${uid}/classLobbies/$(folderId)/students/$(request.auth.uid);
+        }
+        function surveyDoc() {
+          return /databases/$(database)/documents/teachers/${uid}/classLobbies/$(folderId)/surveys/$(surveyId);
+        }
+        allow get, list: if teacher() || allowedMember();
+        allow create: if allowedMember()
+          && request.resource.data.keys().hasOnly([
+            'title','questions','folderId','newspaperId',
+            'creatorUid','creatorName','active','createdAt'
+          ])
+          && request.resource.data.folderId == folderId
+          && request.resource.data.newspaperId == get(studentRef()).data.newspaperId
+          && request.resource.data.creatorUid == request.auth.uid
+          && request.resource.data.creatorName == get(ownLobby()).data.name
+          && request.resource.data.title is string
+          && request.resource.data.title.size() >= 1
+          && request.resource.data.title.size() <= 100
+          && request.resource.data.questions is list
+          && request.resource.data.questions.size() >= 1
+          && request.resource.data.questions.size() <= 10
+          && request.resource.data.active == true
+          && request.resource.data.createdAt == request.time;
+        allow update: if teacher() || (
+          allowedMember()
+          && resource.data.creatorUid == request.auth.uid
+          && resource.data.active == true
+          && request.resource.data.active == false
+          && request.resource.data.closedAt == request.time
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active','closedAt'])
+        );
+        allow delete: if teacher();
+        match /responses/{studentUid} {
+          allow get: if teacher() || (allowedMember() &&
+            (studentUid == request.auth.uid || get(surveyDoc()).data.creatorUid == request.auth.uid));
+          allow list: if teacher() || (allowedMember() &&
+            get(surveyDoc()).data.creatorUid == request.auth.uid);
+          allow create: if allowedMember()
+            && studentUid == request.auth.uid
+            && get(surveyDoc()).data.active == true
+            && get(surveyDoc()).data.creatorUid != request.auth.uid
+            && request.resource.data.keys().hasOnly(['answers','answeredAt'])
+            && request.resource.data.answers is list
+            && request.resource.data.answers.size() <= 10
+            && request.resource.data.answeredAt == request.time;
+          allow update, delete: if teacher();
+        }
+      }
 
       match /invitations/{invitationId} {
         allow get: if teacher() || (
