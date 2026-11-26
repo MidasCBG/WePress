@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FolderKanban, RefreshCw, Plus, ShieldCheck } from 'lucide-react';
 import {
   connectTeacherFirestore, listPersonalNewspapers, createPersonalNewspapers, listClassFolders, addClassFolder,
-  verifyPersonalNewspaperJoin, isActivePersonalNewspaper, managePersonalNewspaper,
+  verifyPersonalNewspaperJoin, isActivePersonalNewspaper, managePersonalNewspaper, schoolClassFolderId,
   type PersonalNewspaper, type ClassFolder,
 } from './lib/personalFirestore';
 import { getFirebaseConnection } from './lib/firebaseProvisioning';
@@ -104,7 +104,7 @@ export default function PersonalNewspapersPanel({
       let entranceFolderId='';
       if(session.grade && session.classNum && session.schoolId) {
         const year=selectedYear;
-        entranceFolderId=year+'-g'+session.grade+'-c'+session.classNum;
+        entranceFolderId=schoolClassFolderId(session.schoolId,year,session.grade,session.classNum);
         if(!allFolders.some(f=>f.id===entranceFolderId && f.schoolId===session.schoolId)){
           await addClassFolder(ctx,year,session.grade,session.classNum,session.schoolId);
           allFolders=await listClassFolders(ctx);
