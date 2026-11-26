@@ -11,14 +11,14 @@ export type SharedPreview={
   masthead:NewspaperDesign['masthead'];fonts:Record<string,number>;media?:NewspaperDesign['media'];
   items:PaperLayoutItem[];articles:SharedArticle[];
   baseVersion?:number;
-  slots?:Array<Pick<NewspaperSlot,'slotId'|'articleId'|'x'|'y'|'width'|'height'>>;
+  slots?:Array<Pick<NewspaperSlot,'slotId'|'articleId'|'x'|'y'|'width'|'height'|'page'>>;
 };
 
 /** No student identifiers, access tokens, email, internal codes, notes or private photos. */
 export function buildSharedPreview(articles:EditorialArticle[],items:PaperLayoutItem[],
   design:NewspaperDesign,slots?:NewspaperSlot[],baseVersion=1,
   bylines:Record<string,string>={}):SharedPreview{
-  const visible=articles.filter(a=>a.submitted).slice(0,12);
+  const visible=articles.filter(a=>a.submitted).slice(0,36);
   const allowed=new Set(visible.map(a=>a.id));
   const placements=validateLayout(items.filter(i=>allowed.has(i.articleId)),allowed);
   const safeDesign=validateDesign({
@@ -26,8 +26,9 @@ export function buildSharedPreview(articles:EditorialArticle[],items:PaperLayout
   },allowed);
   return {
     masthead:safeDesign.masthead,fonts:safeDesign.fonts,media:safeDesign.media||{},items:placements,baseVersion,
-    ...(slots?.length?{slots:slots.map(({slotId,articleId,x,y,width,height})=>({
-      slotId,articleId:articleId&&allowed.has(articleId)?articleId:null,x,y,width,height}))}:{}),
+    ...(slots?.length?{slots:slots.map(({slotId,articleId,x,y,width,height,page})=>({
+      slotId,articleId:articleId&&allowed.has(articleId)?articleId:null,x,y,width,height,
+      ...(page&&page>1?{page}:{})}))}:{}),
     articles:visible.map(a=>({
       id:a.id,title:a.title.slice(0,200),
       authorName:bylines[a.authorUid]?.slice(0,40)||undefined,
