@@ -1,6 +1,7 @@
 import React,{useEffect,useMemo,useState} from 'react';
 import type {StudentPersonalContext} from './lib/personalStudent';
 import type {ArticleChart} from './lib/personalArticleCharts';
+import type {ArticleImagePosition} from './lib/articleImagePositions';
 import type {EditorialArticle} from './lib/personalEditorial';
 import type {SharedPreview} from './lib/personalSharedPreview';
 import type {NewspaperSlot} from './lib/personalSlots';
@@ -14,9 +15,9 @@ import {
 import PersonalPageCanvas from './PersonalPageCanvas';
 import {readEditorDraft,writeEditorDraft,clearEditorDraft,type EditorDraft} from './lib/personalEditorDraft';
 
-export default function InvitedStudentEditor({ctx,preview,committed,disabled,charts={},publicationRequested=false}:{
+export default function InvitedStudentEditor({ctx,preview,committed,disabled,charts={},photos={},imagePositions={},publicationRequested=false}:{
   ctx:StudentPersonalContext;preview:SharedPreview|null;
-  committed:EditorCommittedDesign|null;disabled:boolean;charts?:Record<string,ArticleChart[]>;publicationRequested?:boolean;
+  committed:EditorCommittedDesign|null;disabled:boolean;charts?:Record<string,ArticleChart[]>;photos?:Record<string,string>;imagePositions?:Record<string,ArticleImagePosition[]>;publicationRequested?:boolean;
 }){
   const [started,setStarted]=useState(false);
   const [slots,setSlots]=useState<NewspaperSlot[]>([]);
@@ -109,7 +110,9 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
     setDesign(old=>old?{...old,masthead:{...old.masthead,[field]:value}}:old);
     setDirty(true);
   };
-  const changeMedia=(articleId:string,key:string,placement:{width:number;align:'left'|'right';order:number})=>{
+  // Only media WIDTH is editorial. Journalist-owned paragraph position,
+  // wrap style, alignment and spacing are not changed by the editor.
+    const changeMedia=(articleId:string,key:string,placement:{width:number;align:'left'|'right';order:number})=>{
     if(!started||disabled)return;
     setDesign(old=>old?{...old,media:{
       ...(old.media||{}),[articleId]:{...(old.media?.[articleId]||{}),[key]:placement}
@@ -281,7 +284,7 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
             + 지면 추가
           </button>}
         </div>
-        <PersonalPageCanvas articles={articles} slots={slots} photos={{}} charts={charts} design={design} page={currentPage} onMediaChange={changeMedia}
+        <PersonalPageCanvas articles={articles} slots={slots} photos={photos} charts={charts} imagePositions={imagePositions} design={design} page={currentPage} onMediaChange={changeMedia}
           selected={selected} onSelect={setSelected} onChange={changeSlots}
           disabled={!started||busy||disabled}/>
       </div>
