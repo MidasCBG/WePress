@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { HelpCircle, FolderPlus, Folder, Loader2 } from 'lucide-react';
-import { connectTeacherFirestore, listClassFolders, addClassFolder, type ClassFolder } from './lib/personalFirestore';
+import { HelpCircle, FolderPlus, Folder, Loader2, Trash2, AlertTriangle } from 'lucide-react';
+import { connectTeacherFirestore, listClassFolders, addClassFolder, inspectClassFolder, deleteClassFolder, type ClassFolder, type ClassFolderContents } from './lib/personalFirestore';
 import type { FirebaseConnection } from './lib/firebaseProvisioning';
 
 const tips: Record<string,string> = {
@@ -33,6 +33,8 @@ export default function PersonalClassFolders({
   const [folders,setFolders]=useState<ClassFolder[]>([]);
   const [loaded,setLoaded]=useState(false);
   const [busy,setBusy]=useState(false);
+  const [removal,setRemoval]=useState<{folder:ClassFolder;contents:ClassFolderContents}|null>(null);
+  const [deleteInput,setDeleteInput]=useState('');
   const connect=()=>connectTeacherFirestore(connection,session.googleCredential||'',session.googleEmail);
   const load=async()=>{
     setBusy(true);
@@ -52,6 +54,36 @@ export default function PersonalClassFolders({
       setLoaded(true);
       showToast(entry.label+' 저장 공간이 준비되었습니다.','success');
     }catch(e:any){showToast('학급 추가 실패: '+e.message,'error');}
+    finally{setBusy(false);}
+  };
+  const prepareRemove=async(folder:ClassFolder)=>{
+    setBusy(true);
+    try{
+      const ctx=await connect();
+      const contents=await inspectClassFolder(ctx,folder.id);
+      setDeleteInput('');
+      setRemoval({folder,contents});
+    }catch(e:any){showToast('삭제 전 자료 확인 실패: '+e.message,'error');}
+    finally{setBusy(false);}
+  };
+  const remove=async()=>{
+    if(!removal || deleteInput!=='삭제')return;
+    setBusy(true);
+    try{
+      const ctx=await connect();
+      const latest=await inspectClassFolder(ctx,removal.folder.id);
+      if(JSON.stringify(latest)!==JSON.stringify(removal.contents)){
+        setRemoval({folder:removal.folder,contents:latest});
+        setDeleteInput('');
+        showToast('보관함 자료가 변경되어 삭제 내용을 다시 확인해야 합니다.','error');
+        return;
+      }
+      await deleteClassFolder(ctx,removal.folder.id);
+      setFolders(await listClassFolders(ctx));
+      setRemoval(null);
+      setDeleteInput('');
+      showToast('학급 보관함과 연결된 자료를 삭제했습니다.','success');
+    }catch(e:any){showToast('보관함 삭제 실패: '+e.message,'error');}
     finally{setBusy(false);}
   };
   return (
@@ -92,8 +124,48 @@ export default function PersonalClassFolders({
           {folders.length === 0 && <p className="text-xs text-slate-500">등록된 학급 보관함이 없습니다.</p>}
           {folders.map(folder=><div key={folder.id}
             className="flex items-center gap-2 border border-indigo-100 bg-indigo-50/60 px-3 py-2 rounded-lg text-xs text-indigo-900">
-            <Folder className="w-4 h-4"/>{folder.label}
+            <Folder className="w-4 h-4 shrink-0"/><span className="flex-1">{folder.label}</span>
+            <button type="button" disabled={busy} onClick={()=>prepareRemove(folder)}
+              aria-label={folder.label+' 삭제'}
+              className="rounded-md border border-red-200 bg-white text-red-700 px-2 py-1 inline-flex gap-1 items-center disabled:opacity-40">
+              <Trash2 className="w-3.5 h-3.5"/> 삭제
+            </button>
           </div>)}
+        </div>
+      )}
+      {removal && (
+        <div className="fixed inset-0 z-[100] bg-slate-950/60 flex items-center justify-center p-4" role="presentation">
+          <div role="alertdialog" aria-modal="true" aria-labelledby="folder-delete-heading"
+            className="bg-white rounded-2xl shadow-2xl p-5 max-w-md w-full space-y-3">
+            <h4 id="folder-delete-heading" className="flex items-center gap-2 font-extrabold text-red-800">
+              <AlertTriangle className="w-5 h-5"/> 학급 보관함 삭제
+            </h4>
+            <p className="font-bold text-slate-800">{removal.folder.label}</p>
+            <p className="text-sm text-slate-700">현재 연결된 자료를 확인했습니다.</p>
+            <ul className="rounded-lg bg-red-50 border border-red-100 p-3 text-sm text-red-900 space-y-1">
+              <li>신문사 {removal.contents.newspaperCount}개</li>
+              <li>기사 {removal.contents.articleCount}개</li>
+              <li>설문 {removal.contents.surveyCount}개 · 이미지 {removal.contents.imageCount}개</li>
+              <li>학생 접속 권한 {removal.contents.studentAccessCount}건 · 초대 {removal.contents.invitationCount}건</li>
+            </ul>
+            <p className="text-xs leading-relaxed text-red-700">
+              삭제하면 보관함과 연결된 자료 및 학생 접근 권한이 영구 삭제되며 복구할 수 없습니다.
+              다른 보관함에 속한 신문사는 삭제되지 않습니다.
+            </p>
+            <label className="block text-sm font-semibold text-slate-800">
+              계속하려면 아래에 ‘삭제’를 입력하세요.
+              <input value={deleteInput} onChange={e=>setDeleteInput(e.target.value)}
+                autoFocus placeholder="삭제" className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2"/>
+            </label>
+            <div className="flex justify-end gap-2">
+              <button type="button" disabled={busy} onClick={()=>setRemoval(null)}
+                className="border border-slate-300 rounded-lg px-4 py-2 text-sm font-bold">취소</button>
+              <button type="button" disabled={busy||deleteInput!=='삭제'} onClick={remove}
+                className="bg-red-700 text-white rounded-lg px-4 py-2 text-sm font-bold disabled:opacity-40">
+                {busy?'삭제 중…':'영구 삭제'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
       <p className="text-[11px] text-slate-500">
