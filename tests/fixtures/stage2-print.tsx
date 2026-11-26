@@ -1,11 +1,13 @@
 import React from 'react';
 import {createRoot} from 'react-dom/client';
-import PersonalPrintablePage,{personalPrintableCss} from '../../src/PersonalPrintablePage';
+import PersonalPrintablePage,{personalPrintableCss,PAPER_DIMENSIONS,type NewspaperPaperSize} from '../../src/PersonalPrintablePage';
 import {defaultDesign} from '../../src/lib/personalDesign';
 import {createNewspaperSlots,assignArticle,slotArticles} from '../../src/lib/personalSlots';
 import type {EditorialSnapshot} from '../../src/lib/personalEditorial';
 
-const overflowing=new URLSearchParams(location.search).has('overflow');
+const search=new URLSearchParams(location.search);
+const overflowing=search.has('overflow');
+const paperSize:NewspaperPaperSize=search.get('size')==='A3'?'A3':'A4';
 const design=defaultDesign('우리 반 뉴스 · 특별호');
 design.masthead.date='2026-11-25';
 design.masthead.publishers='6학년 신문사';
@@ -34,11 +36,12 @@ const data:EditorialSnapshot={
 const pixel='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl9XFsAAAAASUVORK5CYII=';
 createRoot(document.getElementById('root')!).render(<>
   <style>{personalPrintableCss+`
+    @page { size: ${paperSize} portrait; margin:0; }
     body {margin:0;background:#eee;}
-    #wepress-personal-print {width:210mm;margin:0 auto;}
+    #wepress-personal-print {width:${PAPER_DIMENSIONS[paperSize].widthMm}mm;margin:0 auto;}
     @media print { body {background:white;} #wepress-personal-print{margin:0;} }
   `}</style>
   <div id="wepress-personal-print">
-    <PersonalPrintablePage data={data} photos={{'article-2':pixel}}/>
+    <PersonalPrintablePage data={data} photos={{'article-2':pixel}} paperSize={paperSize}/>
   </div>
 </>);
