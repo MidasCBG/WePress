@@ -10,7 +10,7 @@ export function ownerPinnedRules(uid: string): string {
   if (!/^[A-Za-z0-9:_-]{1,128}$/.test(uid)) throw Error('잘못된 Firebase 사용자 식별자입니다.');
   return `rules_version = '2';
 // WEPRESS_OWNER_UID:${uid}
-// WEPRESS_RULES_V6: student surveys and publication handoff
+// WEPRESS_RULES_V7: student editor transfer by consent, article charts and image layout
 service cloud.firestore {
   match /databases/{database}/documents {
     function teacher() {
