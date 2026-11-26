@@ -13,7 +13,7 @@ export type PreLobbyMember={
 };
 export type PreLobbyRow=PreLobbyMember&{uid:string};
 export type PreLobbyIdentity={
-  uid:string;schoolId:string;grade:number;classNum:number;year:number;name:string;
+  uid:string;schoolId:string;schoolName?:string;grade:number;classNum:number;year:number;name:string;
 };
 const memberPath=(entry:Pick<PreLobbyIdentity,'schoolId'|'grade'|'classNum'>,uid:string)=>
   ['preLobbies',directoryId(entry.schoolId,entry.grade,entry.classNum),'students',uid] as const;
