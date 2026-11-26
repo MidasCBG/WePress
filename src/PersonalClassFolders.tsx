@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import ClassNumberSelect,{isValidClassNumber} from './ClassNumberSelect';
+import {currentSchoolYear} from './lib/teacherRecentClasses';
 import { HelpCircle, FolderPlus, Folder, Loader2 } from 'lucide-react';
 import { connectTeacherFirestore, listClassFolders, addClassFolder, type ClassFolder } from './lib/personalFirestore';
 import type { FirebaseConnection } from './lib/firebaseProvisioning';
@@ -24,14 +25,14 @@ export default function PersonalClassFolders({
   connection, session, showToast, onFolderAdded,
 }:{
   connection:FirebaseConnection;
-  session:{googleCredential?:string;googleEmail?:string;schoolId?:string};
+  session:{googleCredential?:string;googleEmail?:string;schoolId?:string;year?:number;grade?:number|null;classNum?:number|null};
   showToast:(message:string,kind:string)=>void;
   onFolderAdded?:()=>void;
 }) {
-  const nowYear = new Date().getFullYear();
+  const nowYear = session.year||currentSchoolYear();
   const [year,setYear]=useState(String(nowYear));
-  const [grade,setGrade]=useState('6');
-  const [classNum,setClassNum]=useState('1');
+  const [grade,setGrade]=useState(String(session.grade||6));
+  const [classNum,setClassNum]=useState(String(session.classNum||1));
   const [folders,setFolders]=useState<ClassFolder[]>([]);
   const [loaded,setLoaded]=useState(false);
   const [busy,setBusy]=useState(false);
