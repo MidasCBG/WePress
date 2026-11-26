@@ -10,6 +10,7 @@ import {doc,getDocFromServer,getFirestore,runTransaction,serverTimestamp} from '
 
 export type ClassroomRoute={
   schoolId:string;schoolName:string;grade:number;classNum:number;year:number;
+  folderId?:string;
   teacherUid:string;projectId:string;appId:string;apiKey:string;authDomain:string;
 };
 const directoryConfig={
@@ -35,6 +36,8 @@ export const directoryId=(schoolId:string,grade:number,classNum:number)=>{
 const validRoute=(value:any):value is ClassroomRoute=>
   value && typeof value.schoolName==='string' && value.schoolName.length<=100 &&
   Number.isInteger(value.year)&&value.year>=2020&&value.year<=2100 &&
+  (value.folderId===undefined||
+    (typeof value.folderId==='string'&&/^[-A-Za-z0-9_]{1,128}$/.test(value.folderId))) &&
   typeof value.teacherUid==='string'&&value.teacherUid.length>0 &&
   typeof value.projectId==='string'&&value.projectId.length>0 &&
   typeof value.apiKey==='string'&&value.apiKey.length>0 &&
