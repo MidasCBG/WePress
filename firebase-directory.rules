@@ -93,6 +93,150 @@ service cloud.firestore {
         );
       allow delete: if false;
     }
+    // V2: teachers with different Google accounts can each publish an
+    // independent room for the same school/year/grade/class. No student
+    // roster names appear in public teacher room documents.
+    function validRoom(roomUid,groupId,scope) {
+      let data=request.resource.data;
+      let route=data.route;
+      return verifiedTeacher()
+        && roomUid == request.auth.uid
+        && data.keys().hasOnly(['ownerUid','teacherName','teacherType',
+          'scope','route','active','updatedAt'])
+        && data.ownerUid == request.auth.uid
+        && data.teacherName is string && data.teacherName.size() >= 1
+        && data.teacherName.size() <= 40
+        && data.teacherType in ['HOMEROOM','SUBJECT']
+        && data.scope == scope && data.active == true
+        && data.updatedAt == request.time
+        && route.keys().hasOnly(['schoolId','schoolName','grade','classNum',
+          'year','teacherUid','projectId','appId','apiKey','authDomain'])
+        && route.schoolId is string
+        && route.schoolId.matches('[A-Za-z0-9_-]{2,100}')
+        && route.schoolName is string && route.schoolName.size() <= 100
+        && route.grade is int && route.grade >= 1 && route.grade <= 6
+        && route.classNum is int && route.classNum >= 1 && route.classNum <= 99
+        && route.year is int && route.year >= 2020 && route.year <= 2100
+        && route.teacherUid is string && route.teacherUid.size() > 0
+        && route.projectId is string && route.projectId.matches('[a-z][a-z0-9-]{4,28}[a-z0-9]')
+        && route.appId is string && route.appId.size() > 5
+        && route.apiKey is string && route.apiKey.size() > 10
+        && route.authDomain == route.projectId + '.firebaseapp.com'
+        && (
+          (scope == 'CLASS'
+            && groupId == route.schoolId + '-g' + string(route.grade)
+                 + '-c' + string(route.classNum) + '-y' + string(route.year))
+          || (scope == 'GRADE' && data.teacherType == 'SUBJECT'
+            && groupId == route.schoolId + '-g' + string(route.grade)
+                 + '-y' + string(route.year))
+        );
+    }
+    function roomOwner(roomPath,roomUid) {
+      return verifiedTeacher() && request.auth.uid == roomUid
+        && exists(roomPath)
+        && get(roomPath).data.ownerUid == request.auth.uid;
+    }
+    function validRoomStudent(roomPath,studentUid,scope) {
+      let data=request.resource.data;
+      let route=get(roomPath).data.route;
+      return anonymousStudent() && request.auth.uid == studentUid
+        && exists(roomPath)
+        && data.keys().hasOnly(['name','schoolId','year','grade',
+          'classNum','status','personalUid','createdAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 40
+        && data.schoolId == route.schoolId
+        && data.year == route.year && data.grade == route.grade
+        && data.classNum is int && data.classNum >= 1 && data.classNum <= 99
+        && (scope == 'GRADE' || data.classNum == route.classNum)
+        && data.status == 'WAITING' && data.personalUid == null
+        && data.createdAt == request.time;
+    }
+    function updateRoomStudent(roomUid,studentUid) {
+      let changed=request.resource.data.diff(resource.data).affectedKeys();
+      return (
+        verifiedTeacher() && request.auth.uid == roomUid
+          && changed.hasOnly(['status'])
+          && request.resource.data.status in ['WAITING','APPROVED','BLOCKED']
+      ) || (
+        anonymousStudent() && request.auth.uid == studentUid
+          && changed.hasOnly(['status'])
+          && (
+            (resource.data.status in ['WAITING','APPROVED']
+              && request.resource.data.status == 'LEFT')
+            || (resource.data.status == 'LEFT'
+              && request.resource.data.status == 'WAITING')
+          )
+      ) || (
+        anonymousStudent() && request.auth.uid == studentUid
+          && resource.data.status == 'APPROVED'
+          && resource.data.personalUid == null
+          && changed.hasOnly(['personalUid'])
+          && request.resource.data.personalUid is string
+          && request.resource.data.personalUid.size() >= 1
+          && request.resource.data.personalUid.size() <= 128
+      );
+    }
+    match /classGroups/{groupId}/students/{studentUid} {
+      allow get: if anonymousStudent() && request.auth.uid == studentUid;
+      allow list: if false;
+      allow create: if anonymousStudent() && request.auth.uid == studentUid
+        && request.resource.data.keys().hasOnly(['name','schoolId','year',
+          'grade','classNum','createdAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1
+        && request.resource.data.name.size() <= 40
+        && request.resource.data.schoolId is string
+        && request.resource.data.schoolId.matches('[A-Za-z0-9_-]{2,100}')
+        && request.resource.data.year is int
+        && request.resource.data.year >= 2020 && request.resource.data.year <= 2100
+        && request.resource.data.grade is int
+        && request.resource.data.grade >= 1 && request.resource.data.grade <= 6
+        && request.resource.data.classNum is int
+        && request.resource.data.classNum >= 1 && request.resource.data.classNum <= 99
+        && groupId == request.resource.data.schoolId + '-g'
+             + string(request.resource.data.grade) + '-c'
+             + string(request.resource.data.classNum) + '-y'
+             + string(request.resource.data.year)
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+    match /classGroups/{groupId}/rooms/{roomUid} {
+      allow get, list: if true;
+      allow create: if validRoom(roomUid,groupId,'CLASS');
+      allow update: if resource.data.ownerUid == request.auth.uid
+        && validRoom(roomUid,groupId,'CLASS');
+      allow delete: if false;
+      match /students/{studentUid} {
+        function parentRoom() {
+          return /databases/$(database)/documents/classGroups/$(groupId)/rooms/$(roomUid);
+        }
+        allow get: if (anonymousStudent() && request.auth.uid == studentUid)
+          || roomOwner(parentRoom(),roomUid);
+        allow list: if roomOwner(parentRoom(),roomUid);
+        allow create: if validRoomStudent(parentRoom(),studentUid,'CLASS');
+        allow update: if updateRoomStudent(roomUid,studentUid);
+        allow delete: if false;
+      }
+    }
+    match /gradeGroups/{groupId}/rooms/{roomUid} {
+      allow get, list: if true;
+      allow create: if validRoom(roomUid,groupId,'GRADE');
+      allow update: if resource.data.ownerUid == request.auth.uid
+        && validRoom(roomUid,groupId,'GRADE');
+      allow delete: if false;
+      match /students/{studentUid} {
+        function parentRoom() {
+          return /databases/$(database)/documents/gradeGroups/$(groupId)/rooms/$(roomUid);
+        }
+        allow get: if (anonymousStudent() && request.auth.uid == studentUid)
+          || roomOwner(parentRoom(),roomUid);
+        allow list: if roomOwner(parentRoom(),roomUid);
+        allow create: if validRoomStudent(parentRoom(),studentUid,'GRADE');
+        allow update: if updateRoomStudent(roomUid,studentUid);
+        allow delete: if false;
+      }
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }
