@@ -39,7 +39,7 @@ export default function PersonalNewspapersPanel({
       if(selectedFolder)sessionStorage.setItem(folderSelectionKey,selectedFolder);
     }catch{/* storage access not available */}
   },[folderSelectionKey,selectedFolder]);
-  const [count,setCount]=useState('2');
+  const [count,setCount]=useState('');
   const [busy,setBusy]=useState(false);
   const [inviteBusy,setInviteBusy]=useState<string|null>(null);
   const [joinCheckBusy,setJoinCheckBusy]=useState<string|null>(null);
@@ -156,36 +156,45 @@ export default function PersonalNewspapersPanel({
     }catch(e:any){showToast('초대 링크 발급 실패: '+e.message,'error');}
     finally{setInviteBusy(null);}
   };
+  const selectedPapers=papers.filter(p=>p.classFolderId===selectedFolder);
   const create=async()=>{
     if(busy)return;
-    const number=Number(count);
-    if(!Number.isInteger(number)||number<1||number>20){
-      showToast('추가할 신문사 수는 1~20 사이의 정수여야 합니다.','error');return;
+    const desired=Number(count);
+    if(!count.trim()||!Number.isInteger(desired)||desired<1||desired>20){
+      showToast('운영할 신문사(모둠) 수를 1~20 사이에서 입력해 주세요.','error');return;
     }
-    if(!selectedFolder){showToast('먼저 학년도·학급 보관함을 만들고 목록을 불러와 선택하세요.','error');return;}
-    if(!window.confirm('선택한 학급 보관함에 새 신문사 '+number+'개를 만듭니다. 이전 시험 신문사와 기사 데이터는 가져오지 않습니다. 계속할까요?'))return;
+    if(!selectedFolder){showToast('학급 연결을 확인해 주세요.','error');return;}
     setBusy(true);
-    const requestId=pendingRef.current||crypto.randomUUID();
-    pendingRef.current=requestId;
-    try{
+    try {
       const ctx=await connect();
       const folder=folders.find(item=>item.id===selectedFolder);
-      if(!folder)throw Error('선택한 학급 보관함을 찾을 수 없습니다. 목록을 다시 불러와 주세요.');
+      if(!folder)throw Error('선택한 학급 정보를 찾을 수 없습니다.');
+      // Always read the current server count, not a potentially stale UI count.
+      const live=(await listPersonalNewspapers(ctx))
+        .filter(p=>p.schoolId===session.schoolId&&p.classFolderId===selectedFolder);
+      const remaining=desired-live.length;
+      if(remaining<=0){
+        pendingRef.current=null;
+        showToast(remaining===0?'이미 '+desired+'개 신문사(모둠)가 만들어져 있습니다.':
+          '현재 '+live.length+'개 신문사가 있습니다. 기존 신문사를 자동 삭제하지 않습니다.','info');
+        await refresh();
+        return;
+      }
+      if(!window.confirm('현재 신문사 '+live.length+'개 · 목표 '+desired+'개입니다. 부족한 '+remaining+'개만 생성할까요?'))return;
+      const requestId=pendingRef.current||crypto.randomUUID();
+      pendingRef.current=requestId;
       const created=await createPersonalNewspapers(ctx,{
         schoolId:session.schoolId,schoolName:session.schoolName,
         classFolderId:folder.id,teacherName:session.name,
         teacherType:session.teacherType,grade:folder.grade,
         classNum:folder.classNum,grades:[folder.grade],subjects:session.subjects,
-      },number,requestId);
-      if(created.length!==number)throw Error('요청 수량과 응답 결과가 다릅니다.');
-      setPapers((await listPersonalNewspapers(ctx)).filter(x=>x.schoolId===session.schoolId));
+      },remaining,requestId);
+      if(created.length!==remaining)throw Error('생성 확인 결과가 요청 수량과 다릅니다.');
       pendingRef.current=null;
-      setReady(true);
-      showToast('개인 저장 공간에 '+number+'개 생성 확인 완료','success');
+      await refresh();
+      showToast('총 '+desired+'개 신문사(모둠) 운영 준비 완료','success');
     }catch(e:any){
-      // Keep the request identifier for retry, so a network timeout cannot
-      // create duplicate documents when the earlier request did commit.
-      showToast('저장 실패 또는 결과 확인 필요: '+e.message+' (재시도 시 같은 요청 ID 유지)','error');
+      showToast('신문사 수 설정 실패: '+e.message+' · 작업 결과를 확인한 뒤 다시 시도해 주세요.','error');
     }finally{setBusy(false);}
   };
   return (
@@ -196,7 +205,7 @@ export default function PersonalNewspapersPanel({
         <span className="text-[10px] bg-amber-100 text-amber-900 px-2 py-1 rounded-full">교사 전용</span>
       </div>
       <p className="text-xs text-slate-600 leading-relaxed">
-        교사가 입장한 학급은 자동으로 준비됩니다. 학생은 학교·학년·반과 이름으로 바로 입장하고, 생성된 신문사의 4자리 코드를 입력하면 해당 모둠으로 이동합니다. 신규 생성 수는 기존 신문사에 추가되는 개수입니다.
+        교사가 입장한 학급은 자동으로 준비됩니다. 학생은 학교·학년·반과 이름으로 바로 입장하고, 생성된 신문사의 4자리 코드를 입력하면 해당 모둠으로 이동합니다. 신문사는 처음에는 0개이며, 운영할 전체 모둠 수를 입력하면 부족한 개수만 생성합니다. 기존 신문사와 원고는 삭제하지 않습니다.
       </p>
       <div className="flex flex-wrap gap-2 items-center">
         <button type="button" disabled={busy} onClick={refresh}
@@ -211,14 +220,14 @@ export default function PersonalNewspapersPanel({
           </select>
         </label>
         <label className="text-xs text-slate-700 font-bold">
-          생성할 신문사 수
-          <input type="number" min="1" max="20" value={count} disabled={busy}
+          운영할 신문사(모둠) 수
+          <input type="number" min="1" max="20" placeholder="모둠 수" value={count} disabled={busy}
             onChange={e=>{setCount(e.target.value);pendingRef.current=null;}}
             className="ml-2 w-16 border border-slate-300 rounded-lg px-2 py-2"/>
         </label>
         <button type="button" disabled={busy} onClick={create}
           className="inline-flex gap-1 items-center rounded-lg bg-indigo-800 text-white px-3 py-2 text-xs font-bold disabled:opacity-40">
-          <Plus className="w-4 h-4"/> 선택 학급에 신문사 만들기
+          <Plus className="w-4 h-4"/> 신문사 수 설정
         </button>
       </div>
       {folders.some(folder=>folder.id===selectedFolder)&&<TeacherClassLobby key={selectedFolder} session={session} folder={folders.find(folder=>folder.id===selectedFolder)!} papers={papers.filter(p=>p.classFolderId===selectedFolder)} refreshPapers={refresh} showToast={showToast}/>} 
