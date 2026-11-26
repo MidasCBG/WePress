@@ -1,4 +1,6 @@
+export type MediaPlacement={width:number;align:'left'|'right';order:number};
 export type NewspaperDesign={
+  media?:Record<string,Record<string,MediaPlacement>>;
   masthead:{
     paperTitle:string;date:string;publishers:string;kicker:string;tagline:string;
     accent:string;background:string;align:'left'|'center'|'right';titleSize:number;
@@ -16,7 +18,7 @@ export function defaultDesign(title:string):NewspaperDesign{
     paperTitle:clean(title,80)||'우리 반 신문',date:new Date().toISOString().slice(0,10),
     publishers:'',kicker:'',tagline:'',accent:'#1c1917',background:'#f8f3e8',
     align:'center',titleSize:28,logoDataUrl:''
-  },fonts:{}};
+  },fonts:{},media:{}};
 }
 export const MAX_MASTHEAD_LOGO_CHARS=35000;
 export function validateMastheadLogo(value:unknown):string{
@@ -67,7 +69,29 @@ export function validateDesign(raw:NewspaperDesign,allowedIds:Set<string>):Newsp
       throw Error('기사 글자 크기는 8~18px 범위로 지정해 주세요.');
     fonts[id]=size;
   }
+  const media:NonNullable<NewspaperDesign['media']>={};
+  if(raw.media!==undefined){
+    if(typeof raw.media!=='object'||raw.media===null||Array.isArray(raw.media)||
+      Object.keys(raw.media).length>12)
+      throw Error('기사 이미지 배치 정보가 올바르지 않습니다.');
+    for(const [articleId,items] of Object.entries(raw.media)){
+      if(!allowedIds.has(articleId)||typeof items!=='object'||items===null||
+        Array.isArray(items)||Object.keys(items).length>5)
+        throw Error('기사별 이미지 설정을 확인해 주세요.');
+      const safe:Record<string,MediaPlacement>={};
+      for(const [key,placement] of Object.entries(items)){
+        if(!/^(photo|chart-[A-Za-z0-9_-]{1,80})$/.test(key)||
+          !placement||!Number.isInteger(placement.width)||
+          placement.width<25||placement.width>100||
+          !['left','right'].includes(placement.align)||
+          !Number.isInteger(placement.order)||placement.order<0||placement.order>10)
+          throw Error('이미지 위치·폭·순서 값이 올바르지 않습니다.');
+        safe[key]={width:placement.width,align:placement.align,order:placement.order};
+      }
+      media[articleId]=safe;
+    }
+  }
   return {masthead:{paperTitle:title,date:h.date,publishers:h.publishers,
     kicker:h.kicker,tagline:h.tagline,accent:h.accent,
-    background:h.background,align:h.align,titleSize:h.titleSize,logoDataUrl},fonts};
+    background:h.background,align:h.align,titleSize:h.titleSize,logoDataUrl},fonts,media};
 }
