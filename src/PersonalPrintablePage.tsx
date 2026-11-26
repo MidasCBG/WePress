@@ -17,7 +17,7 @@ export default function PersonalPrintablePage({data,photos,charts={},paperSize='
     <div className="wepress-print-content">
     <header className="wepress-print-masthead"
       style={{color:header.accent,borderColor:header.accent,textAlign:header.align,
-        background:header.background}}>
+        background:header.background==='#f8f3e8'?'transparent':header.background}}>
       {header.kicker&&<div className="wepress-print-kicker">{header.kicker}</div>}
       <div className="wepress-print-title-row"
         style={{justifyContent:header.align==='center'?'center':header.align==='right'?'flex-end':'flex-start'}}>
