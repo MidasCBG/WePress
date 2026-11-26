@@ -8,7 +8,7 @@ export type SharedArticle={
   id:string;title:string;subtitle:string;content:string;authorName?:string;
 };
 export type SharedPreview={
-  masthead:NewspaperDesign['masthead'];fonts:Record<string,number>;media?:NewspaperDesign['media'];
+  masthead:NewspaperDesign['masthead'];fonts:Record<string,number>;media?:NewspaperDesign['media'];faces?:NewspaperDesign['faces'];ink?:NewspaperDesign['ink'];proofs?:NewspaperDesign['proofs'];
   items:PaperLayoutItem[];articles:SharedArticle[];
   baseVersion?:number;
   slots?:Array<Pick<NewspaperSlot,'slotId'|'articleId'|'x'|'y'|'width'|'height'|'page'>>;
@@ -25,7 +25,7 @@ export function buildSharedPreview(articles:EditorialArticle[],items:PaperLayout
     ...design,fonts:Object.fromEntries(Object.entries(design.fonts).filter(([id])=>allowed.has(id)))
   },allowed);
   return {
-    masthead:safeDesign.masthead,fonts:safeDesign.fonts,media:safeDesign.media||{},items:placements,baseVersion,
+    masthead:safeDesign.masthead,fonts:safeDesign.fonts,media:safeDesign.media||{},faces:safeDesign.faces||{},ink:safeDesign.ink||{},proofs:safeDesign.proofs||{},items:placements,baseVersion,
     ...(slots?.length?{slots:slots.map(({slotId,articleId,x,y,width,height,page})=>({
       slotId,articleId:articleId&&allowed.has(articleId)?articleId:null,x,y,width,height,
       ...(page&&page>1?{page}:{})}))}:{}),
