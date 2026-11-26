@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import { collection, doc, getDoc, getDocs, setDoc, updateDoc, onSnapshot, Timestamp, serverTimestamp } from 'firebase/firestore';
-import { ownerPinnedRules, isDefaultDenyRules, isPollableGoogleOperation } from '../src/lib/firebaseFirestoreSetup';
+import { ownerPinnedRules, isDefaultDenyRules, isPollableGoogleOperation, makeReleasePatchRequest } from '../src/lib/firebaseFirestoreSetup';
 import { assertNewspaperCount, createPersonalNewspapers, verifyPersonalNewspaperJoin, savePersonalArticle, listPersonalArticles, savePersonalLayout, validateClassFolder } from '../src/lib/personalFirestore';
 import {initialLayout,loadEditorialSnapshot,saveEditorialLayout,publishEditorial,validateLayout,correctEditorialArticle,requestArticleRevision} from '../src/lib/personalEditorial';
 import {adjustPageItem,applyPageAdjustment,hitTestOverlap} from '../src/lib/personalPageGeometry';
@@ -1388,4 +1388,18 @@ test('Google service setup never polls DONE_OPERATION sentinel',()=>{
   assert.equal(isPollableGoogleOperation('projects/sample/databases/(default)/operations/create-db'),true);
   assert.equal(isPollableGoogleOperation('projects/sample/locations/us/operations/abc'),false);
   assert.equal(isPollableGoogleOperation('https://example.com/operations/abc'),false);
+});
+
+test('Firebase Rules releases.patch: nested release envelope and update mask',()=>{
+  const target='projects/wepress-teacher-sample/releases/cloud.firestore';
+  const ruleset='projects/wepress-teacher-sample/rulesets/uuid123';
+  const payload=makeReleasePatchRequest(target,ruleset);
+  assert.deepEqual(payload,{
+    release:{name:target,rulesetName:ruleset},
+    updateMask:'rulesetName'
+  });
+  assert.equal(Object.hasOwn(payload,'rulesetName'),false,
+    'flat rulesetName is rejected by Firebase Rules UpdateReleaseRequest');
+  assert.throws(()=>makeReleasePatchRequest(target,
+    'projects/an-unrelated-project/rulesets/uuid123'),/대상 프로젝트/);
 });
