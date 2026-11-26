@@ -1506,6 +1506,26 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
   const [wizardStep,setWizardStep] = useState(0);
   const [stepDirection,setStepDirection] = useState('next');
   const steps=['프로젝트 연결','Drive 연결 정보','보안 규칙·저장 확인','학급 보관함'];
+
+  const [mode,setMode] = useState('create');
+  const [projectId,setProjectId] = useState(()=>'wepress-'+crypto.randomUUID().slice(0,12));
+  const [projectIdMode,setProjectIdMode] = useState('auto');
+  const [customProjectSuffix,setCustomProjectSuffix] = useState('');
+  const validCustomSuffix = /^[a-z0-9][a-z0-9-]{1,21}[a-z0-9]$/.test(customProjectSuffix);
+  const [busy,setBusy] = useState(false);
+  const [progress,setProgress] = useState('');
+  const [connection,setConnection] = useState(()=>getFirebaseConnection(session.userId));
+  const [savedOnDrive,setSavedOnDrive] = useState(false);
+  const [driveBusy,setDriveBusy] = useState(false);
+  const [firestoreCheck,setFirestoreCheck] = useState(()=>{
+    const connection=getFirebaseConnection(session.userId);
+    if(!connection||connection.status!=='READY')return 'idle';
+    try{
+      return localStorage.getItem('wepress:firebase-security-v3:'+session.userId+':'+connection.projectId)==='verified'?'ready':'idle';
+    }catch{return 'idle';}
+  });
+  const [firestoreMessage,setFirestoreMessage] = useState('');
+  const [preparingFirestore,setPreparingFirestore] = useState(false);
   const isWorking=busy||driveBusy||preparingFirestore;
   const setStep=(next)=>{
     if(next<0||next>3||isWorking)return;
@@ -1533,19 +1553,6 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
     };
   },[open,isWorking]);
 
-  const [mode,setMode] = useState('create');
-  const [projectId,setProjectId] = useState(()=>'wepress-'+crypto.randomUUID().slice(0,12));
-  const [projectIdMode,setProjectIdMode] = useState('auto');
-  const [customProjectSuffix,setCustomProjectSuffix] = useState('');
-  const validCustomSuffix = /^[a-z0-9][a-z0-9-]{1,21}[a-z0-9]$/.test(customProjectSuffix);
-  const [busy,setBusy] = useState(false);
-  const [progress,setProgress] = useState('');
-  const [connection,setConnection] = useState(()=>getFirebaseConnection(session.userId));
-  const [savedOnDrive,setSavedOnDrive] = useState(false);
-  const [driveBusy,setDriveBusy] = useState(false);
-  const [firestoreCheck,setFirestoreCheck] = useState('idle');
-  const [firestoreMessage,setFirestoreMessage] = useState('');
-  const [preparingFirestore,setPreparingFirestore] = useState(false);
   // Initial setup and its real read/write/security smoke check form one step.
   // Reopening an already READY project performs a non-destructive smoke check.
   const runStorageCheck = async () => {
@@ -1578,6 +1585,9 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
       setConnection(ready);
       setFirestoreMessage('개인 데이터베이스·승인 전 접근 차단 보안 규칙(V3)·저장 검증 완료');
       onStorageChanged?.();
+      try{
+        localStorage.setItem('wepress:firebase-security-v3:'+session.userId+':'+ready.projectId,'verified');
+      }catch{ /* Only a convenience flag: Firestore still enforces the real rules. */ }
       setFirestoreCheck('ready');
       setProgress('모든 저장 공간 점검 완료');
       showToast('저장 공간 준비 및 검증이 완료되었습니다.','success');
@@ -1637,7 +1647,11 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
     try{
       const item=await restoreConnectionFromDrive(GOOGLE_CLIENT_ID,session.userId);
       if(!item){showToast('이 Google 계정에는 저장된 Firebase 연결 정보가 없습니다.','info');return;}
-      setConnection(item);setFirestoreCheck('idle');setSavedOnDrive(true);setProjectId(item.projectId);
+      setConnection(item);
+      let verified=false;
+      try{verified=localStorage.getItem('wepress:firebase-security-v3:'+session.userId+':'+item.projectId)==='verified';}catch{}
+      setFirestoreCheck(verified?'ready':'idle');
+      setSavedOnDrive(true);setProjectId(item.projectId);
       setProgress('개인 Firebase 연결 정보 복원 완료');
       onStorageChanged?.();
       showToast('Firebase 연결 정보를 복원했습니다.','success');
@@ -1656,7 +1670,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
             {connection.projectId} · {connection.status==='READY'?'저장 공간 연결됨':'보안 설정 확인 필요'}
           </p>}
         </div>
-        <button type="button" onClick={()=>{setWizardStep(0);setOpen(true);}}
+        <button type="button" onClick={()=>{setWizardStep(!connection?0:firestoreCheck==='ready'?3:2);setStepDirection('next');setOpen(true);}}
           className="rounded-xl px-4 py-2.5 bg-indigo-900 text-white font-bold text-xs">
           {connection?'개인 Firebase 설정 열기':'개인 Firebase 설정 시작'}
         </button>
