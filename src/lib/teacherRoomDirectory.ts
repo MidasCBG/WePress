@@ -39,6 +39,20 @@ export const roomRef=(entry:Pick<YearClassIdentity,'schoolId'|'grade'|'classNum'
 export const roomStudentRef=(identity:YearClassIdentity,room:TeacherRoom,teacher=false)=>
   doc(getFirestore(teacher?directoryApp():preLobbyStudentApp()),
     ...path(identity,room.scope),'rooms',room.ownerUid,'students',identity.uid);
+/** Read ONLY the registration belonging to the currently authenticated UID.
+ * A typed name cannot claim or take over another student's record. */
+export async function registeredYearClass(entry:YearClassIdentity):Promise<YearClassIdentity|null>{
+  const db=getFirestore(preLobbyStudentApp());
+  const ref=doc(db,'classGroups',classYearKey(entry),'students',entry.uid);
+  const snapshot=await getDocFromServer(ref);
+  if(!snapshot.exists())return null;
+  const data=snapshot.data();
+  if(data.schoolId!==entry.schoolId||data.year!==entry.year||
+    data.grade!==entry.grade||data.classNum!==entry.classNum||
+    typeof data.name!=='string'||!data.name.trim())
+    throw Error('기존 학생 계정의 학급 정보가 일치하지 않습니다. 선생님께 확인해 주세요.');
+  return {...entry,name:data.name};
+}
 export async function enterYearClass(entry:YearClassIdentity):Promise<void>{
   const db=getFirestore(preLobbyStudentApp());
   const ref=doc(db,'classGroups',classYearKey(entry),'students',entry.uid);
@@ -49,8 +63,9 @@ export async function enterYearClass(entry:YearClassIdentity):Promise<void>{
     return;
   }
   if(existing.data().name!==entry.name||existing.data().year!==entry.year||
-      existing.data().schoolId!==entry.schoolId)
-    throw Error('이 기기에 이미 다른 학생 정보가 등록되어 있습니다. 학교·학급을 다시 선택해 주세요.');
+      existing.data().schoolId!==entry.schoolId ||
+      existing.data().grade!==entry.grade||existing.data().classNum!==entry.classNum)
+    throw Error('이 브라우저에 다른 학생의 익명 계정이 남아 있습니다. 등록된 학생으로 이어서 입장하거나 다른 브라우저 프로필을 사용해 주세요.');
 }
 export async function publishTeacherRoom(googleToken:string,route:ClassroomRoute,
   teacherName:string,teacherType:string,scope:TeacherRoomScope):Promise<TeacherRoom>{
