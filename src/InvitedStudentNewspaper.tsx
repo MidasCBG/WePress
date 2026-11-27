@@ -606,6 +606,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-base font-extrabold text-indigo-950">내 기사 작성</h2>
                 {reporterLocked&&<span className="text-xs text-amber-700 font-bold">제출 완료 · 편집장 허가 전까지 수정 잠금</span>}
+                {unlockRequest?.status==='APPROVED'&&<span className="text-xs text-emerald-800 font-bold">편집장 수정 허가 완료 · 수정 후 다시 제출하세요.</span>}
                 {!reporterLocked&&hasSubmittedOnce&&<span className="text-xs text-emerald-700 font-bold">수정 허가됨 · 다시 제출 가능</span>}
               </div>
           <label className="block text-sm font-bold text-slate-800">기사 제목
