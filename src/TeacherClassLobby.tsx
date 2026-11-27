@@ -3,7 +3,7 @@ import {collection,doc,getDoc,getDocs,onSnapshot,setDoc,updateDoc,writeBatch,Tim
 import {connectTeacherFirestore,createPersonalNewspapers,type ClassFolder,type PersonalNewspaper} from './lib/personalFirestore';
 import {getFirebaseConnection} from './lib/firebaseProvisioning';
 import {classFolderId,type LobbyEntry} from './lib/classroomDirectory';
-import {conflictsWithExistingStudent} from './lib/roomStudentIdentity';
+import {conflictsWithExistingStudent,visibleRoomMembers} from './lib/roomStudentIdentity';
 import {publishTeacherRoom,watchRoomStudents,approveRoomStudents,blockRoomStudent,
  type TeacherRoom,type RoomStudent} from './lib/teacherRoomDirectory';
 
@@ -48,8 +48,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
       unsubscribers.push(onSnapshot(
         collection(ctx.db,'teachers',ctx.uid,'classLobbies',folder.id,'students'),
         snapshot=>{
-          currentRoster=snapshot.docs.map(d=>({uid:d.id,...d.data()} as RosterRow))
-            .filter(row=>row.status!=='LEFT'&&row.status!=='BLOCKED')
+          currentRoster=visibleRoomMembers(snapshot.docs.map(d=>({uid:d.id,...d.data()} as RosterRow)))
             .sort((a,b)=>a.name.localeCompare(b.name,'ko'));
           render();
         },
