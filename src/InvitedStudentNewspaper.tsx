@@ -551,14 +551,14 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             </div>
           </section>
 
-          {ctx.classroom
-            ? <StudentClassSurveys ctx={ctx} disabled={busy||reporterLocked||published||publicationRequested||revoked}
+          {!reporterLocked&&(ctx.classroom
+            ? <StudentClassSurveys ctx={ctx} disabled={busy||published||publicationRequested||revoked}
                 onChartReady={async(survey,question,image)=>{
                   if(reporterLocked)throw Error('제출한 기사에 결과 이미지를 첨부하려면 편집장 수정 허가가 필요합니다.');
                   await saveMyArticleChart(ctx,survey.title+' · '+question.text,image);
                   setMyCharts(await listMyArticleCharts(ctx));
                 }}/>
-            : <InvitedStudentSurveys ctx={ctx} disabled={busy||reporterLocked||published||publicationRequested||revoked}/>}
+            : <InvitedStudentSurveys ctx={ctx} disabled={busy||published||publicationRequested||revoked}/> )}
 
 
                 <section className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 space-y-3" aria-label="기사 저장 및 제출 도구">
@@ -769,6 +769,12 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
                   </div>}
               </div>}
             </section>}
+          {ctx&&reporterLocked&&!revoked&&<div className="rounded-xl border border-slate-200 bg-white p-3">
+            <p className="text-xs text-slate-600 mb-2">기사 작성은 잠겨 있어도 모둠 친구의 설문에는 응답할 수 있습니다.</p>
+            {ctx.classroom
+              ? <StudentClassSurveys ctx={ctx} disabled={busy||published||publicationRequested||revoked}/>
+              : <InvitedStudentSurveys ctx={ctx} disabled={busy||published||publicationRequested||revoked}/>}
+          </div>}
           {!revoked&&<InvitedStudentSharedPreview preview={sharingView} charts={allCharts} photos={allPhotos} imagePositions={allImagePositions} published={published}/>}
           {ctx&&isEditor&&submitted&&!revoked&&
             <InvitedStudentEditor ctx={ctx} preview={sharedPreview} committed={committedView} charts={allCharts} photos={allPhotos} imagePositions={allImagePositions} publicationRequested={publicationRequested}
