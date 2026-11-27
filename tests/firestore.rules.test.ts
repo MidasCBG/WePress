@@ -1405,6 +1405,47 @@ test('classroom group paper code grants only one paper in selected class',async(
   await assertFails(getDoc(doc(student,...root,'publicPapers',paper.id)));
 });
 
+test('student and teacher can release wrong group paper while retaining classroom approval',async()=>{
+  const teacher=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const alice=env.authenticatedContext('paper-switcher-a',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const other=env.authenticatedContext('paper-switcher-b',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const root=['teachers','teacher-uid-a'] as const, folder='2034-g6-c4';
+  await setDoc(doc(teacher,...root,'classrooms',folder),{
+    id:folder,schoolId:'SWITCH-SCHOOL',year:2034,grade:6,classNum:4,label:'2034학년도 6학년 4반'
+  });
+  const owner={uid:'teacher-uid-a',projectId,db:teacher,user:{uid:'teacher-uid-a'}} as any;
+  const [first,second]=await createPersonalNewspapers(owner,{
+    schoolId:'SWITCH-SCHOOL',classFolderId:folder,teacherName:'Teacher',
+    teacherType:'HOMEROOM',grade:6,classNum:4
+  },2,crypto.randomUUID());
+  const lobby=doc(alice,...root,'classLobbies',folder,'students','paper-switcher-a');
+  await assertSucceeds(setDoc(lobby,{
+    name:'학생가',schoolId:'SWITCH-SCHOOL',year:2034,grade:6,classNum:4,
+    status:'WAITING',assignedNewspaperId:null,createdAt:serverTimestamp()
+  }));
+  await updateDoc(doc(teacher,...root,'classLobbies',folder,'students','paper-switcher-a'),
+    {status:'APPROVED'});
+  const access=doc(alice,...root,'studentAccess','paper-switcher-a');
+  const grant=(paper:any)=>({
+    newspaperId:paper.id,classFolderId:folder,code:paper.code,
+    active:true,expiresAt:Timestamp.fromMillis(Date.now()+86400000)
+  });
+  await assertSucceeds(setDoc(access,grant(first)));
+  await assertSucceeds(getDoc(doc(alice,...root,'publicPapers',first.id)));
+  await assertFails(deleteDoc(doc(other,...root,'studentAccess','paper-switcher-a')));
+  // Leave ONLY the newspaper; the student remains APPROVED in their classroom.
+  await assertSucceeds(deleteDoc(access));
+  assert.equal((await getDoc(lobby)).data()?.status,'APPROVED');
+  await assertFails(getDoc(doc(alice,...root,'publicPapers',first.id)));
+  await assertSucceeds(setDoc(access,grant(second)));
+  await assertSucceeds(getDoc(doc(alice,...root,'publicPapers',second.id)));
+  await assertFails(getDoc(doc(alice,...root,'publicPapers',first.id)));
+  // A teacher may return the student to the paper-entry waiting area.
+  await deleteDoc(doc(teacher,...root,'studentAccess','paper-switcher-a'));
+  assert.equal((await getDoc(lobby)).data()?.status,'APPROVED');
+  await assertFails(getDoc(doc(alice,...root,'publicPapers',second.id)));
+});
+
 test('classroom 1-to-1 assignment immediately opens only that students own paper',async()=>{
   const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
   const student=env.authenticatedContext('personal-class-student',{firebase:{sign_in_provider:'anonymous'}}).firestore();
