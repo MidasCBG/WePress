@@ -256,6 +256,61 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
     }catch(e:any){setProblem(e.message);}
     finally{setBusy(false);}
   };
+  // A newspaper departure only clears the paper assignment. It never blocks
+  // classroom membership or deletes the journalist's articles.
+  const releasePaper=async(row:RosterRow)=>{
+    if(busy||!row.accessActive||!row.accessPaperId)return;
+    const assigned=papers.find(p=>p.id===row.accessPaperId);
+    if(!window.confirm(row.name+' 학생을 '+(assigned?.title||'현재 신문사')+
+      '에서 퇴장시키고 [신문사 입장 전 학생]으로 돌려보낼까요?\\n\\n'+
+      '기존 원고·사진은 삭제되지 않지만, 신문사를 다시 선택하기 전까지 이전 원고를 편집할 수 없습니다.'))return;
+    setBusy(true);setProblem('');
+    try{
+      const ctx=await connect();
+      const accessRef=doc(ctx.db,'teachers',ctx.uid,'studentAccess',row.uid);
+      const access=await getDoc(accessRef);
+      if(!access.exists()||access.data().active!==true||
+          access.data().newspaperId!==row.accessPaperId)
+        throw Error('학생의 신문사 배정이 이미 변경되었습니다. 명단을 새로고침해 주세요.');
+      const editorRef=doc(ctx.db,'teachers',ctx.uid,'editorAssignments',row.accessPaperId);
+      const editor=await getDoc(editorRef);
+      const lobbyRef=doc(ctx.db,'teachers',ctx.uid,'classLobbies',folder.id,'students',row.uid);
+      const lobby=await getDoc(lobbyRef);
+      const batch=writeBatch(ctx.db);
+      batch.delete(accessRef);
+      if(lobby.exists()&&lobby.data().assignedNewspaperId===row.accessPaperId)
+        batch.update(lobbyRef,{assignedNewspaperId:null});
+      if(editor.exists()&&editor.data().editorUid===row.uid)
+        batch.delete(editorRef);
+      await batch.commit();
+      showToast(row.name+' 학생을 신문사에서 퇴장시켰습니다. 새로운 코드를 입력하면 다른 신문사에 들어갈 수 있습니다.','success');
+    }catch(e:any){setProblem('신문사 퇴장 실패: '+(e.message||'다시 시도해 주세요.'));}
+    finally{setBusy(false);}
+  };
+  const synchronizeApprovals=async()=>{
+    if(busy)return;
+    setBusy(true);setProblem('');
+    let synced=0,waiting=0;
+    try{
+      const ctx=await connect();
+      const approved=preRows.filter(row=>row.status==='APPROVED');
+      for(const row of approved){
+        if(!row.personalUid){waiting++;continue;}
+        const ref=doc(ctx.db,'teachers',ctx.uid,'classLobbies',folder.id,'students',row.personalUid);
+        const data=await getDoc(ref);
+        if(!data.exists()){waiting++;continue;}
+        if(data.data().name!==row.name||data.data().schoolId!==session.schoolId){
+          waiting++;continue;
+        }
+        if(data.data().status==='WAITING'){
+          await updateDoc(ref,{status:'APPROVED'});
+          synced++;
+        }
+      }
+      showToast('승인 연결 '+synced+'명 반영 · 개인 계정 연결 대기 '+waiting+'명','success');
+    }catch(e:any){setProblem('승인 상태 동기화 실패: '+(e.message||'다시 시도해 주세요.'));}
+    finally{setBusy(false);}
+  };
   const allocateOnePerStudent=async()=>{
     const targets=students.filter(x=>x.status==='APPROVED'&&!x.assignedNewspaperId&&!x.accessPaperId);
     if(!targets.length){setProblem('아직 배정할 학생이 없습니다. 학생들이 먼저 학급에 입장해야 합니다.');return;}
@@ -302,7 +357,12 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
   }));
   const repeatedWaiting=preRows.filter(row=>row.status==='WAITING'&&
     conflictsWithExistingStudent(preRows,row).some(existing=>existing.status==='APPROVED'));
-  const mainRows=preRows.filter(row=>!repeatedWaiting.some(duplicate=>duplicate.uid===row.uid));
+  const mainRows=preRows.filter(row=>row.status==='WAITING'&&
+    !repeatedWaiting.some(duplicate=>duplicate.uid===row.uid));
+  const approvalSyncNeeded=preRows.filter(row=>row.status==='APPROVED'&&
+    (!row.personalUid||students.some(student=>student.uid===row.personalUid&&student.status==='WAITING')||
+      !students.some(student=>student.uid===row.personalUid&&student.status==='APPROVED')));
+
   return <section className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3">
     <h4 className="font-extrabold text-lg text-indigo-950">선생님 대기실 현황 · {folder.label} · {session.name} 선생님</h4>
     <p className="text-sm text-slate-700">학생이 이 선생님의 대기실을 선택하면 아래 명단에 표시됩니다. 학생이 신문사 코드를 입력하면 해당 신문사(모둠)로 자동 이동합니다.</p>
@@ -310,7 +370,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
     <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h5 className="text-base font-extrabold text-amber-950">교사 승인 전 학급 대기실</h5>
+          <h5 className="text-base font-extrabold text-amber-950">교사 승인 전 학생</h5>
           <p className="text-xs text-amber-900">학생이 먼저 접속해도 이곳에 등록됩니다. 승인 전에는 신문사 접근이 차단됩니다.</p>
         </div>
         <button type="button" disabled={busy||!registered||!preRows.some(x=>x.status==='WAITING')}
@@ -334,6 +394,15 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
             className="text-xs text-rose-700 border border-rose-200 rounded px-2 py-1">퇴장</button>}
         </div>)}
       </div>
+      {approvalSyncNeeded.length>0&&<div className="rounded-lg border border-sky-300 bg-sky-50 px-3 py-3 space-y-2">
+        <p className="text-xs font-bold text-sky-950">교사 승인 완료 · 신문사 연결 확인 중 ({approvalSyncNeeded.length}명)</p>
+        <p className="text-xs text-sky-800">이 학생은 이미 교사 승인을 받았습니다. 승인 전 학생 명단에 중복 표시하지 않습니다. 개인 신문 제작실 연결이 지연되면 다시 동기화할 수 있습니다.</p>
+        <div className="flex flex-wrap items-center gap-2">
+          {approvalSyncNeeded.map(row=><span key={row.uid} className="rounded bg-white border px-2 py-1 text-xs">{row.name}</span>)}
+          <button type="button" disabled={busy} onClick={()=>void synchronizeApprovals()}
+            className="rounded bg-indigo-900 text-white px-3 py-2 text-xs disabled:opacity-40">승인 연결 다시 확인</button>
+        </div>
+      </div>}
       {repeatedWaiting.length>0&&<div role="alert"
         className="rounded-lg border border-amber-300 bg-white px-3 py-3 space-y-2">
         <p className="font-bold text-xs text-amber-950">동일 이름의 재입장 요청 {repeatedWaiting.length}건 · 기존 승인 학생과 분리 보관</p>
@@ -360,7 +429,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
     {problem&&<p role="alert" className="text-xs text-rose-800">{problem}</p>}
     <div className="space-y-4" aria-live="polite">
       <div className="rounded-xl border-2 border-indigo-200 bg-white p-3 space-y-2">
-        <h5 className="font-black text-base text-indigo-950">학급 대기 학생 · {unassigned.length}명</h5>
+        <h5 className="font-black text-base text-indigo-950">신문사 입장 전 학생 · {unassigned.length}명</h5>
         <div className="flex flex-wrap gap-2">
           {unassigned.length===0&&<p className="text-sm text-slate-500">신문사에 들어가지 않은 학생이 없습니다.</p>}
           {unassigned.map(row=><div key={row.uid} className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-100 px-3 py-2">
@@ -382,7 +451,14 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
           <div className="font-mono text-5xl sm:text-6xl font-black tracking-[0.18em] text-yellow-300 text-center py-4 select-all" title="학생에게 안내할 4자리 신문사 코드">{paper.code}</div>
           <div className="border-t border-stone-700 pt-3 flex flex-wrap gap-2 min-h-12">
             {members.length===0?<span className="text-sm text-stone-400">코드를 입력한 학생이 여기에 나타납니다.</span>:members.map(row=>
-              <span key={row.uid} className="bg-amber-300 text-stone-950 rounded-lg px-3 py-2 text-sm font-black">{row.name}</span>
+              <span key={row.uid} className="flex items-center gap-2 bg-amber-300 text-stone-950 rounded-lg px-3 py-2 text-sm font-black">
+                {row.name}
+                <button type="button" disabled={busy} onClick={()=>void releasePaper(row)}
+                  title="학생을 신문사에서 나가게 하고 코드 재입력을 허용합니다. 원고는 보존됩니다."
+                  className="rounded border border-stone-950 px-2 py-1 text-xs font-bold disabled:opacity-40">
+                  신문사 퇴장
+                </button>
+              </span>
             )}
           </div>
         </div>)}
