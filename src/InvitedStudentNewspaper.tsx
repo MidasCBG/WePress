@@ -23,6 +23,7 @@ import {loadMyImagePositions,saveMyImagePositions,mapPositions,
   defaultImagePosition} from './lib/articleImagePositions';
 import ArticleVisualBody from './ArticleVisualBody';
 import {watchMyEditorRevision,resolveMyEditorRevision,type EditorRevisionRequest} from './lib/editorRevisionRequests';
+import {watchMyArticleUnlock,watchArticleUnlockRequests,requestArticleUnlock,approveArticleUnlock,type ArticleUnlockRequest} from './lib/articleUnlockRequests';
 
 export default function InvitedStudentNewspaper({encoded,classroomSession}:{encoded?:string;classroomSession?:StudentPersonalContext}){
   const [ctx,setCtx]=useState<StudentPersonalContext|null>(null);
@@ -65,6 +66,10 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   const [imagePositions,setImagePositions]=useState<ArticleImagePosition[]>([]);
   const [imagePositionBusy,setImagePositionBusy]=useState(false);
   const [editorRevision,setEditorRevision]=useState<EditorRevisionRequest|null>(null);
+  const [unlockRequest,setUnlockRequest]=useState<ArticleUnlockRequest|null>(null);
+  const [pendingUnlocks,setPendingUnlocks]=useState<ArticleUnlockRequest[]>([]);
+  const [unlockReason,setUnlockReason]=useState('');
+  const [unlockBusy,setUnlockBusy]=useState(false);
   const [allCharts,setAllCharts]=useState<Record<string,ArticleChart[]>>({});
   const [allPhotos,setAllPhotos]=useState<Record<string,string>>({});
   const [allImagePositions,setAllImagePositions]=useState<Record<string,ArticleImagePosition[]>>({});
@@ -135,7 +140,25 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
       }
     },error=>setEditorError('편집장 권한 요청 확인 실패: '+error.message));
   },[ctx?.uid,ctx?.paperId,ctx?.link.teacherUid,accessReady,revoked]);
-  const photoInput=useRef<HTMLInputElement|null>(null);
+  useEffect(()=>{
+    if(!ctx||!accessReady||revoked)return;
+    return watchMyArticleUnlock(ctx,setUnlockRequest,
+      e=>setEditorError('기사 수정 허가 상태 동기화 실패: '+e.message));
+  },[ctx?.uid,ctx?.paperId,ctx?.link.teacherUid,accessReady,revoked]);
+  useEffect(()=>{
+    if(!ctx||!isEditor||!accessReady||revoked)return;
+    return watchArticleUnlockRequests(ctx,setPendingUnlocks,
+      e=>setEditorError('기자 수정 요청 목록 확인 실패: '+e.message));
+  },[ctx?.uid,ctx?.paperId,ctx?.link.teacherUid,isEditor,accessReady,revoked]);
+  useEffect(()=>{
+    if(!hydrated||!ctx||published||publicationRequested)return;
+    if(unlockRequest?.status==='APPROVED'){
+      setWorkspaceMode('REPORTER');
+    }else if(submitted){
+      setWorkspaceMode('EDITOR');
+    }
+  },[submitted,unlockRequest?.status,hydrated,ctx?.uid,published,publicationRequested]);
+    const photoInput=useRef<HTMLInputElement|null>(null);
   const importRef=useRef<HTMLInputElement|null>(null);
   const localKey=ctx?draftKey(ctx.link.projectId,ctx.paperId,ctx.uid):'';
   useEffect(()=>{
@@ -365,8 +388,33 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
     finally{setCodeBusy(false);}
   };
   useEffect(()=>{if(submitted)setHasSubmittedOnce(true);},[submitted]);
+  const reporterLocked=submitted&&unlockRequest?.status!=='APPROVED';
+  const requestMyRevision=async()=>{
+    if(!ctx||unlockBusy||!unlockReason.trim()||!reporterLocked)return;
+    setUnlockBusy(true);setEditorError('');
+    try{
+      await requestArticleUnlock(ctx,unlockReason);
+      setUnlockReason('');
+      setEditorNotice('편집장에게 기사 수정 허가를 요청했습니다. 수락되면 기사 작성 화면이 열립니다.');
+    }catch(e:any){setEditorError(e?.message||'수정 허가 요청에 실패했습니다.');}
+    finally{setUnlockBusy(false);}
+  };
+  const approveReporter=async(uid:string)=>{
+    if(!ctx||!isEditor||unlockBusy)return;
+    setUnlockBusy(true);setEditorError('');
+    try{
+      await approveArticleUnlock(ctx,uid);
+      setEditorNotice('수정 요청을 허가했습니다. 해당 기자의 기사 작성 화면이 열립니다.');
+    }catch(e:any){setEditorError(e?.message||'수정 허가에 실패했습니다.');}
+    finally{setUnlockBusy(false);}
+  };
   const save=async(final:boolean)=>{
     if(!ctx||!accessReady||busy||busyRef.current||published||accessBlocked)return;
+    if(reporterLocked)return;
+    if(submitted&&!final){
+      setSaveMessage('이미 제출한 기사의 수정본은 현재 기기에 저장됩니다. [기사 다시 제출]로 확정해 주세요.');
+      return;
+    }
     busyRef.current=true;setBusy(true);setError('');
     try{
       const savedRevision=await saveMyPersonalArticle(ctx,{title,subtitle,content,submitted:final},revision);
@@ -379,7 +427,8 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
         try{await resolveMyEditorRevision(ctx);}
         catch{setEditorError('기사는 제출되었지만 편집장 수정 요청의 완료 표시가 반영되지 않았습니다.');}
       }
-      setSaveMessage(final?'기사 제출이 저장되었습니다.':'원고가 개인 저장 공간에 저장되었습니다.');
+      if(final)setWorkspaceMode('EDITOR');
+            setSaveMessage(final?'기사 제출이 저장되었습니다.':'원고가 개인 저장 공간에 저장되었습니다.');
     }catch(e:any){
       setError(e?.message||'저장에 실패했습니다.');
       setAutoRetryPaused(true);
@@ -389,7 +438,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   };
   useEffect(()=>{
     if(!ctx||!hydrated||!codeVerified||!accessReady||accessBlocked||published||
-      busy||autoRetryPaused||!dirty||!title.trim()||title.trim().length>200||
+      busy||submitted||autoRetryPaused||!dirty||!title.trim()||title.trim().length>200||
       subtitle.trim().length>250||content.length>100000||localRecovery||remoteNotice)return;
     const timer=window.setTimeout(()=>{void save(false);},5000);
     return ()=>window.clearTimeout(timer);
