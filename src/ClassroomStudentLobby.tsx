@@ -2,7 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {getDocFromServer,onSnapshot,updateDoc} from 'firebase/firestore';
 import {getAuth} from 'firebase/auth';
 import {preLobbyStudentApp} from './lib/firebaseClassDirectory';
-import {joinSchoolClass,enterGroupNewspaper,classroomStudentContext,
+import {joinSchoolClass,enterGroupNewspaper,leaveGroupNewspaper,studentAccessRef,classroomStudentContext,
   studentLobbyRef,type ClassStudent,type LobbyEntry} from './lib/classroomDirectory';
 import {enterYearClass,watchTeacherRooms,selectTeacherRoom,
   watchOwnRoomStudent,leaveTeacherRoom,attachRoomPersonalUid,
@@ -30,6 +30,7 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
   const [assignedPaperId,setAssignedPaperId]=useState('');
   const [code,setCode]=useState('');
   const [error,setError]=useState('');
+  const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
   const switchingRef=useRef(false);
   const navigatedPaperRef=useRef('');
@@ -165,6 +166,33 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
       setBusy(false);
     }
   };
+  const leavePaper=async()=>{
+    if(!student||busy)return;
+    if(!window.confirm('현재 신문사에서 나와 다른 신문사 코드를 입력하시겠습니까?\\n\\n'+
+      '작성한 기사와 사진은 삭제되지 않지만 이전 신문사 접근이 끊깁니다. 필요한 경우 선생님께 다시 배정을 요청할 수 있습니다.'))return;
+    setBusy(true);setError('');setNotice('');
+    try{
+      await leaveGroupNewspaper(student);
+      navigatedPaperRef.current='';
+      setAssignedPaperId('');setCode('');
+      onBackToClassroom();
+      setNotice('신문사 배정이 해제되었습니다. 다른 신문사의 4자리 코드를 입력하세요.');
+    }catch(e:any){setError('신문사 퇴장 실패: '+(e?.message||'다시 시도해 주세요.'));}
+    finally{setBusy(false);}
+  };
+  useEffect(()=>{
+    if(!student||!showNewspaper||!assignedPaperId)return;
+    // The teacher may move a student out of the newspaper in real time.
+    // Keep their classroom account APPROVED, but immediately close the
+    // newspaper view when access is revoked or reassigned.
+    return onSnapshot(studentAccessRef(student),snap=>{
+      if(snap.exists()&&snap.data().active===true&&snap.data().newspaperId===assignedPaperId)return;
+      navigatedPaperRef.current='';
+      setAssignedPaperId('');setCode('');
+      onBackToClassroom();
+      setNotice('선생님이 신문사 배정을 해제했습니다. 새로운 코드를 입력해 입장해 주세요.');
+    },e=>setError('신문사 배정 확인 실패: '+e.message));
+  },[student?.uid,student?.route.teacherUid,showNewspaper,assignedPaperId,onBackToClassroom]);
   const enter=async(e:React.FormEvent)=>{
     e.preventDefault();
     if(!student||busy||!approved)return;
@@ -192,6 +220,10 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
           <button type="button" onClick={onBackToClassroom}
             className="text-sm font-bold text-indigo-900 border border-indigo-200 rounded-lg px-3 py-2">
             ← 선생님 대기실로
+          </button>
+          <button type="button" disabled={busy} onClick={()=>void leavePaper()}
+            className="text-sm font-bold text-amber-900 border border-amber-300 rounded-lg px-3 py-2 disabled:opacity-40">
+            신문사에서 나가기 · 다른 신문사 선택
           </button>
           <button type="button" disabled={busy} onClick={()=>void exitClassroom()}
             className="text-sm font-bold text-rose-800 border border-rose-200 rounded-lg px-3 py-2 disabled:opacity-40">
@@ -244,13 +276,18 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
       {error&&!(preMember?.status==='WAITING'&&
         /Missing or insufficient permissions|permission.denied|권한을 확인할 수 없습니다/.test(error))&&
         <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
-      {approved&&<form onSubmit={enter} className="space-y-3">
+      {notice&&<p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p>}
+      {selectedRoom&&preMember?.status==='APPROVED'&&<form onSubmit={enter} className="space-y-3">
         <label className="block text-sm font-bold">모둠 신문사 코드
           <input value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,4))}
             inputMode="numeric" maxLength={4} placeholder="숫자 4자리"
             className="block mt-2 w-44 rounded-lg border p-3 font-mono text-xl tracking-widest"/>
         </label>
-        <button type="submit" disabled={busy||code.length!==4}
+        {!approved&&<p role="status" className="text-xs text-amber-800">
+          교사 승인은 완료되었습니다. 개인 신문 제작실 연결을 확인하고 있습니다.
+          계속 이 상태라면 선생님께 ‘승인 연결 다시 확인’을 요청하세요.
+        </p>}
+        <button type="submit" disabled={busy||!approved||code.length!==4}
           className="rounded-lg bg-indigo-900 px-4 py-3 text-white text-sm font-bold disabled:opacity-40">
           {busy?'입장 확인 중…':'해당 신문사 입장'}
         </button>
