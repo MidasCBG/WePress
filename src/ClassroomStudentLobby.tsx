@@ -167,24 +167,33 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
   const exitClassroom=async()=>{
     if(busy||switchingRef.current)return;
     setBusy(true);setError('');
-    try{
-      // Explicitly leaving is not the same as closing the browser. Mark
-      // both rosters LEFT BEFORE signing out, otherwise the old anonymous
-      // records accumulate in the teacher's waiting room indefinitely.
-      // Stop the central approval mirror first; otherwise a teacher's
-      // in-flight sync could restore the personal lobby to APPROVED.
-      if(selectedRoom)await leaveTeacherRoom(identity,selectedRoom);
-      if(student){
+    const cleanupErrors:string[]=[];
+    // A Firestore permission failure must not trap a student on this screen.
+    // Attempt both remote records independently, then always end the local
+    // session. A failed remote LEFT write is reported, never claimed as done.
+    if(selectedRoom){
+      try{await leaveTeacherRoom(identity,selectedRoom);}
+      catch(e:any){cleanupErrors.push('교사 대기실 퇴장 기록: '+(e?.message||'저장 실패'));}
+    }
+    if(student){
+      try{
         const personalRef=studentLobbyRef(student);
         const current=await getDocFromServer(personalRef);
         if(current.exists()&&['WAITING','APPROVED'].includes(String(current.data().status)))
           await updateDoc(personalRef,{status:'LEFT'});
-      }
-      onExit();
-    }catch(e:any){
-      setError('학급 퇴장 처리에 실패했습니다. 계정을 보존했습니다. 다시 시도해 주세요. '+(e?.message||''));
-      setBusy(false);
+      }catch(e:any){cleanupErrors.push('개인 학급 퇴장 기록: '+(e?.message||'저장 실패'));}
     }
+    if(cleanupErrors.length){
+      window.alert('서버의 퇴장 기록 일부를 정리하지 못했습니다.\n'
+        +'이 브라우저에서는 로그아웃하고 학교 선택 화면으로 이동합니다.\n'
+        +'교사 화면에 이전 승인 기록이 남을 수 있으므로 선생님께 확인해 주세요.\n\n'
+        +cleanupErrors.join('\n'));
+    }
+    try{await onExit();}
+    catch(e:any){
+      // Preserve the error if even local navigation unexpectedly fails.
+      setError('학교 선택 화면으로 이동하지 못했습니다. 페이지를 새로고침해 주세요. '+(e?.message||''));
+    }finally{setBusy(false);}
   };
   const leavePaper=async()=>{
     if(!student||busy)return;
