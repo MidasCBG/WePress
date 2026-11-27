@@ -295,8 +295,10 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   };
   const markDirty=()=>{
     dirtyRef.current=true;
-    setDirty(true);setSubmitted(false);
-    setSaveMessage('편집 중 · 입력을 멈추면 5초 후 자동저장합니다.');
+    setDirty(true);
+    // Keep server-submitted state true while an approved reporter prepares
+    // a local revision. The editor's shared newspaper stays on the last submission.
+    setSaveMessage(submitted?'수정 작업본은 이 기기에 저장됩니다. 편집장 허가 후 [기사 다시 제출]로 확정하세요.':'편집 중 · 입력을 멈추면 5초 후 자동저장합니다.');
   };
   const restoreLatest=async()=>{
     if(!ctx)return;
@@ -318,14 +320,14 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
     downloadStudentDraft({schoolId:ctx.link.projectId,newspaperId:ctx.paperId,title,subtitle,content});
   };
   const importDraft=async(file:File|null)=>{
-    if(!ctx||!file)return;
+    if(!ctx||!file||reporterLocked)return;
     try{
       const parsed=await parseStudentBackup(file,ctx.link.projectId);
       if(parsed.newspaperId!==ctx.paperId)throw Error('다른 신문사의 원고 작업본입니다.');
       if(!window.confirm('현재 편집 중인 내용을 파일 작업본으로 바꾸시겠습니까?'))return;
       setTitle(parsed.title);setSubtitle(parsed.subtitle||'');setContent(parsed.content);
       dirtyRef.current=true;recoveryRef.current=false;
-      setSubmitted(false);setDirty(true);setLocalRecovery(null);setAutoRetryPaused(false);setSaveMessage('작업본을 불러왔습니다. 자동저장합니다.');
+      setDirty(true);setLocalRecovery(null);setAutoRetryPaused(false);setSaveMessage('작업본을 불러왔습니다. 자동저장합니다.');
     }catch(e:any){setError(e?.message||'작업본을 불러오지 못했습니다.');}
     finally{if(importRef.current)importRef.current.value='';}
   };
