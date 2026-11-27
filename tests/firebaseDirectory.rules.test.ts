@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {initializeTestEnvironment,assertFails,assertSucceeds} from '@firebase/rules-unit-testing';
 import {doc,getDoc,getDocs,collection,setDoc,updateDoc,serverTimestamp} from 'firebase/firestore';
+import {conflictsWithExistingStudent} from '../src/lib/roomStudentIdentity';
 
 const projectId='demo-wepress-shared-directory';
 const rules=readFileSync(new URL('../firebase-directory.rules',import.meta.url),'utf8');
@@ -204,4 +205,14 @@ test('subject teacher grade-wide room accepts different homeroom classes, but on
     name:'3반학생',schoolId:'B40001',year:2027,grade:6,classNum:3,
     status:'WAITING',personalUid:null,createdAt:serverTimestamp()
   }));
+});
+
+test('same name in same class from a different anonymous UID is a collision, not a recoverable identity',()=>{
+  const approved={uid:'original-uid',name:'김기동',classNum:2,status:'APPROVED'};
+  const returning={uid:'new-uid',name:'김기동',classNum:2,status:'WAITING'};
+  assert.deepEqual(conflictsWithExistingStudent([approved,returning],returning),[approved]);
+  assert.deepEqual(conflictsWithExistingStudent([approved],{...approved}),[]);
+  assert.deepEqual(conflictsWithExistingStudent([approved],{...returning,classNum:3}),[]);
+  assert.deepEqual(conflictsWithExistingStudent([approved],{...returning,name:'이승신'}),[]);
+  assert.deepEqual(conflictsWithExistingStudent([{...approved,status:'BLOCKED'}],returning),[]);
 });
