@@ -836,7 +836,7 @@ async function ensureGoogleAuthProvider(token:string,projectId:string){
     // Google provider creation requires an OAuth client ID AND a confidential
     // client secret. Never request, expose or persist that secret in a
     // GitHub Pages browser app.
-    throw Error('GOOGLE_PROVIDER_NOT_CONFIGURED: Firebase 콘솔 → Authentication → Sign-in method → Google을 사용 설정하고 지원 이메일을 선택해 저장한 다음, WePress 2단계에서 [Google 로그인 설정 확인]을 눌러 주세요. 교사 개인 프로젝트에 최초 한 번만 필요한 설정입니다.');
+    throw Error('GOOGLE_PROVIDER_NOT_CONFIGURED: Firebase 콘솔 → Authentication → [시작하기](처음인 경우) → [로그인 방법] → [Google]을 사용 설정하고 프로젝트 지원 이메일을 선택해 저장한 다음, WePress 2단계에서 [Google·익명 로그인 설정 확인]을 눌러 주세요. 교사 개인 프로젝트에 최초 한 번만 필요한 설정입니다.');
   }else if(!current.enabled){
     await api(token,url+'?updateMask=enabled','PATCH',{...current,enabled:true});
   }
@@ -868,6 +868,13 @@ export async function verifyPersonalGoogleAuthProvider(args:{
   const token=await authorize(args.clientId,args.ownerSub);
   await service(token,args.connection.projectId,'identitytoolkit.googleapis.com');
   await ensureGoogleAuthProvider(token,args.connection.projectId);
+  try{
+    // Anonymous sign-in is required for students without Google accounts.
+    // The teacher's explicit OAuth authorization enables it safely via admin API.
+    await ensureAnonymousAuthProvider(token,args.connection.projectId);
+  }catch(error){
+    throw Error('ANONYMOUS_PROVIDER_NOT_CONFIGURED: 학생용 익명 로그인을 자동으로 활성화하지 못했습니다. Firebase 콘솔 → Authentication → 로그인 방법 → 익명 → 사용 설정 → 저장을 완료한 다음 [Google·익명 로그인 설정 확인]을 다시 눌러 주세요. 세부 오류: '+(error instanceof Error?error.message:String(error)));
+  }
 }
 
 /**
