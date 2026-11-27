@@ -218,7 +218,7 @@ test('same name in same class from a different anonymous UID is a collision, not
   assert.deepEqual(conflictsWithExistingStudent([{...approved,status:'BLOCKED'}],returning),[]);
 });
 
-test('reload never displays another student's saved name when tab, auth or Firestore identity changes',()=>{
+test("reload never displays another student's saved name when tab, auth or Firestore identity changes",()=>{
   const alice={uid:'student-a',name:'학생가'};
   const bob={uid:'student-b',name:'학생나'};
   assert.equal(canRestoreStudent(alice,'student-a','student-a',alice),true);
