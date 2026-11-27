@@ -25,6 +25,7 @@ import {validatePreviewImageData,saveMyArticlePhoto,getMyArticlePhoto,deleteMyAr
 import {validateClassSurvey,validateClassAnswers,classSurveyFolder,createClassSurvey,submitClassSurvey,aggregateClassSurvey} from '../src/lib/studentClassSurveys';
 import {defaultImagePosition,validateImagePositions,mapPositions,saveMyImagePositions,loadMyImagePositions,listTeacherImagePositions} from '../src/lib/articleImagePositions';
 import {createTypoPatch,applyTypoPatches} from '../src/lib/editorProofs';
+import {requestArticleUnlock,approveArticleUnlock,watchMyArticleUnlock} from '../src/lib/articleUnlockRequests';
 import {requestEditorTransfer,answerEditorTransfer} from '../src/lib/editorTransferRequests';
 import {sendEditorRevisionRequest,resolveMyEditorRevision} from '../src/lib/editorRevisionRequests';
 
@@ -1597,4 +1598,52 @@ test('class polls use the actual lobby folder, restrict target and keep Other de
   // although project owner retains database administrative access.
   await assertSucceeds(getDocs(collection(owner,...root,'classLobbies',folder,'surveys',id,'responses')));
   await assert.rejects(()=>createClassSurvey(creator,'학교 전체',[question],'SCHOOL'),/공동 인증/);
+});
+
+test('submitted reporter remains locked until appointed editor approves and revision resubmission atomically closes grant',async()=>{
+  const owner=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const writerDb=env.authenticatedContext('locked-writer',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const editorDb=env.authenticatedContext('locked-editor',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const root=['teachers','teacher-uid-a'] as const;
+  const teacher={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(teacher,{
+    schoolId:'test-school',classFolderId:'2035-g6-c3',teacherName:'Teacher',
+    teacherType:'HOMEROOM',grade:6,classNum:3
+  },1,crypto.randomUUID());
+  const expiresAt=Timestamp.fromMillis(Date.now()+86400000);
+  for(const [uid] of [['locked-writer'],['locked-editor']]){
+    await setDoc(doc(owner,...root,'studentAccess',uid),{
+      newspaperId:paper.id,active:true,expiresAt
+    });
+  }
+  const reporter={uid:'locked-writer',db:writerDb,paperId:paper.id,link:{teacherUid:'teacher-uid-a'}} as any;
+  const editor={uid:'locked-editor',db:editorDb,paperId:paper.id,link:{teacherUid:'teacher-uid-a'}} as any;
+  const original={title:'첫 기사',subtitle:'',content:'첫 문단',submitted:true};
+  await saveMyPersonalArticle(reporter,original,null);
+  const first=await getMyPersonalArticle(reporter);
+  assert.equal(first?.submitted,true);
+  await assert.rejects(()=>saveMyPersonalArticle(reporter,{...original,content:'무단 수정'},first!.revisionToken),/승인/);
+  await assertFails(updateDoc(doc(writerDb,...root,'newspapers',paper.id,'articles','locked-writer'),{
+    content:'불법 수정',updatedAt:serverTimestamp()
+  }));
+  await setDoc(doc(owner,...root,'editorAssignments',paper.id),{
+    editorUid:'locked-editor',editingUntil:Timestamp.fromMillis(0),updatedAt:serverTimestamp()
+  });
+  await requestArticleUnlock(reporter,'문장 오타를 수정하고 싶습니다.');
+  const permissionRef=doc(owner,...root,'newspapers',paper.id,'articleUnlockRequests','locked-writer');
+  assert.equal((await getDoc(permissionRef)).data()?.status,'PENDING');
+  await assert.rejects(()=>saveMyPersonalArticle(reporter,{...original,content:'허가 전 수정'},first!.revisionToken),/승인/);
+  await approveArticleUnlock(editor,'locked-writer');
+  assert.equal((await getDoc(permissionRef)).data()?.status,'APPROVED');
+  await assertFails(updateDoc(doc(writerDb,...root,'newspapers',paper.id,'articles','locked-writer'),{
+    content:'허가 상태만 믿고 저장',updatedAt:serverTimestamp()
+  }));
+  await assert.rejects(()=>saveMyPersonalArticle(reporter,{...original,content:'미제출 수정',submitted:false},first!.revisionToken),/임시 수정본/);
+  await saveMyPersonalArticle(reporter,{...original,content:'허가된 최종 수정'},first!.revisionToken);
+  assert.equal((await getDoc(permissionRef)).data()?.status,'CLOSED');
+  assert.equal((await getMyPersonalArticle(reporter))?.content,'허가된 최종 수정');
+  const latest=await getMyPersonalArticle(reporter);
+  await assert.rejects(()=>saveMyPersonalArticle(reporter,{...original,content:'재차 무단수정'},latest!.revisionToken),/승인/);
+  await requestArticleUnlock(reporter,'두 번째 수정');
+  assert.equal((await getDoc(permissionRef)).data()?.status,'PENDING');
 });
