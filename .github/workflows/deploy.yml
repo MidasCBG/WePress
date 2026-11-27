@@ -21,7 +21,7 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      # Serve the classroom release with required Google Auth provider precheck at /WePress/.
+      # Serve current classroom release with self-service Google Auth setup recovery at /WePress/.
       # The previous production source remains on main for a reversible rollback.
       - name: Check out the classroom release for the official site
         uses: actions/checkout@v4
