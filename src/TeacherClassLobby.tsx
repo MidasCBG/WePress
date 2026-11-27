@@ -189,8 +189,8 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
     }
     const old=approved[0];
     if(!window.confirm(
-      row.name+' 학생을 직접 확인하셨습니까?\\n\\n'+
-      '기존 로그인 계정은 차단하고 새 계정을 승인합니다. 기존 기사·사진·편집장 권한은 자동으로 새 계정에 옮겨지지 않으며 교사 보관 자료로 남습니다.\\n\\n'+
+      row.name+' 학생을 직접 확인하셨습니까?\n\n'+
+      '기존 로그인 계정은 차단하고 새 계정을 승인합니다. 기존 기사·사진·편집장 권한은 자동으로 새 계정에 옮겨지지 않으며 교사 보관 자료로 남습니다.\n\n'+
       '모둠 4자리 코드와 동일한 이름만으로는 학생 본인인지 증명할 수 없습니다. 확인하셨다면 계속하세요.'
     ))return;
     setBusy(true);setProblem('');
@@ -262,7 +262,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
     if(busy||!row.accessActive||!row.accessPaperId)return;
     const assigned=papers.find(p=>p.id===row.accessPaperId);
     if(!window.confirm(row.name+' 학생을 '+(assigned?.title||'현재 신문사')+
-      '에서 퇴장시키고 [신문사 입장 전 학생]으로 돌려보낼까요?\\n\\n'+
+      '에서 퇴장시키고 [신문사 입장 전 학생]으로 돌려보낼까요?\n\n'+
       '기존 원고·사진은 삭제되지 않지만, 신문사를 다시 선택하기 전까지 이전 원고를 편집할 수 없습니다.'))return;
     setBusy(true);setProblem('');
     try{
