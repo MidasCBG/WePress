@@ -308,13 +308,12 @@ test('teacher feedback appears only on invited author article, revision blocks p
     submitted:true,updatedAt:serverTimestamp()
   }));
   const initial=await loadEditorialSnapshot(ctx,paper.id);
-  // The student may edit while the teacher's old snapshot is open.
-  await assertSucceeds(updateDoc(article,{content:'Student changed this',updatedAt:serverTimestamp()}));
-  await assert.rejects(()=>requestArticleRevision(ctx,paper.id,'feedback-student',
-    'Old feedback',initial.version,initial.articles[0].updatedAtToken),/그사이 원고/);
-  const fresh=await loadEditorialSnapshot(ctx,paper.id);
+  // A submitted reporter can no longer edit without revision permission.
+  await assertFails(updateDoc(article,{content:'Student changed this',updatedAt:serverTimestamp()}));
+  // A teacher-initiated revision remains supported. The teacher reopens the
+  // original article directly; a reporter-initiated change needs editor approval.
   const v=await requestArticleRevision(ctx,paper.id,'feedback-student',
-    '본문을 보완해 주세요.',fresh.version,fresh.articles[0].updatedAtToken);
+    '본문을 보완해 주세요.',initial.version,initial.articles[0].updatedAtToken);
   const feedback=await assertSucceeds(getDoc(article));
   assert.equal(feedback.data()?.teacherFeedback,'본문을 보완해 주세요.');
   assert.equal(feedback.data()?.submitted,false);
