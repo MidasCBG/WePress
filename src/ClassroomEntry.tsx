@@ -8,6 +8,16 @@ import {enterYearClass,registeredYearClass,type YearClassIdentity} from './lib/t
 import {currentSchoolYear} from './lib/teacherRecentClasses';
 
 const SESSION_KEY='wepress-classroom-view-v2';
+const TAB_IDENTITY_KEY='wepress-student-tab-uid-v1';
+function tabUid():string{
+  try{return sessionStorage.getItem(TAB_IDENTITY_KEY)||'';}catch{return '';}
+}
+function bindTabIdentity(uid:string){
+  try{sessionStorage.setItem(TAB_IDENTITY_KEY,uid);}catch{}
+}
+function clearTabIdentity(){
+  try{sessionStorage.removeItem(TAB_IDENTITY_KEY);}catch{}
+}
 const SEVEN_DAYS=7*24*60*60*1000;
 type SavedClass={identity:YearClassIdentity;expiresAt:number};
 export const classroomPath=()=>{
@@ -53,6 +63,17 @@ export default function ClassroomEntry(){
     void (async()=>{
       const saved=restoreClass();
       try{
+        // localStorage is shared across tabs of the same browser profile,
+        // while sessionStorage binds a tab to its own original student.
+        // Never silently switch a tab to another name on refresh.
+        const bound=tabUid();
+        if(saved&&bound&&bound!==saved.uid){
+          if(!cancelled){
+            setRecoveryError('다른 탭에서 학생 계정이 변경되어 이 화면을 안전하게 복원하지 않았습니다. 각각 다른 학생으로 테스트하려면 서로 다른 브라우저 프로필을 사용해 주세요.');
+            if(['#/classroom','#/newspaper'].includes(classroomPath()))navigateClassroom('#/home');
+          }
+          return;
+        }
         if(!saved){
           if(!cancelled&&['#/classroom','#/newspaper'].includes(classroomPath()))
             navigateClassroom('#/home');
@@ -79,6 +100,7 @@ export default function ClassroomEntry(){
           if(['#/classroom','#/newspaper'].includes(classroomPath()))navigateClassroom('#/home');
           return;
         }
+        bindTabIdentity(verified.uid);
         setJoined(verified);
         if(classroomPath()==='#/home')navigateClassroom('#/classroom');
       }catch(error:any){
@@ -110,7 +132,9 @@ export default function ClassroomEntry(){
     localStorage.setItem(SESSION_KEY,JSON.stringify({
       identity,expiresAt:Date.now()+SEVEN_DAYS
     }));
+    bindTabIdentity(identity.uid);
     setJoined(identity);
+    setRecoveryError('');
     setConflict(null);setSwitchError('');
     navigateClassroom('#/classroom');
   };
@@ -135,6 +159,7 @@ export default function ClassroomEntry(){
       const classroomApps=getApps().filter(app=>app.name.startsWith('wepress-class-student-'));
       await Promise.all([signOut(auth),...classroomApps.map(app=>signOut(getAuth(app)))]);
       localStorage.removeItem(SESSION_KEY);
+      clearTabIdentity();
       const newUser=(await signInAnonymously(auth)).user;
       await completeJoin({...conflict.requested,uid:newUser.uid});
     }catch(e:any){
@@ -145,6 +170,7 @@ export default function ClassroomEntry(){
     // Explicitly leaving (unlike closing the browser) ends the saved identity.
     // Shared Chromebooks can then be used by another student of the same class.
     localStorage.removeItem(SESSION_KEY);
+    clearTabIdentity();
     try{
       const apps=[preLobbyStudentApp(),...getApps().filter(a=>a.name.startsWith('wepress-class-student-'))];
       await Promise.all(apps.map(a=>signOut(getAuth(a))));
