@@ -893,7 +893,18 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast, onClassroo
   const [submittedQuery, setSubmittedQuery] = useState('');
   const [selectedSchool, setSelectedSchool] = useState(null);
   const [schoolDropdownOpen, setSchoolDropdownOpen] = useState(false);
-  const [role, setRole] = useState('STUDENT'); // 학생 기본 선택, 교사는 동일한 랜딩 페이지에서 전환
+  // A fresh visitor starts as a student. Returning via browser Back from an
+  // authenticated teacher workspace restores the TEACHER choice, but never
+  // assumes that a remembered profile is proof of valid Google authentication.
+  const [role, setRole] = useState(() => {
+    try {
+      const teacher=JSON.parse(sessionStorage.getItem('wepress-teacher-view-v1')||'null');
+      const google=readGoogleLoginSession();
+      if(teacher?.role==='TEACHER' && google &&
+        teacher.userId===google.sub && isCurrentGoogleLogin(google))return 'TEACHER';
+    }catch{/* First visit or unavailable session storage defaults to student. */}
+    return 'STUDENT';
+  });
   const [userName, setUserName] = useState('');
 
   // 교사 전용 설정 상태 (학년·학급·교과 기본 미선택)
