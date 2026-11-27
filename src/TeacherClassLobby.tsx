@@ -77,7 +77,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
       // Fail closed: older owner-pinned rules allowed WAITING students to
       // claim a four-digit paper code. Require V3 deployment proof first.
       const security=await getDoc(doc(ctx.db,'teachers',ctx.uid,'securityStatus','rules'));
-      if(!security.exists()||security.data().version!==4)
+      if(!security.exists()||security.data().version!==5)
         throw Error('학생 대기실 전환을 위한 V4 보안 규칙 업데이트가 필요합니다. [개인 Firebase 설정] → [학생 승인 보안 규칙 업데이트·점검]을 실행해 주세요.');
       // A teacher entering a class automatically publishes the class directory.
       // No separate classroom registration action is required.
