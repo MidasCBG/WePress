@@ -165,6 +165,42 @@ export async function approveRoomStudents(identity:Pick<YearClassIdentity,'schoo
     await batch.commit();
   }
 }
+/** Teacher-confirmed identity switch. A shared newspaper code is NOT proof
+ * that two anonymous UIDs belong to the same child. The teacher must verify
+ * the pupil outside the app before invoking this operation.
+ *
+ * This updates only the waiting-room identities. Previously authored articles
+ * remain owned by the original UID and are NOT silently reassigned.
+ */
+export async function replaceApprovedRoomStudent(
+  identity:Pick<YearClassIdentity,'schoolId'|'grade'|'classNum'|'year'>,
+  room:TeacherRoom,oldUid:string,newUid:string
+){
+  if(!oldUid||!newUid||oldUid===newUid)throw Error('서로 다른 기존·신규 학생 계정이 필요합니다.');
+  const db=getFirestore(directoryApp());
+  const roster=collection(db,...path(identity,room.scope),'rooms',room.ownerUid,'students');
+  const all=(await getDocs(roster)).docs.map(entry=>({uid:entry.id,...entry.data()} as RoomStudent));
+  const old=all.find(row=>row.uid===oldUid);
+  const incoming=all.find(row=>row.uid===newUid);
+  if(!old||!incoming||old.status!=='APPROVED'||incoming.status!=='WAITING'||
+      old.name.trim().normalize('NFC')!==incoming.name.trim().normalize('NFC')||
+      old.classNum!==incoming.classNum)
+    throw Error('기존 승인 학생과 새 승인 대기 학생이 일치하지 않습니다. 명단을 새로고침해 주세요.');
+  const same=conflictsWithExistingStudent(all,incoming);
+  if(same.some(row=>row.uid!==oldUid))
+    throw Error('동일 이름의 다른 활성 계정이 있어 안전하게 교체할 수 없습니다.');
+  const oldRef=doc(roster,oldUid),incomingRef=doc(roster,newUid);
+  await runTransaction(db,async tx=>{
+    const [before,after]=await Promise.all([tx.get(oldRef),tx.get(incomingRef)]);
+    if(!before.exists()||!after.exists()||
+       before.data().status!=='APPROVED'||after.data().status!=='WAITING'||
+       before.data().name!==after.data().name||
+       before.data().classNum!==after.data().classNum)
+      throw Error('승인 상태가 변경되었습니다. 다시 확인해 주세요.');
+    tx.update(oldRef,{status:'BLOCKED'});
+    tx.update(incomingRef,{status:'APPROVED'});
+  });
+}
 export async function blockRoomStudent(identity:Pick<YearClassIdentity,'schoolId'|'grade'|'classNum'|'year'>,
   room:TeacherRoom,uid:string){
   return updateDoc(doc(getFirestore(directoryApp()),...path(identity,room.scope),
