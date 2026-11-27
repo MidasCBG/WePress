@@ -143,7 +143,7 @@ export function watchRoomStudents(identity:Pick<YearClassIdentity,'schoolId'|'gr
   const db=getFirestore(directoryApp());
   return onSnapshot(collection(db,...path(identity,room.scope),'rooms',room.ownerUid,'students'),
     snap=>update(snap.docs.map(d=>({uid:d.id,...d.data()} as RoomStudent))
-      .filter(row=>row.status!=='LEFT')
+      .filter(row=>row.status!=='LEFT'&&row.status!=='BLOCKED')
       .sort((a,b)=>a.name.localeCompare(b.name,'ko'))),error);
 }
 export async function approveRoomStudents(identity:Pick<YearClassIdentity,'schoolId'|'grade'|'classNum'|'year'>,
