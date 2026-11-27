@@ -10,7 +10,7 @@ export function ownerPinnedRules(uid: string): string {
   if (!/^[A-Za-z0-9:_-]{1,128}$/.test(uid)) throw Error('잘못된 Firebase 사용자 식별자입니다.');
   return `rules_version = '2';
 // WEPRESS_OWNER_UID:${uid}
-// WEPRESS_RULES_V8: journalist survey audiences, private other answers, editorial workspace
+// WEPRESS_RULES_V9: submitted journalist lock and editor-approved revision
 service cloud.firestore {
   match /databases/{database}/documents {
     function teacher() {
@@ -449,10 +449,19 @@ service cloud.firestore {
         // Student article survey result images: each student can only change
         // their own document; all members of the same newspaper may view them.
         match /articleCharts/{studentUid} {
+          function authorMayEdit() {
+            return !exists(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)/articles/$(studentUid))
+              || get(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)/articles/$(studentUid)).data.submitted != true
+              || (
+                exists(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)/articleUnlockRequests/$(studentUid))
+                && get(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)/articleUnlockRequests/$(studentUid)).data.status == 'APPROVED'
+              );
+          }
+
           allow get, list: if teacher() || hasPaperAccess(paperId);
           allow create, update: if teacher() || (
             hasPaperAccess(paperId) && paperEditable(paperId)
-            && studentUid == request.auth.uid
+            && studentUid == request.auth.uid && authorMayEdit()
             && request.resource.data.keys().hasOnly(['authorUid','charts','updatedAt'])
             && request.resource.data.authorUid == request.auth.uid
             && request.resource.data.charts is list
@@ -462,7 +471,7 @@ service cloud.firestore {
           );
           allow delete: if teacher() || (
             hasPaperAccess(paperId) && paperEditable(paperId)
-            && studentUid == request.auth.uid
+            && studentUid == request.auth.uid && authorMayEdit()
           );
         }
 
@@ -507,25 +516,43 @@ service cloud.firestore {
         }
 
         match /articleMedia/{studentUid} {
+          function authorMayEdit() {
+            return !exists(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)/articles/$(studentUid))
+              || get(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)/articles/$(studentUid)).data.submitted != true
+              || (
+                exists(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)/articleUnlockRequests/$(studentUid))
+                && get(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)/articleUnlockRequests/$(studentUid)).data.status == 'APPROVED'
+              );
+          }
+
           allow get, list: if teacher() || hasPaperAccess(paperId);
           allow create, update: if hasPaperAccess(paperId)
             && paperEditable(paperId)
-            && studentUid == request.auth.uid
+            && studentUid == request.auth.uid && authorMayEdit()
             && request.resource.data.keys().hasOnly(['items','updatedAt'])
             && request.resource.data.items is list
             && request.resource.data.items.size() <= 5
             && request.resource.data.updatedAt == request.time;
           allow delete: if teacher() || (hasPaperAccess(paperId)
-            && paperEditable(paperId) && studentUid == request.auth.uid);
+            && paperEditable(paperId) && studentUid == request.auth.uid && authorMayEdit());
         }
 
         match /articleImages/{studentUid} {
+          function authorMayEdit() {
+            return !exists(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)/articles/$(studentUid))
+              || get(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)/articles/$(studentUid)).data.submitted != true
+              || (
+                exists(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)/articleUnlockRequests/$(studentUid))
+                && get(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)/articleUnlockRequests/$(studentUid)).data.status == 'APPROVED'
+              );
+          }
+
           // Photos are part of the submitted newspaper; approved members
           // of this one paper may view them for page layout, never other papers.
           allow get, list: if teacher() || hasPaperAccess(paperId);
           allow create, update: if teacher() || (
             hasPaperAccess(paperId) && paperEditable(paperId)
-            && studentUid == request.auth.uid
+            && studentUid == request.auth.uid && authorMayEdit()
             && request.resource.data.keys().hasOnly(['dataUrl','updatedAt'])
             && request.resource.data.dataUrl is string
             && request.resource.data.dataUrl.size() <= 180000
@@ -534,7 +561,7 @@ service cloud.firestore {
           );
           allow delete: if teacher() || (
             hasPaperAccess(paperId) && paperEditable(paperId)
-            && studentUid == request.auth.uid
+            && studentUid == request.auth.uid && authorMayEdit()
           );
         }
 
@@ -557,6 +584,67 @@ service cloud.firestore {
           }
         }
 
+        // Submitted article is locked until the current editor approves the
+        // author's request. Approval can be consumed only in the same
+        // transaction as the final resubmission.
+        match /articleUnlockRequests/{studentUid} {
+          function articlePath() {
+            return /databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)/articles/$(studentUid);
+          }
+          function assignmentPath() {
+            return /databases/$(database)/documents/teachers/${uid}/editorAssignments/$(paperId);
+          }
+          function appointedEditor() {
+            return hasPaperAccess(paperId) && exists(assignmentPath())
+              && get(assignmentPath()).data.editorUid == request.auth.uid;
+          }
+          allow get: if teacher() || (
+            hasPaperAccess(paperId) && (
+              request.auth.uid == studentUid || appointedEditor()
+            ));
+          allow list: if teacher() || appointedEditor();
+          allow create: if hasPaperAccess(paperId) && paperEditable(paperId)
+            && studentUid == request.auth.uid
+            && exists(articlePath()) && get(articlePath()).data.submitted == true
+            && request.resource.data.keys().hasOnly(['reporterUid','status','message','requestedAt'])
+            && request.resource.data.reporterUid == request.auth.uid
+            && request.resource.data.status == 'PENDING'
+            && request.resource.data.message is string
+            && request.resource.data.message.size() >= 1
+            && request.resource.data.message.size() <= 500
+            && request.resource.data.requestedAt == request.time;
+          allow update: if teacher() || (
+            paperEditable(paperId)
+            && (
+              (hasPaperAccess(paperId) && studentUid == request.auth.uid
+                && resource.data.status == 'CLOSED'
+                && request.resource.data.keys().hasOnly(['reporterUid','status','message','requestedAt'])
+                && request.resource.data.reporterUid == request.auth.uid
+                && request.resource.data.status == 'PENDING'
+                && request.resource.data.message is string
+                && request.resource.data.message.size() >= 1
+                && request.resource.data.message.size() <= 500
+                && request.resource.data.requestedAt == request.time)
+              ||
+              (appointedEditor() && resource.data.status == 'PENDING'
+                && request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly(['status','approvedBy','approvedAt'])
+                && request.resource.data.status == 'APPROVED'
+                && request.resource.data.approvedBy == request.auth.uid
+                && request.resource.data.approvedAt == request.time)
+              ||
+              (hasPaperAccess(paperId) && studentUid == request.auth.uid
+                && resource.data.status == 'APPROVED'
+                && request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly(['status','closedAt'])
+                && request.resource.data.status == 'CLOSED'
+                && request.resource.data.closedAt == request.time
+                && getAfter(articlePath()).data.submitted == true
+                && getAfter(articlePath()).data.updatedAt == request.time)
+            )
+          );
+          allow delete: if teacher();
+        }
         match /articles/{articleId} {
           allow get: if teacher() || (
             hasPaperAccess(paperId) && articleId == request.auth.uid
@@ -580,6 +668,19 @@ service cloud.firestore {
           allow update: if teacher() || (
             hasPaperAccess(paperId) && paperEditable(paperId)
             && articleId == request.auth.uid
+            && (
+              (resource.data.submitted != true && (
+                !exists(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)/articleUnlockRequests/$(articleId))
+                || get(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)/articleUnlockRequests/$(articleId)).data.status == 'CLOSED'
+              ))
+              ||
+              (resource.data.submitted == true
+                && request.resource.data.submitted == true
+                && exists(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)/articleUnlockRequests/$(articleId))
+                && get(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)/articleUnlockRequests/$(articleId)).data.status == 'APPROVED'
+                && getAfter(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)/articleUnlockRequests/$(articleId)).data.status == 'CLOSED'
+                && getAfter(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)/articleUnlockRequests/$(articleId)).data.closedAt == request.time)
+            )
             && resource.data.authorUid == request.auth.uid
             && request.resource.data.authorUid == request.auth.uid
             && request.resource.data.diff(resource.data).affectedKeys()
