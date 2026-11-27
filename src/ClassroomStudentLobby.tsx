@@ -3,7 +3,7 @@ import {getDocFromServer,onSnapshot,updateDoc} from 'firebase/firestore';
 import {getAuth} from 'firebase/auth';
 import {preLobbyStudentApp} from './lib/firebaseClassDirectory';
 import {joinSchoolClass,enterGroupNewspaper,classroomStudentContext,
-  studentLobbyRef,studentAccessRef,type ClassStudent,type LobbyEntry} from './lib/classroomDirectory';
+  studentLobbyRef,type ClassStudent,type LobbyEntry} from './lib/classroomDirectory';
 import {enterYearClass,watchTeacherRooms,selectTeacherRoom,
   watchOwnRoomStudent,leaveTeacherRoom,attachRoomPersonalUid,
   type YearClassIdentity,type TeacherRoom,type RoomStudent} from './lib/teacherRoomDirectory';
@@ -33,7 +33,6 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
   const [busy,setBusy]=useState(false);
   const switchingRef=useRef(false);
   const navigatedPaperRef=useRef('');
-  const [accessVerified,setAccessVerified]=useState(false);
   const selectedRoom=rooms.find(room=>roomKey(room)===selectedKey)||null;
 
   // The base classroom exists independently of teachers and is scoped to
@@ -79,7 +78,6 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
       setLobby(null);
       setPreMember(null);
       setAssignedPaperId('');
-      setAccessVerified(false);
       navigatedPaperRef.current='';
       try{localStorage.setItem(selectionKey(identity),roomKey(room));}catch{}
       setSelectedKey(roomKey(room));
@@ -127,21 +125,13 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
       if(data.status==='BLOCKED'||data.status==='LEFT'){
         navigatedPaperRef.current='';setAssignedPaperId('');
         if(data.status==='BLOCKED')setError('교사가 학급 접속을 차단했습니다.');
-      }else if(data.status==='APPROVED'&&data.assignedNewspaperId){
-        setAssignedPaperId(data.assignedNewspaperId);
       }
-    },e=>setError(e.message));
-    const stopAccess=onSnapshot(studentAccessRef(student),snapshot=>{
-      setAccessVerified(true);
-      if(!snapshot.exists()){setAssignedPaperId('');navigatedPaperRef.current='';return;}
-      const data=snapshot.data();
-      if(data.active===false){
-        navigatedPaperRef.current='';setAssignedPaperId('');
-        setError('교사가 신문사 접근 권한을 종료했습니다.');
-      }else if(data.active===true&&typeof data.newspaperId==='string')
-        setAssignedPaperId(data.newspaperId);
-    },e=>setError(e.message));
-    return ()=>{stopLobby();stopAccess();};
+    },e=>setError(
+      e.code==='permission-denied'
+        ? '학급 대기실 승인 정보 조회가 거부되었습니다. 선생님께 Firebase 보안 규칙 및 학생 승인 상태를 확인해 달라고 요청하세요.'
+        : '학급 대기실 승인 정보 조회 실패: '+e.message
+    ));
+    return ()=>{stopLobby();};
   },[student?.uid,student?.route.projectId,student?.route.teacherUid]);
 
   const approved=preMember?.status==='APPROVED'&&lobby?.status==='APPROVED';
@@ -153,20 +143,17 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
       const paperId=await enterGroupNewspaper(student,code.trim());
       setAssignedPaperId(paperId);
       navigatedPaperRef.current=paperId;
+      setCode('');
       onNewspaperReady();
     }catch(e:any){setError(e.message||'신문사에 입장하지 못했습니다.');}
     finally{setBusy(false);}
   };
+  // School/class identity may persist for seven days, but every newspaper
+  // entrance requires the four-digit code. Do NOT restore access from a stale
+  // saved paper assignment or silently bypass the code form after reopening.
   useEffect(()=>{
-    if(student&&approved&&assignedPaperId&&!navigatedPaperRef.current&&!showNewspaper){
-      navigatedPaperRef.current=assignedPaperId;
-      onNewspaperReady();
-    }
-  },[student?.uid,approved,assignedPaperId,showNewspaper,onNewspaperReady]);
-  useEffect(()=>{
-    if(showNewspaper&&(!approved||student&&accessVerified&&!assignedPaperId))
-      onBackToClassroom();
-  },[showNewspaper,approved,student?.uid,accessVerified,assignedPaperId]);
+    if(showNewspaper&&!approved)onBackToClassroom();
+  },[showNewspaper,approved,onBackToClassroom]);
 
   if(showNewspaper&&student&&approved&&assignedPaperId)
     return <div>
@@ -216,7 +203,7 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
         {selectedRoom.teacherName} 선생님의 승인이 완료되었습니다. 해당 신문 제작실에 연결하는 중입니다.
       </p>}
       {approved&&<p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-950">
-        {selectedRoom?.teacherName} 선생님의 학급 입장이 승인되었습니다. 선생님이 알려 준 신문사 코드를 입력하거나 개인 신문 배정을 확인하세요.
+        {selectedRoom?.teacherName} 선생님의 학급 입장이 승인되었습니다. 신문사에 들어갈 때마다 선생님이 알려 준 4자리 코드를 입력해 주세요.
       </p>}
       {error&&<p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
       {approved&&<form onSubmit={enter} className="space-y-3">
