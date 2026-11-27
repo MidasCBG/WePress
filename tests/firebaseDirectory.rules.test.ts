@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {initializeTestEnvironment,assertFails,assertSucceeds} from '@firebase/rules-unit-testing';
 import {doc,getDoc,getDocs,collection,setDoc,updateDoc,serverTimestamp} from 'firebase/firestore';
 import {canRestoreStudent} from '../src/lib/studentSessionGuards';
-import {conflictsWithExistingStudent} from '../src/lib/roomStudentIdentity';
+import {conflictsWithExistingStudent,visibleRoomMembers} from '../src/lib/roomStudentIdentity';
 
 const projectId='demo-wepress-shared-directory';
 const rules=readFileSync(new URL('../firebase-directory.rules',import.meta.url),'utf8');
@@ -229,4 +229,20 @@ test("reload never displays another student's saved name when tab, auth or Fires
   assert.equal(canRestoreStudent(alice,'student-a','student-a',{...alice,name:'다른 이름'}),false);
   assert.equal(canRestoreStudent(alice,null,'student-a',alice),false);
   assert.equal(canRestoreStudent(alice,'student-a','student-a',null),false);
+});
+
+test('students leaving or being blocked disappear from teacher waiting roster without deleting identity',()=>{
+  const rows=[
+    {uid:'approved-student',name:'가',classNum:2,status:'APPROVED'},
+    {uid:'waiting-student',name:'나',classNum:2,status:'WAITING'},
+    {uid:'left-student',name:'다',classNum:2,status:'LEFT'},
+    {uid:'blocked-student',name:'라',classNum:2,status:'BLOCKED'}
+  ];
+  assert.deepEqual(visibleRoomMembers(rows).map(row=>row.uid),
+    ['approved-student','waiting-student']);
+  // When the same account returns, existing UID is restored instead of
+  // creating a duplicate display row.
+  assert.deepEqual(visibleRoomMembers(rows.map(row=>row.uid==='left-student'
+    ?{...row,status:'WAITING'}:row)).map(row=>row.uid),
+    ['approved-student','waiting-student','left-student']);
 });
