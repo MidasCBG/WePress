@@ -136,7 +136,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
       }
     }).catch(e=>{if(!cancelled)setProblem('학생 승인 동기화 오류: '+e.message);});
     return ()=>{cancelled=true;};
-  },[registered,preRows,folder.id,session.userId,session.schoolId,session.googleCredential]);
+  },[registered,preRows,students.map(row=>row.uid+':'+row.status).join('|'),folder.id,session.userId,session.schoolId,session.googleCredential]);
 
   const approveAll=async()=>{
     const waiting=preRows.filter(x=>x.status==='WAITING');
