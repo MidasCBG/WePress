@@ -349,7 +349,7 @@ async function ensureGoogleAuthProvider(token:string,projectId:string){
     // Google provider creation requires an OAuth client ID AND a confidential
     // client secret. Never request, expose or persist that secret in a
     // GitHub Pages browser app.
-    throw Error('Google 로그인 제공업체가 아직 설정되지 않았습니다. 웹앱은 OAuth 클라이언트 보안키를 받아 저장하지 않으므로 이 프로젝트의 인증 제공업체 설정은 별도 관리자 확인이 필요합니다.');
+    throw Error('GOOGLE_PROVIDER_NOT_CONFIGURED: Firebase 콘솔 → Authentication → Sign-in method → Google을 사용 설정하고 지원 이메일을 선택해 저장한 다음, WePress 2단계에서 [Google 로그인 설정 확인]을 눌러 주세요. 교사 개인 프로젝트에 최초 한 번만 필요한 설정입니다.');
   }else if(!current.enabled){
     await api(token,url+'?updateMask=enabled','PATCH',{...current,enabled:true});
   }
@@ -368,6 +368,21 @@ async function ensureAnonymousAuthProvider(token:string,projectId:string){
     signIn:{anonymous:{enabled:true}}
   });
 }
+/**
+ * Stage-2 prerequisite: verify the teacher's Google sign-in provider before
+ * attempting the step-3 database/security initialization. No client secret
+ * is ever requested or stored by the browser.
+ */
+export async function verifyPersonalGoogleAuthProvider(args:{
+  connection:FirebaseConnection;clientId:string;ownerSub:string;
+}):Promise<void>{
+  if(args.connection.ownerSub!==args.ownerSub)
+    throw Error('다른 교사 계정의 Firebase 프로젝트를 점검할 수 없습니다.');
+  const token=await authorize(args.clientId,args.ownerSub);
+  await service(token,args.connection.projectId,'identitytoolkit.googleapis.com');
+  await ensureGoogleAuthProvider(token,args.connection.projectId);
+}
+
 /**
  * Only a canonical deny-all ruleset can be replaced automatically.
  * A ruleset containing any custom match, method, or permission is rejected.
