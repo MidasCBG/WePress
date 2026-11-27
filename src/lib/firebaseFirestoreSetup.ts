@@ -949,7 +949,7 @@ export async function preparePersonalFirestore(args:{
     // onboarding until the stricter approved-only rules have really been
     // published to the teacher's project.
     await setDoc(doc(ctx.db,'teachers',ctx.uid,'securityStatus','rules'),{
-      version:4,updatedAt:serverTimestamp()
+      version:5,updatedAt:serverTimestamp()
     },{merge:true});
     progress('실제 쓰기·읽기 및 임시 데이터 삭제 확인');
     await Promise.race([
