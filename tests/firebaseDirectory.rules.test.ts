@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {initializeTestEnvironment,assertFails,assertSucceeds} from '@firebase/rules-unit-testing';
 import {doc,getDoc,getDocs,collection,setDoc,updateDoc,serverTimestamp} from 'firebase/firestore';
+import {canRestoreStudent} from '../src/lib/studentSessionGuards';
 import {conflictsWithExistingStudent} from '../src/lib/roomStudentIdentity';
 
 const projectId='demo-wepress-shared-directory';
@@ -215,4 +216,17 @@ test('same name in same class from a different anonymous UID is a collision, not
   assert.deepEqual(conflictsWithExistingStudent([approved],{...returning,classNum:3}),[]);
   assert.deepEqual(conflictsWithExistingStudent([approved],{...returning,name:'이승신'}),[]);
   assert.deepEqual(conflictsWithExistingStudent([{...approved,status:'BLOCKED'}],returning),[]);
+});
+
+test('reload never displays another student's saved name when tab, auth or Firestore identity changes',()=>{
+  const alice={uid:'student-a',name:'학생가'};
+  const bob={uid:'student-b',name:'학생나'};
+  assert.equal(canRestoreStudent(alice,'student-a','student-a',alice),true);
+  assert.equal(canRestoreStudent(alice,'student-a','',alice),true);
+  assert.equal(canRestoreStudent(alice,'student-b','student-a',alice),false);
+  assert.equal(canRestoreStudent(bob,'student-b','student-a',bob),false);
+  assert.equal(canRestoreStudent(alice,'student-a','student-a',bob),false);
+  assert.equal(canRestoreStudent(alice,'student-a','student-a',{...alice,name:'다른 이름'}),false);
+  assert.equal(canRestoreStudent(alice,null,'student-a',alice),false);
+  assert.equal(canRestoreStudent(alice,'student-a','student-a',null),false);
 });
