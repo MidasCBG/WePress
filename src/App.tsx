@@ -1917,7 +1917,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
                       <strong>Google 로그인 설정</strong> — <strong>[로그인 방법]</strong> 탭에서 <strong>[Google]</strong>을 선택하여 아래 두 가지를 한 번에 완료합니다.
                       <div className="mt-2 space-y-2">
                         <div><strong>3-1.</strong> <strong>[사용 설정]</strong>을 켜고 프로젝트 지원 이메일을 선택합니다.</div>
-                        <div><strong>3-2.</strong> 같은 Google 설정 화면의 <strong>[외부 프로젝트의 클라이언트 ID 허용 목록]</strong>(Safelist client IDs from external projects)을 펼쳐 아래 WePress OAuth 클라이언트 ID를 추가합니다.
+                        <div><strong>3-2.</strong> 같은 Google 설정 화면의 <strong>[외부 프로젝트의 클라이언트 ID 허용 목록]</strong>(Safelist client IDs from external projects)을 펼쳐 아래 WePress OAuth 클라이언트 ID를 추가한 뒤 <strong>[저장]</strong>을 누릅니다. 이미 Google을 등록했다면 설정을 다시 열어 추가합니다.
                           <div className="mt-2 rounded-lg bg-white border border-amber-300 p-2">
                             <p className="font-bold mb-1">추가할 WePress OAuth 클라이언트 ID</p>
                             <code className="block break-all select-all text-[11px]">{GOOGLE_CLIENT_ID}</code>
@@ -1925,7 +1925,6 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
                               onClick={()=>navigator.clipboard?.writeText(GOOGLE_CLIENT_ID).then(()=>showToast('OAuth 클라이언트 ID를 복사했습니다.','success')).catch(()=>showToast('클라이언트 ID를 직접 선택해 복사해 주세요.','info'))}>ID 복사</button>
                           </div>
                         </div>
-                        <div><strong>3-3.</strong> 두 설정을 마친 후 <strong>[저장]</strong>을 누릅니다. 이미 Google을 저장했다면 Google 설정을 다시 열어 3-2를 추가한 뒤 저장합니다.</div>
                       </div>
                     </li>
                     <li><strong>[Google]</strong> 저장 후 제공업체 목록에서 <strong>[새 제공업체 추가]</strong>를 누릅니다. 선택 화면에서 <strong>[익명]</strong>을 선택하고 <strong>[사용 설정] → [저장]</strong>합니다. 이미 활성화되어 있으면 건너뜁니다.</li>
@@ -1971,12 +1970,11 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
                   [로그인 방법] → [Google]을 선택하고 아래 작업을 같은 설정 화면에서 진행합니다.
                   <div className="mt-2 space-y-2">
                     <div><strong>3-1.</strong> [사용 설정]을 켜고 프로젝트 지원 이메일을 선택합니다.</div>
-                    <div><strong>3-2.</strong> [외부 프로젝트의 클라이언트 ID 허용 목록]을 펼쳐 아래 WePress OAuth 클라이언트 ID를 추가합니다.
+                    <div><strong>3-2.</strong> [외부 프로젝트의 클라이언트 ID 허용 목록]을 펼쳐 아래 WePress OAuth 클라이언트 ID를 추가한 뒤 [저장]합니다. 이미 Google을 등록했다면 설정을 다시 엽니다.
                       <div className="mt-1 rounded bg-white p-2 border border-amber-200">
                         <code className="block select-all break-all text-[11px]">{GOOGLE_CLIENT_ID}</code>
                       </div>
                     </div>
-                    <div><strong>3-3.</strong> [저장]을 누릅니다. 이미 Google을 등록했다면 다시 열어 3-2 설정을 마칩니다.</div>
                   </div>
                 </li>
                 <li>[Google]을 저장한 뒤 제공업체 목록에서 [새 제공업체 추가]를 누릅니다. [익명] → [사용 설정] → [저장]을 진행합니다. 이미 활성화되어 있다면 건너뜁니다.</li>
