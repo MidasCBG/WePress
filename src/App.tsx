@@ -549,7 +549,7 @@ export default function App({onClassroomJoin}:{onClassroomJoin?:(entry:{schoolId
               <HelpCircle className="w-4 h-4" />
               <span className="hidden sm:inline">사용법 도움말</span>
             </button>
-              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.2.25">
+              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.2.26">
                 <img
                   src="https://midascbg.github.io/pe-class/giri.png"
                   onError={(event) => { event.currentTarget.src = 'https://raw.githubusercontent.com/MidasCBG/pe-class/main/giri.png'; }}
@@ -558,7 +558,7 @@ export default function App({onClassroomJoin}:{onClassroomJoin?:(entry:{schoolId
                 />
                 <div className="flex flex-col gap-0.5 leading-none whitespace-nowrap">
                   <span className="text-[11px] font-black text-stone-800">기리공작소</span>
-                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.2.25</span>
+                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.2.26</span>
                 </div>
               </div>
           </div>
@@ -1914,7 +1914,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
                     </li>
                     <li>왼쪽 <strong>[Authentication]</strong> 메뉴를 누릅니다. 처음 사용하는 프로젝트라면 <strong>[시작하기]</strong>를 먼저 누릅니다.</li>
                     <li>상단 <strong>[로그인 방법]</strong> 탭에서 <strong>[Google]</strong>을 선택합니다. <strong>[사용 설정]</strong>을 켜고 프로젝트 지원 이메일을 선택한 뒤 <strong>[저장]</strong>합니다.</li>
-                    <li>같은 <strong>[로그인 방법]</strong> 탭에서 <strong>[익명]</strong>을 선택해 <strong>[사용 설정] → [저장]</strong>합니다. 이미 활성화되어 있다면 건너뜁니다.</li>
+                    <li><strong>[Google]</strong>을 저장하면 로그인 제공업체 목록으로 돌아갑니다. 여기서 <strong>[새 제공업체 추가]</strong>를 누른 뒤 나타나는 선택 화면에서 <strong>[익명]</strong>을 선택하고 <strong>[사용 설정] → [저장]</strong>합니다. 익명이 이미 사용 설정되어 있다면 추가할 필요가 없습니다.</li>
                     <li>WePress로 돌아와 아래 <strong>[Google·익명 로그인 설정 확인]</strong>을 누릅니다. 익명 로그인은 자동 활성화도 시도하며 실패하면 해결 방법을 안내합니다.</li>
                   </ol>
 
@@ -1954,7 +1954,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
                     target="_blank" rel="noreferrer">내 Firebase [로그인 방법] 설정 열기 ↗</a></div>
                 </li>
                 <li>상단 [로그인 방법] → [Google] → [사용 설정] → 프로젝트 지원 이메일 선택 → [저장]을 진행합니다.</li>
-                <li>같은 탭에서 [익명] → [사용 설정] → [저장]을 진행합니다. 이미 설정되어 있다면 건너뜁니다.</li>
+                <li>[Google]을 저장한 뒤 로그인 제공업체 목록의 [새 제공업체 추가] 버튼을 누릅니다. 제공업체 선택 화면에서 [익명] → [사용 설정] → [저장]을 진행합니다. 이미 활성화되어 있다면 건너뜁니다.</li>
                 <li>WePress에서 [2단계로 이동하여 설정 확인]을 누른 뒤 [Google·익명 로그인 설정 확인]을 선택합니다.</li>
                 <li>두 설정 확인을 마치면 3단계의 저장 공간 준비를 다시 실행합니다.</li>
               </ol>
@@ -4863,7 +4863,7 @@ function UserGuideModal({ onClose, showToast }) {
 <html lang="ko">
 <head>
 <meta charset="UTF-8" />
-<title>WePress (위프레스) 사용법 안내서 v1.2.25 - 기리공작소</title>
+<title>WePress (위프레스) 사용법 안내서 v1.2.26 - 기리공작소</title>
 <style>
   body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; line-height: 1.7; color: #1e293b; max-width: 860px; margin: 40px auto; padding: 0 24px; background: #f8fafc; }
   .header { background: #1c1917; color: #fff; padding: 28px 32px; border-radius: 16px; margin-bottom: 28px; }
@@ -4882,7 +4882,7 @@ function UserGuideModal({ onClose, showToast }) {
 </head>
 <body>
   <div class="header">
-    <span class="badge">기리공작소 · WePress v1.2.25</span>
+    <span class="badge">기리공작소 · WePress v1.2.26</span>
     <h1>WePress (위프레스) 학교 신문 제작 플랫폼 사용 설명서</h1>
     <p style="margin:0;color:#d6d3d1">교사·학생의 실제 학급 대기실 및 신문 제작 흐름 안내</p>
   </div>
@@ -4928,7 +4928,7 @@ function UserGuideModal({ onClose, showToast }) {
       <li>기사·사진은 신문사 퇴장과 별도로 보존됩니다. 단, 다른 학생 UID로 자동 이동하지 않으므로 계정 변경 전 작업본을 백업하세요.</li>
     </ul>
   </div>
-  <div class="footer">기리공작소 · WePress (위프레스) v1.2.25 사용자 가이드</div>
+  <div class="footer">기리공작소 · WePress (위프레스) v1.2.26 사용자 가이드</div>
 </body>
 </html>`;
 
@@ -4936,7 +4936,7 @@ function UserGuideModal({ onClose, showToast }) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'WePress_위프레스_사용설명서_v1.2.25.html';
+    link.download = 'WePress_위프레스_사용설명서_v1.2.26.html';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -4959,7 +4959,7 @@ function UserGuideModal({ onClose, showToast }) {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-extrabold px-2 py-0.5 rounded bg-stone-800 text-amber-300 border border-stone-700">
-                  기리공작소 · v1.2.25
+                  기리공작소 · v1.2.26
                 </span>
                 <span className="text-xs text-stone-400">처음 오신 분들을 위한 안내서</span>
               </div>
