@@ -862,6 +862,7 @@ async function ensureAnonymousAuthProvider(token:string,projectId:string){
  */
 export async function verifyPersonalGoogleAuthProvider(args:{
   connection:FirebaseConnection;clientId:string;ownerSub:string;
+  googleIdToken:string;email:string;
 }):Promise<void>{
   if(args.connection.ownerSub!==args.ownerSub)
     throw Error('다른 교사 계정의 Firebase 프로젝트를 점검할 수 없습니다.');
@@ -874,6 +875,18 @@ export async function verifyPersonalGoogleAuthProvider(args:{
     await ensureAnonymousAuthProvider(token,args.connection.projectId);
   }catch(error){
     throw Error('ANONYMOUS_PROVIDER_NOT_CONFIGURED: 학생용 익명 로그인을 자동으로 활성화하지 못했습니다. Firebase 콘솔 → Authentication → 로그인 방법 → 익명 → 사용 설정 → 저장을 완료한 다음 [Google·익명 로그인 설정 확인]을 다시 눌러 주세요. 세부 오류: '+(error instanceof Error?error.message:String(error)));
+  }
+  // A provider can be enabled while the WePress OAuth client belongs to a
+  // different Google Cloud project. Verify actual Firebase sign-in here, not
+  // later during Firestore security-rule configuration.
+  try{
+    await connectTeacherFirestore(args.connection,args.googleIdToken,args.email);
+  }catch(error){
+    const message=error instanceof Error?error.message:String(error);
+    if(/id_token is not allowed|audience.*not authorized|Invalid Idp Response|auth\\/invalid-credential/i.test(message)){
+      throw Error('GOOGLE_OAUTH_CLIENT_NOT_ALLOWED: Google 로그인은 켜져 있지만 WePress OAuth 클라이언트 ID가 이 Firebase 프로젝트에서 허용되지 않았습니다. Firebase 콘솔 → Authentication → 로그인 방법 → Google을 눌러 [외부 프로젝트의 클라이언트 ID 허용 목록]을 펼치고 WePress 클라이언트 ID '+args.clientId+' 를 추가해 저장하세요. 그다음 이 단계에서 다시 확인해 주세요. 원본 오류: '+message);
+    }
+    throw Error('FIREBASE_TEACHER_SIGNIN_FAILED: Firebase에 교사 계정으로 실제 로그인하지 못했습니다. Google 제공업체의 외부 클라이언트 ID 허용 목록과 인증된 계정을 확인해 주세요. 세부 오류: '+message);
   }
 }
 
