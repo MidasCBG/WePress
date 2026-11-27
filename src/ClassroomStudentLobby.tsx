@@ -86,6 +86,26 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
     }catch(e:any){setError('선생님 대기실 이동 실패: '+(e?.message||'권한을 확인해 주세요.'));}
     finally{switchingRef.current=false;setBusy(false);}
   };
+  // A remembered teacher-room selection is navigation state, not proof of a
+  // current directory registration. On a new login the old localStorage key
+  // can be restored even though this Firebase UID was never enrolled in that
+  // room. Revalidate/re-enroll the CURRENT authenticated UID before watching
+  // its teacher approval. Existing APPROVED records remain approved.
+  const verifiedRoomRef=useRef('');
+  useEffect(()=>{
+    if(!confirmed||!roomsLoaded||!selectedRoom||switchingRef.current)return;
+    const key=identity.uid+':'+selectedKey;
+    if(verifiedRoomRef.current===key)return;
+    verifiedRoomRef.current=key;
+    let cancelled=false;
+    void selectTeacherRoom(identity,selectedRoom).catch((e:any)=>{
+      if(cancelled)return;
+      verifiedRoomRef.current='';
+      setError('교사 대기실 재접속 확인 실패: '+(e?.message||'다시 확인해 주세요.'));
+    });
+    return ()=>{cancelled=true;};
+  },[confirmed,roomsLoaded,selectedKey,identity.uid,selectedRoom?.ownerUid,selectedRoom?.scope]);
+
   // One available teacher requires no extra click. With multiple teachers,
   // only a previously selected room is restored automatically.
   useEffect(()=>{
