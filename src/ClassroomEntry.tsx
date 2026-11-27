@@ -101,7 +101,11 @@ export default function ClassroomEntry(){
     setSwitching(true);setSwitchError('');
     try{
       const auth=getAuth(preLobbyStudentApp());
-      await signOut(auth);
+      // A classroom route also uses a separate anonymous auth app against
+      // the teacher's Firebase project. Do not keep its previous student's UID
+      // when the shared Chromebook is deliberately switched to a new student.
+      const classroomApps=getApps().filter(app=>app.name.startsWith('wepress-class-student-'));
+      await Promise.all([signOut(auth),...classroomApps.map(app=>signOut(getAuth(app)))]);
       localStorage.removeItem(SESSION_KEY);
       const newUser=(await signInAnonymously(auth)).user;
       await completeJoin({...conflict.requested,uid:newUser.uid});
