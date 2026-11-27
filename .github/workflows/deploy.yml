@@ -83,12 +83,12 @@ jobs:
           npm run test:class-picker
           npm run test:teacher-profiles
           grep -R -q 'wepress-neis-api\|VITE_WEPRESS_API_BASE_URL' src/lib/schoolLookupFirebase.ts
-      - name: Verify published release version is v1.2.27
+      - name: Verify published release version is v1.2.28
         run: |
-          test "$(node -p "require('./production-src/package.json').version")" = "1.2.27"
-          test "$(node -p "require('./stage-src/package.json').version")" = "1.2.27"
-          grep -R -q 'v1.2.27' production-src/dist/assets/
-          grep -R -q 'v1.2.27' stage-src/dist/assets/
+          test "$(node -p "require('./production-src/package.json').version")" = "1.2.28"
+          test "$(node -p "require('./stage-src/package.json').version")" = "1.2.28"
+          grep -R -q 'v1.2.28' production-src/dist/assets/
+          grep -R -q 'v1.2.28' stage-src/dist/assets/
       - name: Attach separate test build while retaining official homepage
         run: |
           mkdir -p production-src/dist/test
