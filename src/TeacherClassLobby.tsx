@@ -262,6 +262,10 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
   const grouped=papers.map(paper=>({
     paper,members:presentStudents.filter(row=>row.accessActive&&row.accessPaperId===paper.id)
   }));
+  const repeatedWaiting=preRows.filter(row=>row.status==='WAITING'&&
+    preRows.some(existing=>existing.uid!==row.uid&&existing.status==='APPROVED'&&
+      existing.classNum===row.classNum&&existing.name.trim()===row.name.trim()));
+  const mainRows=preRows.filter(row=>!repeatedWaiting.some(duplicate=>duplicate.uid===row.uid));
   return <section className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3">
     <h4 className="font-extrabold text-lg text-indigo-950">선생님 대기실 현황 · {folder.label} · {session.name} 선생님</h4>
     <p className="text-sm text-slate-700">학생이 이 선생님의 대기실을 선택하면 아래 명단에 표시됩니다. 학생이 신문사 코드를 입력하면 해당 신문사(모둠)로 자동 이동합니다.</p>
@@ -280,7 +284,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
       </div>
       <div className="flex flex-wrap gap-2">
         {preRows.length===0&&<span className="text-sm text-slate-500">대기 학생이 없습니다.</span>}
-        {preRows.map(row=><div key={row.uid} className="flex items-center gap-2 rounded-lg border bg-white px-3 py-2">
+        {mainRows.map(row=><div key={row.uid} className="flex items-center gap-2 rounded-lg border bg-white px-3 py-2">
           <span className="text-sm font-semibold">{row.name}{room?.scope==='GRADE'?' ('+row.classNum+'반)':''}</span>
           <span className="text-xs text-slate-600">{row.status==='WAITING'?'승인 대기':row.status==='APPROVED'?'승인됨':'차단됨'}</span>
           {row.status==='WAITING'&&preRows.some(other=>other.uid!==row.uid &&
@@ -293,6 +297,18 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
             className="text-xs text-rose-700 border border-rose-200 rounded px-2 py-1">퇴장</button>}
         </div>)}
       </div>
+      {repeatedWaiting.length>0&&<div role="alert"
+        className="rounded-lg border border-amber-300 bg-white px-3 py-3 space-y-2">
+        <p className="font-bold text-xs text-amber-950">동일 이름의 재입장 요청 {repeatedWaiting.length}건 · 기존 승인 학생과 분리 보관</p>
+        <p className="text-xs text-amber-900">같은 이름과 모둠 공통 4자리 코드만으로 동일인임을 확인할 수 없습니다. 새 요청은 승인하지 않았고 기존 학생의 원고·권한은 그대로 보존됩니다. 기존 브라우저 인증으로 재입장하도록 안내하거나 직접 신원을 확인하세요.</p>
+        <div className="flex flex-wrap gap-2">
+          {repeatedWaiting.map(row=><div key={row.uid} className="flex items-center gap-2">
+            <span className="text-xs font-semibold">{row.name}{room?.scope==='GRADE'?' ('+row.classNum+'반)':''}</span>
+            <button type="button" disabled={busy} onClick={()=>void blockPre(row)}
+              className="rounded border border-rose-300 px-2 py-1 text-xs text-rose-800">중복 입장 요청 차단</button>
+          </div>)}
+        </div>
+      </div>}
     </div>
     <div className="flex flex-wrap items-center gap-2">
       <button type="button" disabled={busy||students.length===0} onClick={()=>void allocateOnePerStudent()} className="bg-emerald-800 text-white rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-40">
