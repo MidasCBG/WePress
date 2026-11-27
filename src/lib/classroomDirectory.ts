@@ -5,7 +5,7 @@
  * can list the roster and manage assignments.
  */
 import { getApps,initializeApp } from 'firebase/app';
-import { getAuth,signInAnonymously } from 'firebase/auth';
+import { getAuth,signInAnonymously,signOut } from 'firebase/auth';
 import { doc,getDocFromServer,getFirestore,setDoc,serverTimestamp,Timestamp } from 'firebase/firestore';
 import {findClassInFirebase,publishClassToFirebase} from './firebaseClassDirectory';
 import type {StudentPersonalContext} from './personalStudent';
@@ -37,17 +37,20 @@ export async function publishSchoolClass(googleToken:string,route:ClassroomRoute
   return publishClassToFirebase(googleToken,route);
 }
 const pendingClassroomJoins=new Map<string,Promise<ClassStudent>>();
-export function joinSchoolClass(route:ClassroomRoute,name:string):Promise<ClassStudent>{
-  const key=route.projectId+':'+route.teacherUid+':'+classFolderId(route)+':'+name.trim();
+export function joinSchoolClass(route:ClassroomRoute,name:string,
+  linkedPersonalUid:string|null=null):Promise<ClassStudent>{
+  const key=route.projectId+':'+route.teacherUid+':'+classFolderId(route)+':'+name.trim()+':'+(linkedPersonalUid||'new');
   const existing=pendingClassroomJoins.get(key);
   if(existing)return existing;
   // React StrictMode can mount effects twice. Reuse the exact same anonymous
   // Firebase sign-in and roster create so two independent UIDs are not issued.
-  const task=joinSchoolClassOnce(route,name).finally(()=>pendingClassroomJoins.delete(key));
+  const task=joinSchoolClassOnce(route,name,linkedPersonalUid)
+    .finally(()=>pendingClassroomJoins.delete(key));
   pendingClassroomJoins.set(key,task);
   return task;
 }
-async function joinSchoolClassOnce(route:ClassroomRoute,name:string):Promise<ClassStudent>{
+async function joinSchoolClassOnce(route:ClassroomRoute,name:string,
+  linkedPersonalUid:string|null):Promise<ClassStudent>{
   const trimmed=name.trim();
   if(trimmed.length<1||trimmed.length>40)throw Error('학생 이름을 1~40자로 입력하세요.');
   const appName='wepress-class-student-'+route.projectId;
@@ -57,11 +60,22 @@ async function joinSchoolClassOnce(route:ClassroomRoute,name:string):Promise<Cla
   },appName);
   const auth=getAuth(app);
   await auth.authStateReady();
-  const user=auth.currentUser?.isAnonymous?auth.currentUser:(await signInAnonymously(auth)).user;
+  let user=auth.currentUser?.isAnonymous?auth.currentUser:(await signInAnonymously(auth)).user;
   if(!user.isAnonymous)throw Error('학생 익명 인증 상태가 아닙니다.');
   const db=getFirestore(app);
-  const ref=doc(db,'teachers',route.teacherUid,'classLobbies',classFolderId(route),'students',user.uid);
-  const existing=await getDocFromServer(ref);
+  let ref=doc(db,'teachers',route.teacherUid,'classLobbies',classFolderId(route),'students',user.uid);
+  let existing=await getDocFromServer(ref);
+  if(linkedPersonalUid){
+    if(user.uid!==linkedPersonalUid)
+      throw Error('기존 신문사 학생 계정과 브라우저 인증이 다릅니다. 이전 브라우저에서 접속하거나 교사에게 새 계정 승인을 요청해 주세요.');
+  }else if(existing.exists()&&existing.data().status!=='WAITING'){
+    // A newly approved directory UID has no teacher-project identity.
+    // Never silently inherit an older student's article or editor role.
+    await signOut(auth);
+    user=(await signInAnonymously(auth)).user;
+    ref=doc(db,'teachers',route.teacherUid,'classLobbies',classFolderId(route),'students',user.uid);
+    existing=await getDocFromServer(ref);
+  }
   if(existing.exists()){
     const entry=existing.data() as LobbyEntry;
     if(entry.schoolId!==route.schoolId||entry.year!==route.year||
