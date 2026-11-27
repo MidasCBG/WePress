@@ -334,7 +334,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
     ...myCharts.map(chart=>({key:chart.id,src:chart.imageData,title:chart.title}))
   ];
   const updateImagePosition=async(position:ArticleImagePosition)=>{
-    if(!ctx||imagePositionBusy||published||publicationRequested||revoked||busy)return;
+    if(!ctx||imagePositionBusy||reporterLocked||published||publicationRequested||revoked||busy)return;
     const next=[...imagePositions.filter(item=>item.key!==position.key),position];
     const keys=articleVisuals.map(item=>item.key);
     setImagePositionBusy(true);setError('');
@@ -346,7 +346,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
     finally{setImagePositionBusy(false);}
   };
   const uploadPhoto=async(file:File|null)=>{
-    if(!ctx||!file||photoBusy||published||revoked)return;
+    if(!ctx||!file||photoBusy||reporterLocked||published||publicationRequested||revoked)return;
     setPhotoBusy(true);setError('');
     try{
       const preview=await compressArticlePhoto(file);
@@ -357,7 +357,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
     finally{setPhotoBusy(false);if(photoInput.current)photoInput.current.value='';}
   };
   const removePhoto=async()=>{
-    if(!ctx||photoBusy||published||revoked)return;
+    if(!ctx||photoBusy||reporterLocked||published||publicationRequested||revoked)return;
     if(!window.confirm('이 기사에 첨부한 사진 미리보기를 삭제하시겠습니까?'))return;
     setPhotoBusy(true);setError('');
     try{
@@ -513,16 +513,18 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             <button type="button" onClick={()=>{setLocalRecovery(null);clearStudentDraft(localKey);}}
               className="rounded-lg border px-3 py-2 text-xs">사용하지 않기</button></div>
           </div>}
-          <div className="flex flex-wrap gap-2 rounded-xl bg-indigo-50 border border-indigo-200 p-2" role="group" aria-label="기자와 편집장 화면 전환">
-            <button type="button" onClick={()=>setWorkspaceMode('REPORTER')}
+          <div className="flex flex-wrap gap-2 rounded-xl bg-indigo-50 border border-indigo-200 p-2" role="group" aria-label="기사 작성과 편집 작업 화면 전환">
+            <button type="button" onClick={()=>{if(!reporterLocked)setWorkspaceMode('REPORTER');}}
+              disabled={reporterLocked}
+              title={reporterLocked?'제출한 기사는 편집장의 수정 허가 후 다시 열립니다.':'내 기사 작성'}
               aria-pressed={workspaceMode==='REPORTER'}
-              className={'rounded-lg px-4 py-2 text-sm font-extrabold '+(workspaceMode==='REPORTER'?'bg-indigo-900 text-white':'bg-white text-indigo-900')}>
+              className={'rounded-lg px-4 py-2 text-sm font-extrabold '+(reporterLocked?'bg-slate-200 text-slate-500 cursor-not-allowed':workspaceMode==='REPORTER'?'bg-indigo-900 text-white':'bg-white text-indigo-900')}>
               <BookOpen className="w-4 h-4 inline mr-1"/> 내 기사 작성
             </button>
             <button type="button" onClick={()=>setWorkspaceMode('EDITOR')}
               aria-pressed={workspaceMode==='EDITOR'}
               className={'rounded-lg px-4 py-2 text-sm font-extrabold '+(workspaceMode==='EDITOR'?'bg-indigo-900 text-white':'bg-white text-indigo-900')}>
-              신문사 편집장 {isEditor?'· 내가 편집장':''}
+              {isEditor?'신문사 편집장':'편집 작업 확인'} {isEditor?'· 내가 편집장':''}
             </button>
           </div>
           <div style={{display:workspaceMode==='REPORTER'?'grid':'none'}}
@@ -536,11 +538,11 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             <p className="text-xs text-slate-600">이미지는 자동으로 작은 JPEG 미리보기로 줄여 저장합니다. 원본 화질·용량 그대로 보관하는 기능은 아닙니다. 사진에 다른 학생의 얼굴이나 개인정보가 있다면 동의를 먼저 확인해 주세요.</p>
             {photo&&<p className="text-xs text-indigo-700 font-semibold">사진이 기사 미리보기의 맨 아래에 추가되었습니다. 위 미리보기에서 위치를 조정할 수 있습니다.</p>}
             <div className="flex gap-2 flex-wrap">
-              <button type="button" disabled={photoBusy||published||revoked} onClick={()=>photoInput.current?.click()}
+              <button type="button" disabled={photoBusy||reporterLocked||publicationRequested||published||revoked} onClick={()=>photoInput.current?.click()}
                 className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold disabled:opacity-40">
                 {photoBusy?'사진 처리 중…':photo?'사진 교체':'사진 추가'}
               </button>
-              {photo&&<button type="button" disabled={photoBusy||published||revoked} onClick={()=>void removePhoto()}
+              {photo&&<button type="button" disabled={photoBusy||reporterLocked||publicationRequested||published||revoked} onClick={()=>void removePhoto()}
                 className="rounded-lg border border-rose-200 px-3 py-2 text-xs text-rose-800 disabled:opacity-40">사진 삭제</button>}
               <input ref={photoInput} type="file" accept="image/jpeg,image/png,image/webp"
                 className="hidden" onChange={e=>void uploadPhoto(e.target.files?.[0]||null)}/>
@@ -548,23 +550,24 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
           </section>
 
           {ctx.classroom
-            ? <StudentClassSurveys ctx={ctx} disabled={busy||published||publicationRequested||revoked}
+            ? <StudentClassSurveys ctx={ctx} disabled={busy||reporterLocked||published||publicationRequested||revoked}
                 onChartReady={async(survey,question,image)=>{
+                  if(reporterLocked)throw Error('제출한 기사에 결과 이미지를 첨부하려면 편집장 수정 허가가 필요합니다.');
                   await saveMyArticleChart(ctx,survey.title+' · '+question.text,image);
                   setMyCharts(await listMyArticleCharts(ctx));
                 }}/>
-            : <InvitedStudentSurveys ctx={ctx} disabled={busy||published||publicationRequested||revoked}/>}
+            : <InvitedStudentSurveys ctx={ctx} disabled={busy||reporterLocked||published||publicationRequested||revoked}/>}
 
 
                 <section className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 space-y-3" aria-label="기사 저장 및 제출 도구">
                   <h3 className="text-sm font-extrabold text-indigo-950">기사 저장 · 제출</h3>
           <div className="flex flex-wrap gap-2 items-center">
-            <button type="button" disabled={busy||!title.trim()||published||revoked||!hydrated}
+            <button type="button" disabled={busy||reporterLocked||!title.trim()||published||publicationRequested||revoked||!hydrated}
               onClick={()=>save(false)}
               className="inline-flex items-center gap-2 rounded-xl border border-indigo-300 bg-white text-indigo-900 px-5 py-2.5 text-sm font-bold disabled:opacity-40">
               <Save className="w-4 h-4"/> 임시 저장
             </button>
-            <button type="button" disabled={busy||!title.trim()||published||revoked||!hydrated}
+            <button type="button" disabled={busy||reporterLocked||!title.trim()||published||publicationRequested||revoked||!hydrated}
               onClick={()=>save(true)}
               className="inline-flex items-center gap-2 rounded-xl bg-indigo-900 text-white px-5 py-2.5 text-sm font-bold disabled:opacity-40">
               <LogIn className="w-4 h-4"/> {hasSubmittedOnce?'기사 다시 제출':'기사 제출'}
@@ -583,7 +586,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
                 className="rounded-lg border border-slate-300 px-3 py-2 text-xs flex items-center gap-1">
                 <Download className="w-4 h-4"/> 작업본 다운로드
               </button>
-              <button type="button" disabled={busy||published||publicationRequested||revoked} onClick={()=>importRef.current?.click()}
+              <button type="button" disabled={busy||reporterLocked||published||publicationRequested||revoked} onClick={()=>importRef.current?.click()}
                 className="rounded-lg border border-slate-300 px-3 py-2 text-xs flex items-center gap-1 disabled:opacity-40">
                 <Upload className="w-4 h-4"/> 작업본 불러오기
               </button>
@@ -600,14 +603,15 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3" aria-label="내 기사 작성 및 미리보기">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-base font-extrabold text-indigo-950">내 기사 작성</h2>
-                {hasSubmittedOnce&&<span className="text-xs text-emerald-700 font-bold">편집장 권한을 유지하면서 내 기사 직접 수정·재제출 가능</span>}
+                {reporterLocked&&<span className="text-xs text-amber-700 font-bold">제출 완료 · 편집장 허가 전까지 수정 잠금</span>}
+                {!reporterLocked&&hasSubmittedOnce&&<span className="text-xs text-emerald-700 font-bold">수정 허가됨 · 다시 제출 가능</span>}
               </div>
           <label className="block text-sm font-bold text-slate-800">기사 제목
-            <input value={title} disabled={published||revoked||busy} onChange={e=>{setTitle(e.target.value);markDirty();}} maxLength={200}
+            <input value={title} disabled={published||publicationRequested||reporterLocked||revoked||busy} onChange={e=>{setTitle(e.target.value);markDirty();}} maxLength={200}
               className="mt-1 block w-full rounded-xl border border-slate-300 p-3 text-base" placeholder="기사 제목을 입력하세요"/>
           </label>
           <label className="block text-sm font-bold text-slate-800">부제목 (선택)
-            <input value={subtitle} disabled={published||revoked||busy} onChange={e=>{setSubtitle(e.target.value);markDirty();}}
+            <input value={subtitle} disabled={published||publicationRequested||reporterLocked||revoked||busy} onChange={e=>{setSubtitle(e.target.value);markDirty();}}
               maxLength={250} className="mt-1 block w-full rounded-xl border border-slate-300 p-3 text-sm"
               placeholder="기사를 짧게 소개하는 부제목"/>
           </label>
@@ -620,7 +624,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
           <div className="grid xl:grid-cols-2 gap-4 items-start">
             <div className="min-w-0">
               <label className="block text-sm font-bold text-slate-800">기사 본문
-            <textarea value={content} disabled={published||revoked||busy} onChange={e=>{setContent(e.target.value);markDirty();}} rows={20}
+            <textarea value={content} disabled={published||publicationRequested||reporterLocked||revoked||busy} onChange={e=>{setContent(e.target.value);markDirty();}} rows={20}
               className="mt-1 block w-full rounded-xl border border-slate-300 p-3 text-sm leading-relaxed min-h-[28rem]"
               placeholder="자신의 기사를 작성하세요"/>
           </label>
@@ -634,7 +638,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
               <h4 className="font-extrabold mb-2">{title||'기사 제목'}</h4>
               <ArticleVisualBody body={content} visuals={articleVisuals}
                 positions={mapPositions(imagePositions)}
-                editable={!published&&!publicationRequested&&!revoked&&!busy&&!imagePositionBusy}
+                editable={!published&&!publicationRequested&&!reporterLocked&&!revoked&&!busy&&!imagePositionBusy}
                 onPositionChange={position=>void updateImagePosition(position)}/>
             </div>
           </section>
@@ -645,7 +649,9 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             <section className="min-w-0 space-y-4" aria-label="편집장 화면">
               <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3">
                 <p className="text-sm font-bold text-indigo-950">신문사 편집 및 관리</p>
-                <p className="text-xs text-indigo-700 mt-1">편집장으로 활동하는 동안에도 위의 ‘내 기사 작성’으로 전환하면 기존 편집장 권한은 유지됩니다. 미완료 편집은 현재 화면에서 임시저장한 뒤 전환하세요.</p>
+                <p className="text-xs text-indigo-700 mt-1">{isEditor
+                  ?'편집장 지면을 저장 및 공유하면 모둠원은 마지막 저장된 작업을 확인합니다. 자신의 제출 원고도 수정하려면 허가 절차가 필요합니다.'
+                  :'편집장이 저장 및 공유한 지면을 이곳에서 확인합니다. 제출한 기사는 수정 허가를 받은 뒤에만 다시 작성할 수 있습니다.'}</p>
               </div>
           {!revoked&&<section className="mt-5 rounded-xl border border-indigo-200 bg-white p-4 space-y-3">
             <h2 className="font-extrabold text-indigo-950">우리 신문사 편집장</h2>
@@ -715,14 +721,59 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             {editorNotice&&<p role="status" className="text-xs text-emerald-900">{editorNotice}</p>}
             {editorError&&<p role="alert" className="text-xs text-red-800">{editorError}</p>}
           </section>}
+          {ctx&&submitted&&!isEditor&&!published&&!publicationRequested&&!revoked&&
+            <section className="rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-3">
+              <h3 className="font-extrabold text-sm text-amber-950">내 기사 수정 허가 요청</h3>
+              {unlockRequest?.status==='PENDING'&&<p role="status" className="text-xs text-amber-900">편집장의 허가를 기다리고 있습니다.</p>}
+              {unlockRequest?.status==='APPROVED'&&<p role="status" className="text-xs text-emerald-800">수정이 허가되었습니다. ‘내 기사 작성’ 탭에서 수정하고 다시 제출하세요.</p>}
+              {reporterLocked&&unlockRequest?.status!=='PENDING'&&<div className="space-y-2">
+                <textarea value={unlockReason} rows={2} maxLength={500}
+                  onChange={e=>setUnlockReason(e.target.value)}
+                  placeholder="수정이 필요한 부분과 이유를 편집장에게 알려주세요."
+                  className="w-full rounded-lg border p-2 text-xs"/>
+                <button type="button" disabled={unlockBusy||!unlockReason.trim()}
+                  onClick={()=>void requestMyRevision()}
+                  className="rounded-lg bg-amber-800 px-4 py-2 text-xs font-bold text-white disabled:opacity-40">편집장에게 수정 허가 요청</button>
+              </div>}
+            </section>}
+          {ctx&&isEditor&&!published&&!publicationRequested&&!revoked&&
+            <section className="rounded-xl border border-indigo-200 bg-white p-4 space-y-3">
+              <h3 className="font-extrabold text-sm text-indigo-950">기자 기사 수정 허가</h3>
+              {pendingUnlocks.filter(item=>item.status==='PENDING').length===0&&
+                <p className="text-xs text-slate-500">수정 허가를 요청한 기자가 없습니다.</p>}
+              {pendingUnlocks.filter(item=>item.status==='PENDING').map(item=>{
+                const student=classmates.find(c=>c.uid===item.reporterUid);
+                return <div key={item.reporterUid} className="rounded-lg border bg-indigo-50 p-3 space-y-2">
+                  <p className="text-sm font-bold">{student?.name||'기자'} · 기사 수정 요청</p>
+                  <p className="whitespace-pre-wrap text-xs text-slate-700">{item.message}</p>
+                  <button type="button" disabled={unlockBusy}
+                    onClick={()=>void approveReporter(item.reporterUid)}
+                    className="rounded-lg bg-indigo-900 px-3 py-2 text-xs font-bold text-white disabled:opacity-40">수정 허가</button>
+                </div>;
+              })}
+              {submitted&&reporterLocked&&<div className="border-t pt-3 space-y-2">
+                <p className="text-xs text-slate-600">편집장 본인의 제출 기사도 수정하려면 먼저 요청한 뒤 승인하세요.</p>
+                {unlockRequest?.status==='PENDING'
+                  ? <button type="button" disabled={unlockBusy}
+                    onClick={()=>void approveReporter(ctx.uid)}
+                    className="rounded-lg bg-indigo-900 px-3 py-2 text-xs font-bold text-white disabled:opacity-40">내 기사 수정 허가</button>
+                  : <div className="flex flex-wrap gap-2">
+                    <input value={unlockReason} maxLength={500} onChange={e=>setUnlockReason(e.target.value)}
+                      placeholder="내 기사 수정 사유" className="min-w-0 flex-1 rounded-lg border p-2 text-xs"/>
+                    <button type="button" disabled={unlockBusy||!unlockReason.trim()}
+                      onClick={()=>void requestMyRevision()}
+                      className="rounded-lg border px-3 py-2 text-xs disabled:opacity-40">수정 요청</button>
+                  </div>}
+              </div>}
+            </section>}
           {!revoked&&<InvitedStudentSharedPreview preview={sharingView} charts={allCharts} photos={allPhotos} imagePositions={allImagePositions} published={published}/>}
           {ctx&&isEditor&&submitted&&!revoked&&
             <InvitedStudentEditor ctx={ctx} preview={sharedPreview} committed={committedView} charts={allCharts} photos={allPhotos} imagePositions={allImagePositions} publicationRequested={publicationRequested}
-              disabled={busy||published||publicationRequested||revoked}/>}
+              disabled={busy||reporterLocked||published||publicationRequested||revoked}/>}
 
             </section>
           </div>
-          <p className="text-xs text-slate-500">기자 원고는 현재 계정에 자동 저장됩니다. 편집장 지면은 ‘저장 및 공유’를 누르면 다른 학생들에게 공개됩니다. 같은 화면에서 역할을 전환해도 편집장 권한은 유지됩니다.</p>
+          <p className="text-xs text-slate-500">기사 제출 후에는 작성 화면이 잠기고 편집 작업 확인 화면으로 이동합니다. 편집장 허가를 받으면 기자 화면이 다시 열리며, 수정 후 재제출하면 다시 잠깁니다. 편집장의 저장 및 공유 지면은 같은 신문사 학생들에게 표시됩니다.</p>
 
         </>}
       </div>
