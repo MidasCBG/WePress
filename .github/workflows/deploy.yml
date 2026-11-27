@@ -29,6 +29,7 @@ jobs:
       # The test URL is intentionally built from the separate classroom branch.
       # Firebase handles class/student/newspaper data; existing Cloudflare Worker handles NEIS school-name lookup only.
       # Rebuild /WePress/test/ from the latest verified classroom branch; production code stays on main.
+      # Staging-only: hide explicit-logout students from teacher rosters while preserving article records.
       # Stage-only refresh after validated student UID restoration on every route and tab.
       # Staging-only refresh: distinguish same-name reentry attempts and suppress expected preapproval permission banners.
       # Latest approved staging update: require a fresh four-digit code for newspaper reentry; classroom login stays cached for 7 days.
