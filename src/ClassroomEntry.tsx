@@ -37,31 +37,59 @@ function restoreClass():YearClassIdentity|null{
  * Firebase rules verify the anonymous student and teacher approval anew. */
 export default function ClassroomEntry(){
   const [path,setPath]=useState(classroomPath);
-  const [joined,setJoined]=useState<YearClassIdentity|null>(restoreClass);
+  // Never render a student identity from localStorage alone. It is only a
+  // candidate until the restored Firebase UID and server registration match.
+  const [joined,setJoined]=useState<YearClassIdentity|null>(null);
+  const [restoring,setRestoring]=useState(true);
+  const [recoveryError,setRecoveryError]=useState('');
   const [conflict,setConflict]=useState<{registered:YearClassIdentity;requested:YearClassIdentity}|null>(null);
   const [switching,setSwitching]=useState(false);
   const [switchError,setSwitchError]=useState('');
-  // Reopening the site's normal URL within seven days restores the student's
-  // waiting room without forcing another school/name/code entry. Direct
-  // teacher URLs (#/teacher) are never redirected.
+  // Restore from any route, including direct #/classroom and #/newspaper
+  // refreshes. Previously checking only #/home leaked a cached student's name
+  // into the wrong browser before Firebase verified the actual account.
   useEffect(()=>{
-    if(!joined||classroomPath()!=='#/home')return;
     let cancelled=false;
     void (async()=>{
+      const saved=restoreClass();
       try{
+        if(!saved){
+          if(!cancelled&&['#/classroom','#/newspaper'].includes(classroomPath()))
+            navigateClassroom('#/home');
+          return;
+        }
         const auth=getAuth(preLobbyStudentApp());
         await auth.authStateReady();
         if(cancelled)return;
-        if(auth.currentUser?.isAnonymous&&auth.currentUser.uid===joined.uid){
-          navigateClassroom('#/classroom');
-        }else{
+        if(!auth.currentUser?.isAnonymous||auth.currentUser.uid!==saved.uid){
           localStorage.removeItem(SESSION_KEY);
-          setJoined(null);
+          if(!cancelled){
+            setRecoveryError('저장된 학생 정보와 현재 Firebase 로그인 계정이 다릅니다. 다른 학생 정보로 입장하지 않도록 자동 복원을 중단했습니다.');
+            if(['#/classroom','#/newspaper'].includes(classroomPath()))navigateClassroom('#/home');
+          }
+          return;
         }
-      }catch{
-        // A saved UI session never grants data access; retain the login
-        // screen if Firebase cannot confirm the anonymous identity.
-        if(!cancelled)setJoined(null);
+        // The server's own registration is authoritative. Student name and
+        // class are not interchangeable even if browser storage was stale.
+        const verified=await registeredYearClass(saved);
+        if(cancelled)return;
+        if(!verified||verified.name!==saved.name){
+          localStorage.removeItem(SESSION_KEY);
+          setRecoveryError('이 브라우저의 학생 이름이 Firebase 등록 정보와 일치하지 않습니다. 기존 학생 기록을 확인한 뒤 다시 입장해 주세요.');
+          if(['#/classroom','#/newspaper'].includes(classroomPath()))navigateClassroom('#/home');
+          return;
+        }
+        setJoined(verified);
+        if(classroomPath()==='#/home')navigateClassroom('#/classroom');
+      }catch(error:any){
+        if(!cancelled){
+          // Do not silently fall back to another saved student name on network
+          // or permission failures. Keep current identity unverified.
+          setRecoveryError('학생 계정 확인에 실패했습니다. 안전한 재입장을 위해 새로고침하거나 로그인 정보를 확인해 주세요. '+(error?.message||''));
+          if(['#/classroom','#/newspaper'].includes(classroomPath()))navigateClassroom('#/home');
+        }
+      }finally{
+        if(!cancelled)setRestoring(false);
       }
     })();
     return ()=>{cancelled=true;};
@@ -124,6 +152,13 @@ export default function ClassroomEntry(){
     setJoined(null);
     navigateClassroom('#/home');
   };
+  if(restoring&&path!=='#/teacher'){
+    return <main className="min-h-screen grid place-items-center bg-slate-50 p-6">
+      <div role="status" className="rounded-2xl border bg-white p-6 text-sm text-indigo-900">
+        Firebase 학생 계정과 학급 등록 정보를 확인하고 있습니다.
+      </div>
+    </main>;
+  }
   if((path==='#/classroom'||path==='#/newspaper')&&joined){
     return <ClassroomStudentLobby identity={joined}
       showNewspaper={path==='#/newspaper'}
@@ -138,6 +173,9 @@ export default function ClassroomEntry(){
       onExit={leave}/>;
   }
   return <>
+    {recoveryError&&<div role="alert" className="mx-auto mt-3 max-w-3xl rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+      {recoveryError}
+    </div>}
     <App onClassroomJoin={async entry=>{
       const auth=getAuth(preLobbyStudentApp());
       await auth.authStateReady();
