@@ -217,7 +217,7 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
           {busy?'입장 확인 중…':'해당 신문사 입장'}
         </button>
       </form>}
-      <p className="text-xs text-slate-500">학교·학년·반·이름 입력만으로 재학생 여부가 증명되지는 않습니다. 교사 승인 전에는 다른 학생의 명단이나 신문 자료에 접근할 수 없습니다.</p>
+      <p className="text-xs text-slate-500">7일간 학생의 학급 접속 정보는 유지되지만, 신문사 입장에는 매번 4자리 코드가 필요합니다. 코드는 실수로 다른 신문사에 들어가는 것을 줄여 주지만 개인 비밀번호처럼 강한 본인 인증은 아닙니다. 공용 기기에서는 사용 후 ‘학교·학급 다시 선택’을 눌러 학생 계정에서 나가세요.</p>
       <button type="button" onClick={onExit} className="rounded-lg border px-3 py-2 text-xs">학교·학급 다시 선택</button>
     </div>
   </main>;
