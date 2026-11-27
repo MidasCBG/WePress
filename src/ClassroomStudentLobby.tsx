@@ -168,7 +168,7 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
   };
   const leavePaper=async()=>{
     if(!student||busy)return;
-    if(!window.confirm('현재 신문사에서 나와 다른 신문사 코드를 입력하시겠습니까?\\n\\n'+
+    if(!window.confirm('현재 신문사에서 나와 다른 신문사 코드를 입력하시겠습니까?\n\n'+
       '작성한 기사와 사진은 삭제되지 않지만 이전 신문사 접근이 끊깁니다. 필요한 경우 선생님께 다시 배정을 요청할 수 있습니다.'))return;
     setBusy(true);setError('');setNotice('');
     try{
