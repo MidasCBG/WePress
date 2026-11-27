@@ -1734,7 +1734,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
             {connection.projectId} · {connection.status==='READY'?'저장 공간 연결됨':'보안 설정 확인 필요'}
           </p>}
         </div>
-        <button type="button" onClick={()=>{setWizardStep(!connection?0:firestoreCheck==='ready'?3:2);setStepDirection('next');setOpen(true);}}
+        <button type="button" onClick={()=>{setWizardStep(!connection?0:firestoreCheck==='ready'?3:1);setStepDirection('next');setOpen(true);}}
           className="rounded-xl px-4 py-2.5 bg-indigo-900 text-white font-bold text-xs">
           {connection?'개인 Firebase 설정 열기':'개인 Firebase 설정 시작'}
         </button>
