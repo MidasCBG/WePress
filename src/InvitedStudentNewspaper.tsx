@@ -724,6 +724,12 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             {editorNotice&&<p role="status" className="text-xs text-emerald-900">{editorNotice}</p>}
             {editorError&&<p role="alert" className="text-xs text-red-800">{editorError}</p>}
           </section>}
+          {editorRevision?.status==='OPEN'&&reporterLocked&&!isEditor&&
+            <div role="alert" className="rounded-xl border border-amber-400 bg-amber-50 p-3 space-y-1">
+              <p className="text-xs font-bold text-amber-950">편집장이 요청한 기사 수정 사항</p>
+              <p className="text-xs whitespace-pre-wrap text-amber-900">{editorRevision.message}</p>
+              <p className="text-xs text-amber-900">수정 허가를 요청하고 승인을 받으면 기사 작성 화면이 다시 열립니다.</p>
+            </div>}
           {ctx&&submitted&&!isEditor&&!published&&!publicationRequested&&!revoked&&
             <section className="rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-3">
               <h3 className="font-extrabold text-sm text-amber-950">내 기사 수정 허가 요청</h3>
