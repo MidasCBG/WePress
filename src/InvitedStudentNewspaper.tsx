@@ -149,7 +149,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
     if(!ctx||!isEditor||!accessReady||revoked)return;
     return watchArticleUnlockRequests(ctx,setPendingUnlocks,
       e=>setEditorError('기자 수정 요청 목록 확인 실패: '+e.message));
-  },[ctx?.uid,ctx?.paperId,ctx?.link.teacherUid,isEditor,accessReady,revoked]);
+  },[ctx?.uid,ctx?.paperId,ctx?.link.teacherUid,assignment?.editorUid,accessReady,revoked]);
   useEffect(()=>{
     if(!hydrated||!ctx||published||publicationRequested)return;
     if(unlockRequest?.status==='APPROVED'){
