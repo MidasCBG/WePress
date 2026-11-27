@@ -85,27 +85,44 @@ export function studentLobbyRef(student:ClassStudent){
 export function studentAccessRef(student:ClassStudent){
   return doc(student.db,'teachers',student.route.teacherUid,'studentAccess',student.uid);
 }
+/** The 7-day classroom login does not unlock a newspaper.
+ * A fresh four-digit code must be verified against the current Firebase
+ * newspaper-code mapping and the student's own current assignment.
+ */
 export async function enterGroupNewspaper(student:ClassStudent,code:string):Promise<string>{
   if(!/^[0-9]{4}$/.test(code))throw Error('신문사 코드는 숫자 4자리입니다.');
-  const lobby=await getDocFromServer(studentLobbyRef(student));
-  if(!lobby.exists()||lobby.data().status==='BLOCKED')
-    throw Error('이 학급에 입장할 수 없습니다.');
+  const read=async<T>(label:string,readFn:()=>Promise<T>):Promise<T>=>{
+    try{return await readFn();}
+    catch(error:any){
+      if(error?.code==='permission-denied')
+        throw Error(label+' 접근 권한이 거부되었습니다. 교사에게 Firebase 보안 규칙과 학생 승인·배정 상태를 확인해 달라고 요청하세요.');
+      throw Error(label+' 확인 실패: '+(error?.message||'네트워크 또는 인증 상태를 확인해 주세요.'));
+    }
+  };
+  const lobby=await read('학생 학급 승인 정보',()=>getDocFromServer(studentLobbyRef(student)));
+  if(!lobby.exists()||lobby.data().status!=='APPROVED')
+    throw Error('선생님의 학급 입장 승인을 먼저 받아야 신문사에 들어갈 수 있습니다.');
   const linkRef=doc(student.db,'teachers',student.route.teacherUid,'newspaperCodes',code);
-  const link=await getDocFromServer(linkRef);
+  const link=await read('4자리 신문사 코드',()=>getDocFromServer(linkRef));
   if(!link.exists()||link.data().classFolderId!==classFolderId(student.route))
-    throw Error('이 학급의 신문사 코드가 아닙니다.');
+    throw Error('이 학급에서 사용할 수 있는 신문사 코드가 아닙니다. 선생님께 현재 코드를 확인해 주세요.');
   const paperId=String(link.data().newspaperId||'');
-  if(!paperId)throw Error('신문사 코드를 찾지 못했습니다.');
+  if(!paperId)throw Error('이 코드에 연결된 신문사가 없습니다. 선생님께 확인해 주세요.');
   const accessRef=studentAccessRef(student);
-  const existing=await getDocFromServer(accessRef);
+  const existing=await read('기존 신문사 배정 정보',()=>getDocFromServer(accessRef));
   if(existing.exists()){
-    if(existing.data().active!==true||existing.data().newspaperId!==paperId)
-      throw Error('이미 다른 신문사에 배정되었거나 교사가 접속을 종료했습니다.');
+    if(existing.data().active!==true)
+      throw Error('선생님이 기존 신문사 접근을 종료했습니다. 새로운 신문사 배정을 요청해 주세요.');
+    if(existing.data().newspaperId!==paperId)
+      throw Error('이 학생은 이미 다른 신문사에 배정되어 있습니다. 선생님께 배정 변경을 요청해 주세요.');
+    const expiresAt=existing.data().expiresAt;
+    if(typeof expiresAt?.toMillis==='function'&&expiresAt.toMillis()<=Date.now())
+      throw Error('이전 신문사 입장 권한이 만료되었습니다. 선생님께 접근 기간 연장을 요청해 주세요.');
   }else{
-    await setDoc(accessRef,{
+    await read('새 신문사 배정',()=>setDoc(accessRef,{
       newspaperId:paperId,code,classFolderId:classFolderId(student.route),
       active:true,expiresAt:Timestamp.fromMillis(Date.now()+30*86400000)
-    });
+    }));
   }
   return paperId;
 }
