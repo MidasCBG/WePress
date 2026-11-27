@@ -1460,7 +1460,7 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast, onClassroo
                 <label className="block text-xs font-semibold text-slate-600">교사 성함</label>
                 <input type="text" value={userName} onChange={e=>setUserName(e.target.value)}
                   placeholder="예: 홍길동 선생님" className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"/>
-                <p className="text-xs text-slate-500">신문사 생성은 로그인 후 개인 Firebase 작업실에서 학년도·학급을 선택해 진행합니다. 이전 시험 신문사·원고는 가져오지 않습니다.</p>
+                <p className="text-xs text-slate-500">신문사 생성은 교사 로그인 후 개인 Firebase 작업실에서 학년도·학급을 선택해 진행합니다.</p>
               </div>
               <div className="pt-3 border-t border-slate-100 space-y-3">
                 <p className="text-xs font-semibold text-emerald-800">Google 교사 계정 인증 완료 · {googleUser.email}</p>
@@ -2135,7 +2135,7 @@ function TeacherWorkspace({ session, db, setDb, showToast }) {
     <div className="max-w-7xl mx-auto w-full px-4 py-8 space-y-6">
       <div className="rounded-2xl bg-white border border-slate-200 p-5 space-y-2">
         <h1 className="text-2xl font-extrabold text-slate-900">{session.name}의 신문 제작실</h1>
-        <p className="text-sm text-slate-600">개인 Firebase 연결을 확인하고 학년도·학급 보관함을 만든 뒤 신문사를 발급하세요. 이전 시험 신문사와 기사는 이동하지 않습니다.</p>
+        <p className="text-sm text-slate-600">개인 Firebase 저장 공간을 연결하고 학년도·학급 보관함에서 신문사를 생성·관리하세요.</p>
       </div>
       <TeacherFirebaseSetup session={session} showToast={showToast} onStorageChanged={refreshPersonalStorage}/>
       <PersonalNewspapersPanel key={storageRevision} session={session} showToast={showToast}/>
