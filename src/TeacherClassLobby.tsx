@@ -4,7 +4,7 @@ import {connectTeacherFirestore,createPersonalNewspapers,type ClassFolder,type P
 import {getFirebaseConnection} from './lib/firebaseProvisioning';
 import {classFolderId,type LobbyEntry} from './lib/classroomDirectory';
 import {conflictsWithExistingStudent,visibleRoomMembers} from './lib/roomStudentIdentity';
-import {publishTeacherRoom,watchRoomStudents,approveRoomStudents,blockRoomStudent,
+import {publishTeacherRoom,watchRoomStudents,approveRoomStudents,replaceApprovedRoomStudent,blockRoomStudent,
  type TeacherRoom,type RoomStudent} from './lib/teacherRoomDirectory';
 
 
@@ -179,6 +179,45 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
     }catch(e:any){setProblem('학생 승인 실패: '+e.message);}
     finally{setBusy(false);}
   };
+  const replaceDuplicate=async(row:RoomStudent)=>{
+    if(!room||busy||row.status!=='WAITING')return;
+    const approved=conflictsWithExistingStudent(preRows,row)
+      .filter(item=>item.status==='APPROVED');
+    if(approved.length!==1){
+      setProblem('기존 승인 계정을 한 명만 특정할 수 없습니다. 명단과 학생 신원을 직접 확인해 주세요.');
+      return;
+    }
+    const old=approved[0];
+    if(!window.confirm(
+      row.name+' 학생을 직접 확인하셨습니까?\\n\\n'+
+      '기존 로그인 계정은 차단하고 새 계정을 승인합니다. 기존 기사·사진·편집장 권한은 자동으로 새 계정에 옮겨지지 않으며 교사 보관 자료로 남습니다.\\n\\n'+
+      '모둠 4자리 코드와 동일한 이름만으로는 학생 본인인지 증명할 수 없습니다. 확인하셨다면 계속하세요.'
+    ))return;
+    setBusy(true);setProblem('');
+    try{
+      await replaceApprovedRoomStudent({
+        schoolId:session.schoolId,grade:folder.grade,classNum:folder.classNum,year:folder.year
+      },room,old.uid,row.uid);
+      // Revoke the old personal-project UID immediately in addition to the
+      // teacher's BLOCKED mirror. The new student creates their own personal
+      // record after the central APPROVED listener updates.
+      if(old.personalUid){
+        const ctx=await connect();
+        const oldRef=doc(ctx.db,'teachers',ctx.uid,'classLobbies',folder.id,'students',old.personalUid);
+        const oldRecord=await getDoc(oldRef);
+        const oldAccess=doc(ctx.db,'teachers',ctx.uid,'studentAccess',old.personalUid);
+        const oldAccessSnap=await getDoc(oldAccess);
+        const batch=writeBatch(ctx.db);
+        if(oldRecord.exists())batch.update(oldRef,{status:'BLOCKED'});
+        if(oldAccessSnap.exists())batch.update(oldAccess,{active:false});
+        if(oldRecord.exists()||oldAccessSnap.exists())await batch.commit();
+      }
+      showToast(row.name+' 학생의 새 계정 입장을 승인했습니다. 기존 계정은 차단했으며 기존 자료는 보존됩니다.','success');
+    }catch(e:any){
+      setProblem('계정 재승인 처리 확인 필요: '+(e?.message||'처리 실패')+
+        '. 중앙 대기실 승인 여부와 기존 학생 접근 차단 여부를 다시 확인해 주세요.');
+    }finally{setBusy(false);}
+  };
   const blockPre=async(row:RoomStudent)=>{
     if(!window.confirm(row.name+' 학생의 학급 입장을 차단하시겠습니까?'))return;
     setBusy(true);setProblem('');
@@ -298,10 +337,14 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
       {repeatedWaiting.length>0&&<div role="alert"
         className="rounded-lg border border-amber-300 bg-white px-3 py-3 space-y-2">
         <p className="font-bold text-xs text-amber-950">동일 이름의 재입장 요청 {repeatedWaiting.length}건 · 기존 승인 학생과 분리 보관</p>
-        <p className="text-xs text-amber-900">같은 이름과 모둠 공통 4자리 코드만으로 동일인임을 확인할 수 없습니다. 새 요청은 승인하지 않았고 기존 학생의 원고·권한은 그대로 보존됩니다. 기존 브라우저 인증으로 재입장하도록 안내하거나 직접 신원을 확인하세요.</p>
+        <p className="text-xs text-amber-900">같은 이름과 모둠 공통 4자리 코드만으로 동일인임을 확인할 수 없습니다. 새 요청은 승인하지 않았고 기존 학생의 원고·권한은 그대로 보존됩니다. 기존 브라우저 인증으로 재입장하거나, 교사가 동일인임을 직접 확인한 뒤 '본인 확인 후 새 계정 승인'을 사용할 수 있습니다. 후자의 경우 이전 기사 및 편집장 권한은 새 계정으로 자동 이전되지 않고 보존됩니다.</p>
         <div className="flex flex-wrap gap-2">
           {repeatedWaiting.map(row=><div key={row.uid} className="flex items-center gap-2">
             <span className="text-xs font-semibold">{row.name}{room?.scope==='GRADE'?' ('+row.classNum+'반)':''}</span>
+            <button type="button" disabled={busy} onClick={()=>void replaceDuplicate(row)}
+              className="rounded border border-emerald-300 bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-900">
+              본인 확인 후 새 계정 승인
+            </button>
             <button type="button" disabled={busy} onClick={()=>void blockPre(row)}
               className="rounded border border-rose-300 px-2 py-1 text-xs text-rose-800">중복 입장 요청 차단</button>
           </div>)}
