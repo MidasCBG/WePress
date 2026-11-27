@@ -142,6 +142,18 @@ export async function saveMyPersonalArticle(ctx:StudentPersonalContext,values:{
     if(currentRevision!==expectedRevision){
       throw Error('다른 화면에서 원고가 변경되었습니다. 작성한 내용은 기기에 보관하고 최신 원고를 확인해 주세요.');
     }
+    // A submitted article stays immutable until the current editor approves
+    // the reporter's request. Resubmission consumes that approval atomically.
+    if(snapshot.exists()&&snapshot.data().submitted===true){
+      if(values.submitted!==true)
+        throw Error('제출 완료된 기사는 편집장 허가 후 다시 제출할 수 있습니다. 임시 수정본은 기기에 보관해 주세요.');
+      const permissionRef=doc(ctx.db,'teachers',ctx.link.teacherUid,
+        'newspapers',ctx.paperId,'articleUnlockRequests',ctx.uid);
+      const approval=await transaction.get(permissionRef);
+      if(!approval.exists()||approval.data().status!=='APPROVED')
+        throw Error('기사 수정에 대한 편집장의 승인이 필요합니다.');
+      transaction.update(permissionRef,{status:'CLOSED',closedAt:serverTimestamp()});
+    }
     transaction.set(ref,{
       authorUid:ctx.uid,title,subtitle,content:values.content,
       submitted:values.submitted===true,updatedAt:serverTimestamp(),
