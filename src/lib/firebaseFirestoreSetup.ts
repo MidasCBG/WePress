@@ -883,7 +883,7 @@ export async function verifyPersonalGoogleAuthProvider(args:{
     await connectTeacherFirestore(args.connection,args.googleIdToken,args.email);
   }catch(error){
     const message=error instanceof Error?error.message:String(error);
-    if(/id_token is not allowed|audience.*not authorized|Invalid Idp Response|auth\\/invalid-credential/i.test(message)){
+    if(/id_token is not allowed|audience.*not authorized|Invalid Idp Response|auth\/invalid-credential/i.test(message)){
       throw Error('GOOGLE_OAUTH_CLIENT_NOT_ALLOWED: Google 로그인은 켜져 있지만 WePress OAuth 클라이언트 ID가 이 Firebase 프로젝트에서 허용되지 않았습니다. Firebase 콘솔 → Authentication → 로그인 방법 → Google을 눌러 [외부 프로젝트의 클라이언트 ID 허용 목록]을 펼치고 WePress 클라이언트 ID '+args.clientId+' 를 추가해 저장하세요. 그다음 이 단계에서 다시 확인해 주세요. 원본 오류: '+message);
     }
     throw Error('FIREBASE_TEACHER_SIGNIN_FAILED: Firebase에 교사 계정으로 실제 로그인하지 못했습니다. Google 제공업체의 외부 클라이언트 ID 허용 목록과 인증된 계정을 확인해 주세요. 세부 오류: '+message);
