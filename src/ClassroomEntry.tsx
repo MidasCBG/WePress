@@ -6,6 +6,7 @@ import {preLobbyStudentApp} from './lib/firebaseClassDirectory';
 import ClassroomStudentLobby from './ClassroomStudentLobby';
 import {enterYearClass,registeredYearClass,type YearClassIdentity} from './lib/teacherRoomDirectory';
 import {currentSchoolYear} from './lib/teacherRecentClasses';
+import {canRestoreStudent} from './lib/studentSessionGuards';
 
 const SESSION_KEY='wepress-classroom-view-v2';
 const TAB_IDENTITY_KEY='wepress-student-tab-uid-v1';
@@ -94,7 +95,7 @@ export default function ClassroomEntry(){
         // class are not interchangeable even if browser storage was stale.
         const verified=await registeredYearClass(saved);
         if(cancelled)return;
-        if(!verified||verified.name!==saved.name){
+        if(!canRestoreStudent(saved,auth.currentUser.uid,bound,verified)){
           localStorage.removeItem(SESSION_KEY);
           setRecoveryError('이 브라우저의 학생 이름이 Firebase 등록 정보와 일치하지 않습니다. 기존 학생 기록을 확인한 뒤 다시 입장해 주세요.');
           if(['#/classroom','#/newspaper'].includes(classroomPath()))navigateClassroom('#/home');
