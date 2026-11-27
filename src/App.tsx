@@ -1956,7 +1956,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
                 className="rounded-lg border border-amber-500 bg-white px-3 py-2 text-xs font-bold text-amber-950">
                 2단계로 이동하여 설정 확인 →
               </button></div>
-            </div>
+            </div>}
           </div></div>}
               {wizardStep===3&&<div className="space-y-4">
                 <h3 className="font-extrabold text-sm text-slate-900">4 · 학급 보관함 관리</h3>
