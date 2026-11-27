@@ -7,7 +7,7 @@ import {getAuth,GoogleAuthProvider,signInWithCredential} from 'firebase/auth';
 import {collection,doc,getDocFromServer,getDocs,getFirestore,onSnapshot,runTransaction,
   serverTimestamp,setDoc,updateDoc,writeBatch} from 'firebase/firestore';
 import {directoryApp,directoryId,preLobbyStudentApp,type ClassroomRoute} from './firebaseClassDirectory';
-import {conflictsWithExistingStudent} from './roomStudentIdentity';
+import {conflictsWithExistingStudent,visibleRoomMembers} from './roomStudentIdentity';
 export type TeacherRoomScope='CLASS'|'GRADE';
 export type TeacherRoom={
   id:string;ownerUid:string;teacherName:string;teacherType:string;
@@ -142,8 +142,7 @@ export function watchRoomStudents(identity:Pick<YearClassIdentity,'schoolId'|'gr
   room:TeacherRoom,update:(rows:RoomStudent[])=>void,error:(error:Error)=>void){
   const db=getFirestore(directoryApp());
   return onSnapshot(collection(db,...path(identity,room.scope),'rooms',room.ownerUid,'students'),
-    snap=>update(snap.docs.map(d=>({uid:d.id,...d.data()} as RoomStudent))
-      .filter(row=>row.status!=='LEFT'&&row.status!=='BLOCKED')
+    snap=>update(visibleRoomMembers(snap.docs.map(d=>({uid:d.id,...d.data()} as RoomStudent)))
       .sort((a,b)=>a.name.localeCompare(b.name,'ko'))),error);
 }
 export async function approveRoomStudents(identity:Pick<YearClassIdentity,'schoolId'|'grade'|'classNum'|'year'>,
