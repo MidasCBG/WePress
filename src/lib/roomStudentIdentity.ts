@@ -10,3 +10,11 @@ export function conflictsWithExistingStudent(
   return records.filter(other=>other.uid!==candidate.uid&&
     other.status!=='LEFT'&&other.status!=='BLOCKED'&&key(other)===key(candidate));
 }
+
+/** A roster is a list of current memberships, not a permanent audit log.
+ * Leaving or being blocked preserves documents and reporter work while
+ * removing that UID from the teacher's active waiting-room display.
+ */
+export function visibleRoomMembers<T extends {status:string}>(records:T[]):T[]{
+  return records.filter(row=>row.status!=='LEFT'&&row.status!=='BLOCKED');
+}
