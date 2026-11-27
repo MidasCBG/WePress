@@ -4,7 +4,7 @@ import {getApps} from 'firebase/app';
 import {getAuth,signOut,signInAnonymously} from 'firebase/auth';
 import {preLobbyStudentApp} from './lib/firebaseClassDirectory';
 import ClassroomStudentLobby from './ClassroomStudentLobby';
-import {enterYearClass,type YearClassIdentity} from './lib/teacherRoomDirectory';
+import {enterYearClass,registeredYearClass,type YearClassIdentity} from './lib/teacherRoomDirectory';
 import {currentSchoolYear} from './lib/teacherRecentClasses';
 
 const SESSION_KEY='wepress-classroom-view-v2';
@@ -38,11 +38,33 @@ function restoreClass():YearClassIdentity|null{
 export default function ClassroomEntry(){
   const [path,setPath]=useState(classroomPath);
   const [joined,setJoined]=useState<YearClassIdentity|null>(restoreClass);
+  const [conflict,setConflict]=useState<{registered:YearClassIdentity;requested:YearClassIdentity}|null>(null);
+  const [switching,setSwitching]=useState(false);
+  const [switchError,setSwitchError]=useState('');
   // Reopening the site's normal URL within seven days restores the student's
   // waiting room without forcing another school/name/code entry. Direct
   // teacher URLs (#/teacher) are never redirected.
   useEffect(()=>{
-    if(joined&&classroomPath()==='#/home')navigateClassroom('#/classroom');
+    if(!joined||classroomPath()!=='#/home')return;
+    let cancelled=false;
+    void (async()=>{
+      try{
+        const auth=getAuth(preLobbyStudentApp());
+        await auth.authStateReady();
+        if(cancelled)return;
+        if(auth.currentUser?.isAnonymous&&auth.currentUser.uid===joined.uid){
+          navigateClassroom('#/classroom');
+        }else{
+          localStorage.removeItem(SESSION_KEY);
+          setJoined(null);
+        }
+      }catch{
+        // A saved UI session never grants data access; retain the login
+        // screen if Firebase cannot confirm the anonymous identity.
+        if(!cancelled)setJoined(null);
+      }
+    })();
+    return ()=>{cancelled=true;};
   },[]);
   useEffect(()=>{
     const sync=()=>setPath(classroomPath());
@@ -55,6 +77,38 @@ export default function ClassroomEntry(){
       window.removeEventListener('wepress:navigate',sync);
     };
   },[]);
+  const completeJoin=async(identity:YearClassIdentity)=>{
+    await enterYearClass(identity);
+    localStorage.setItem(SESSION_KEY,JSON.stringify({
+      identity,expiresAt:Date.now()+SEVEN_DAYS
+    }));
+    setJoined(identity);
+    setConflict(null);setSwitchError('');
+    navigateClassroom('#/classroom');
+  };
+  const resumeRegistered=async()=>{
+    if(!conflict||switching)return;
+    setSwitching(true);setSwitchError('');
+    try{await completeJoin(conflict.registered);}
+    catch(e:any){setSwitchError(e?.message||'기존 학생 입장을 이어가지 못했습니다.');}
+    finally{setSwitching(false);}
+  };
+  const startNewStudent=async()=>{
+    if(!conflict||switching)return;
+    if(!window.confirm(
+      '이 브라우저의 기존 익명 학생 인증을 종료하고 새로운 학생으로 시작합니다. 기존 학생의 기사·배정은 삭제되지 않지만, 이 브라우저에서 이전 계정으로 다시 접속하지 못할 수 있습니다. 기존 학생이 이어서 작업해야 한다면 취소하고 별도 브라우저 프로필을 사용하세요. 계속하시겠습니까?'
+    ))return;
+    setSwitching(true);setSwitchError('');
+    try{
+      const auth=getAuth(preLobbyStudentApp());
+      await signOut(auth);
+      localStorage.removeItem(SESSION_KEY);
+      const newUser=(await signInAnonymously(auth)).user;
+      await completeJoin({...conflict.requested,uid:newUser.uid});
+    }catch(e:any){
+      setSwitchError(e?.message||'새 학생으로 입장하지 못했습니다. 다시 시도해 주세요.');
+    }finally{setSwitching(false);}
+  };
   const leave=async()=>{
     // Explicitly leaving (unlike closing the browser) ends the saved identity.
     // Shared Chromebooks can then be used by another student of the same class.
@@ -79,16 +133,45 @@ export default function ClassroomEntry(){
       }}
       onExit={leave}/>;
   }
-  return <App onClassroomJoin={async entry=>{
-    const auth=getAuth(preLobbyStudentApp());
-    await auth.authStateReady();
-    const user=auth.currentUser?.isAnonymous?auth.currentUser:(await signInAnonymously(auth)).user;
-    const identity:YearClassIdentity={...entry,year:currentSchoolYear(),uid:user.uid};
-    await enterYearClass(identity);
-    localStorage.setItem(SESSION_KEY,JSON.stringify({
-      identity,expiresAt:Date.now()+SEVEN_DAYS
-    }));
-    setJoined(identity);
-    navigateClassroom('#/classroom');
-  }}/>;
+  return <>
+    <App onClassroomJoin={async entry=>{
+      const auth=getAuth(preLobbyStudentApp());
+      await auth.authStateReady();
+      const user=auth.currentUser?.isAnonymous?auth.currentUser:(await signInAnonymously(auth)).user;
+      const identity:YearClassIdentity={...entry,year:currentSchoolYear(),uid:user.uid};
+      const previous=await registeredYearClass(identity);
+      if(previous&&previous.name!==identity.name){
+        setSwitchError('');
+        setConflict({registered:previous,requested:identity});
+        return;
+      }
+      await completeJoin(identity);
+    }}/>
+    {conflict&&<div role="dialog" aria-modal="true" aria-labelledby="wepress-reentry-title"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/70 p-4">
+      <div className="w-full max-w-lg rounded-2xl bg-white p-5 sm:p-7 shadow-2xl space-y-4">
+        <h2 id="wepress-reentry-title" className="text-lg font-extrabold text-indigo-950">이 브라우저에 기존 학생 기록이 있습니다</h2>
+        <p className="text-sm text-slate-700">브라우저를 닫아도 학생의 익명 로그인은 남을 수 있습니다. 기존 기사를 안전하게 이어서 작업하려면 등록된 학생 계정으로 들어가야 합니다.</p>
+        <div className="rounded-xl bg-indigo-50 p-4 space-y-2 text-sm">
+          <p><strong>기존에 등록된 학생:</strong> {conflict.registered.name}</p>
+          <p><strong>지금 입력한 학생:</strong> {conflict.requested.name}</p>
+          <p className="text-xs text-slate-600">{conflict.registered.year}학년도 {conflict.registered.grade}학년 {conflict.registered.classNum}반</p>
+        </div>
+        <p className="text-xs text-amber-900">이름을 바꾸는 것만으로 다른 학생의 기존 기사나 편집장 권한을 사용할 수는 없습니다. 다른 학생이 같은 기기를 사용할 때는 별도의 브라우저 프로필을 이용하는 것이 가장 안전합니다.</p>
+        {switchError&&<p role="alert" className="rounded-lg bg-red-50 p-2 text-xs text-red-800">{switchError}</p>}
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={switching} onClick={()=>void resumeRegistered()}
+            className="rounded-lg bg-indigo-900 px-4 py-2 text-sm font-bold text-white disabled:opacity-40">
+            {conflict.registered.name} 학생으로 이어하기
+          </button>
+          <button type="button" disabled={switching} onClick={()=>void startNewStudent()}
+            className="rounded-lg border border-amber-400 px-4 py-2 text-sm font-bold text-amber-900 disabled:opacity-40">
+            {conflict.requested.name} 학생으로 새로 시작
+          </button>
+          <button type="button" disabled={switching} onClick={()=>{setConflict(null);setSwitchError('');}}
+            className="rounded-lg border px-4 py-2 text-sm">취소</button>
+        </div>
+      </div>
+    </div>}
+  </>;
 }
