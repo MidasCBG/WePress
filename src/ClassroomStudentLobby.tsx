@@ -143,6 +143,26 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
   },[student?.uid,student?.route.projectId,student?.route.teacherUid]);
 
   const approved=preMember?.status==='APPROVED'&&lobby?.status==='APPROVED';
+  const exitClassroom=async()=>{
+    if(busy||switchingRef.current)return;
+    setBusy(true);setError('');
+    try{
+      // Explicitly leaving is not the same as closing the browser. Mark
+      // both rosters LEFT BEFORE signing out, otherwise the old anonymous
+      // records accumulate in the teacher's waiting room indefinitely.
+      if(student){
+        const personalRef=studentLobbyRef(student);
+        const current=await getDocFromServer(personalRef);
+        if(current.exists()&&['WAITING','APPROVED'].includes(String(current.data().status)))
+          await updateDoc(personalRef,{status:'LEFT'});
+      }
+      if(selectedRoom)await leaveTeacherRoom(identity,selectedRoom);
+      onExit();
+    }catch(e:any){
+      setError('학급 퇴장 처리에 실패했습니다. 계정을 보존했습니다. 다시 시도해 주세요. '+(e?.message||''));
+      setBusy(false);
+    }
+  };
   const enter=async(e:React.FormEvent)=>{
     e.preventDefault();
     if(!student||busy||!approved)return;
@@ -228,7 +248,10 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
         </button>
       </form>}
       <p className="text-xs text-slate-500">7일간 학생의 학급 접속 정보는 유지되지만, 신문사 입장에는 매번 4자리 코드가 필요합니다. 코드는 실수로 다른 신문사에 들어가는 것을 줄여 주지만 개인 비밀번호처럼 강한 본인 인증은 아닙니다. 공용 기기에서는 사용 후 ‘학교·학급 다시 선택’을 눌러 학생 계정에서 나가세요.</p>
-      <button type="button" onClick={onExit} className="rounded-lg border px-3 py-2 text-xs">학교·학급 다시 선택</button>
+      <button type="button" disabled={busy} onClick={()=>void exitClassroom()}
+        className="rounded-lg border px-3 py-2 text-xs disabled:opacity-40">
+        {busy?'학급 퇴장 처리 중…':'학급에서 나가기 · 학교·학급 다시 선택'}
+      </button>
     </div>
   </main>;
 }
