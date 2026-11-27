@@ -4,7 +4,7 @@
  * teacher can see/approve their per-room membership. No heartbeat writes.
  * Articles, photos and newspaper designs never live in this directory. */
 import {getAuth,GoogleAuthProvider,signInWithCredential} from 'firebase/auth';
-import {collection,doc,getDocFromServer,getFirestore,onSnapshot,runTransaction,
+import {collection,doc,getDocFromServer,getDocs,getFirestore,onSnapshot,runTransaction,
   serverTimestamp,setDoc,updateDoc,writeBatch} from 'firebase/firestore';
 import {directoryApp,directoryId,preLobbyStudentApp,type ClassroomRoute} from './firebaseClassDirectory';
 export type TeacherRoomScope='CLASS'|'GRADE';
@@ -148,7 +148,16 @@ export function watchRoomStudents(identity:Pick<YearClassIdentity,'schoolId'|'gr
 export async function approveRoomStudents(identity:Pick<YearClassIdentity,'schoolId'|'grade'|'classNum'|'year'>,
   room:TeacherRoom,rows:RoomStudent[]){
   const db=getFirestore(directoryApp());
+  const pathToStudents=collection(db,...path(identity,room.scope),'rooms',room.ownerUid,'students');
+  const current=(await getDocs(pathToStudents)).docs.map(entry=>({uid:entry.id,...entry.data()} as RoomStudent));
   const pending=rows.filter(row=>row.status==='WAITING');
+  const key=(row:RoomStudent)=>row.classNum+':'+row.name.trim();
+  for(const row of pending){
+    const matches=current.filter(other=>other.uid!==row.uid&&
+      other.status!=='LEFT'&&other.status!=='BLOCKED'&&key(other)===key(row));
+    if(matches.length||pending.some(other=>other.uid!==row.uid&&key(other)===key(row)))
+      throw Error(row.name+' 학생의 동일 이름 입장 기록이 이미 있습니다. 기존 학생 확인 없이 중복 승인할 수 없습니다.');
+  }
   for(let i=0;i<pending.length;i+=400){
     const batch=writeBatch(db);
     for(const item of pending.slice(i,i+400)){
