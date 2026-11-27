@@ -12,7 +12,7 @@ import {LIVE_API_ENABLED, requestWePress} from './lib/wepressApi';
 import {getFirebaseConnection, saveFirebaseConnection, startTeacherFirebaseSetup, connectExistingTeacherFirebase} from './lib/firebaseProvisioning';
 import {storeConnectionInDrive, restoreConnectionFromDrive} from './lib/firebaseConnectionDrive';
 import {connectTeacherFirestore, listPersonalNewspapers, verifyPersonalFirestoreWrites} from './lib/personalFirestore';
-import {preparePersonalFirestore} from './lib/firebaseFirestoreSetup';
+import {preparePersonalFirestore,verifyPersonalGoogleAuthProvider} from './lib/firebaseFirestoreSetup';
 import PersonalClassFolders, {StorageTip} from './PersonalClassFolders';
 import PersonalNewspapersPanel from './PersonalNewspapersPanel';
 import ClassNumberSelect,{isValidClassNumber} from './ClassNumberSelect';
@@ -1556,6 +1556,9 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
     catch{return false;}
   });
   const [driveBusy,setDriveBusy] = useState(false);
+  const [providerChecking,setProviderChecking] = useState(false);
+  const [providerReady,setProviderReady] = useState(false);
+  const [providerMessage,setProviderMessage] = useState('');
   const [firestoreCheck,setFirestoreCheck] = useState(()=>{
     const connection=getFirebaseConnection(session.userId);
     if(!connection||connection.status!=='READY')return 'idle';
@@ -1565,9 +1568,12 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
   });
   const [firestoreMessage,setFirestoreMessage] = useState('');
   const [preparingFirestore,setPreparingFirestore] = useState(false);
-  const isWorking=busy||driveBusy||preparingFirestore;
+  const isWorking=busy||driveBusy||preparingFirestore||providerChecking;
   const setStep=(next)=>{
     if(next<0||next>3||isWorking)return;
+    if(next>=2&&!providerReady&&firestoreCheck!=='ready'){
+      showToast('2단계에서 Firebase Google 로그인 제공업체 설정을 확인해 주세요.','error');return;
+    }
     if(next===3&&firestoreCheck!=='ready'){
       showToast('3단계 보안 규칙 및 저장 확인을 완료해야 학급 보관함을 사용할 수 있습니다.','error');
       return;
@@ -1600,6 +1606,9 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
       return;
     }
     if(preparingFirestore)return;
+    if(!providerReady&&firestoreCheck!=='ready'){
+      showToast('2단계 Google 로그인 사전 확인을 완료해 주세요.','error');setWizardStep(1);return;
+    }
     if(!window.confirm(
       connection.status==='READY'
         ? '승인된 학생만 신문사에 접근하도록 개인 Firebase 보안 규칙을 업데이트합니다. 기존 신문사·기사 데이터는 보존됩니다. Google 관리 권한 승인 후 진행할까요?'
@@ -1622,7 +1631,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
       const ready={...connection,status:'READY'};
       saveFirebaseConnection(ready);
       setConnection(ready);
-      setFirestoreMessage('개인 데이터베이스·승인 전 접근 차단 보안 규칙(V4)·저장 검증 완료');
+      setFirestoreMessage('개인 데이터베이스·학생 승인 보호 보안 규칙(V5)·저장 검증 완료');
       onStorageChanged?.();
       try{
         localStorage.setItem('wepress:firebase-security-v4:'+session.userId+':'+ready.projectId,'verified');
@@ -1662,13 +1671,27 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
         : await connectExistingTeacherFirebase(args);
       setConnection(item);
       onStorageChanged?.();
-      setFirestoreCheck('idle');
+      setFirestoreCheck('idle');setProviderReady(false);setProviderMessage('');
       setSavedOnDrive(false);
       showToast('Firebase 연결 정보를 등록했습니다. 다음으로 개인 Drive에 연결 설정을 보관해 주세요.','success');
     } catch(e) {
       showToast('Firebase 연결 확인: '+(e.message||'Google API 요청 실패'),'error');
       setProgress('작업이 일부 완료됐을 수 있습니다. 프로젝트 ID를 확인하고 [기존 프로젝트 연결]을 사용해 재시도할 수 있습니다.');
     } finally {setBusy(false);}
+  };
+  const verifyGoogleProvider=async()=>{
+    if(!connection||providerChecking)return;
+    setProviderChecking(true);setProviderReady(false);setProviderMessage('');
+    setProgress('Firebase Google 로그인 제공업체 확인 중');
+    try{
+      await verifyPersonalGoogleAuthProvider({connection,clientId:GOOGLE_CLIENT_ID,ownerSub:session.userId});
+      setProviderReady(true);
+      setProviderMessage('Google 로그인 제공업체 활성화 확인 완료. 3단계로 진행할 수 있습니다.');
+      setProgress('Google 로그인 제공업체 사전 점검 통과');
+    }catch(e){
+      setProviderMessage(e?.message||'Google 로그인 설정 확인 실패');
+      setProgress('Google 로그인 제공업체 설정을 확인해 주세요.');
+    }finally{setProviderChecking(false);}
   };
   const saveLinkToDrive=async()=>{
     if(!connection)return;
@@ -1690,7 +1713,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
       setConnection(item);
       let verified=false;
       try{verified=localStorage.getItem('wepress:firebase-security-v4:'+session.userId+':'+item.projectId)==='verified';}catch{}
-      setFirestoreCheck(verified?'ready':'idle');
+      setFirestoreCheck(verified?'ready':'idle');setProviderReady(false);setProviderMessage('');
       setSavedOnDrive(true);setProjectId(item.projectId);
       try{localStorage.setItem('wepress:firebase-drive-backed-up:'+session.userId+':'+item.projectId,'yes');}catch{}
       setProgress('개인 Firebase 연결 정보 복원 완료');
@@ -1732,7 +1755,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
             <div className="grid grid-cols-4 gap-1.5 mt-4" role="list" aria-label="설정 진행 상황">
               {steps.map((name,index)=>{
                 const complete=index===0?!!connection:index===1?savedOnDrive:index===2?firestoreCheck==='ready':false;
-                const allowed=index===0||(index<3&&!!connection)||(index===3&&firestoreCheck==='ready');
+                const allowed=index===0||(index===1&&!!connection)||(index===2&&!!connection&&(providerReady||firestoreCheck==='ready'))||(index===3&&firestoreCheck==='ready');
                 return <button key={name} type="button" disabled={!allowed||isWorking}
                   onClick={()=>setStep(index)} role="listitem"
                   aria-current={wizardStep===index?'step':undefined}
@@ -1865,6 +1888,26 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
             </div>
           </div>
                 <p className="mt-3 text-xs text-slate-500">Drive 연결 정보 백업은 다른 기기에서 설정을 복원하기 위한 권장 단계입니다. 나중에 설정할 수 있습니다.</p>
+                <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-3">
+                  <h4 className="text-sm font-extrabold text-amber-950">필수 사전 확인 · Firebase Google 로그인</h4>
+                  <p className="text-xs text-amber-950">새 프로젝트에서는 Google 로그인 제공업체가 아직 활성화되지 않았을 수 있습니다. 3단계에 앞서 이 설정을 확인합니다.</p>
+                  <ol className="list-decimal pl-5 text-xs text-amber-950 space-y-1">
+                    <li>아래 링크로 내 Firebase 프로젝트를 엽니다.</li>
+                    <li>빌드 → Authentication → Sign-in method에서 Google을 선택합니다.</li>
+                    <li>사용 설정을 켜고 프로젝트 지원 이메일을 선택해 저장합니다.</li>
+                    <li>WePress로 돌아와 [Google 로그인 설정 확인]을 눌러 활성화 상태를 검증합니다.</li>
+                  </ol>
+                  {connection&&<a href={'https://console.firebase.google.com/project/'+encodeURIComponent(connection.projectId)+'/authentication/providers'}
+                    target="_blank" rel="noreferrer" className="inline-block text-xs font-bold underline text-indigo-900">
+                    내 Firebase 프로젝트 Google 로그인 설정 열기 ↗
+                  </a>}
+                  <div><button type="button" disabled={!connection||isWorking} onClick={verifyGoogleProvider}
+                    className="rounded-lg bg-amber-800 px-4 py-2.5 text-white text-xs font-extrabold disabled:opacity-40">
+                    {providerChecking?'Google 로그인 확인 중…':'Google 로그인 설정 확인'}
+                  </button></div>
+                  {providerMessage&&<p role="status" className={'text-xs leading-relaxed break-words '+(providerReady?'text-emerald-800':'text-rose-800')}>{providerMessage}</p>}
+                  {!providerReady&&firestoreCheck!=='ready'&&<p className="text-xs font-semibold text-amber-950">Google 로그인 확인 완료 후 다음 단계로 이동할 수 있습니다.</p>}
+                </div>
               </div>}
               {wizardStep===2&&<div><div className="space-y-3">
             <h3 className="font-extrabold text-sm text-slate-900">3 · 저장 공간 준비 및 연결 확인 <StorageTip topic="firestore"/></h3>
@@ -1901,7 +1944,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
                 className="rounded-lg bg-emerald-800 text-white px-4 py-2.5 text-xs font-bold disabled:opacity-40">
                 설정 마치기 ✓
               </button>:
-              <button type="button" disabled={isWorking||(wizardStep===0&&!connection)||(wizardStep===2&&firestoreCheck!=='ready')}
+              <button type="button" disabled={isWorking||(wizardStep===0&&!connection)||(wizardStep===1&&!providerReady&&firestoreCheck!=='ready')||(wizardStep===2&&firestoreCheck!=='ready')}
                 onClick={()=>setStep(wizardStep+1)}
                 className="rounded-lg bg-indigo-900 text-white px-4 py-2.5 text-xs font-bold disabled:opacity-40">
                 {wizardStep===1&&!savedOnDrive?'나중에 연결하고 다음 →':
