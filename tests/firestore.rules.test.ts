@@ -1605,6 +1605,9 @@ test('submitted reporter remains locked until appointed editor approves and revi
   const editorDb=env.authenticatedContext('locked-editor',{firebase:{sign_in_provider:'anonymous'}}).firestore();
   const root=['teachers','teacher-uid-a'] as const;
   const teacher={uid:'teacher-uid-a',projectId,db:owner,user:{uid:'teacher-uid-a'}} as any;
+  await setDoc(doc(owner,...root,'classrooms','2035-g6-c3'),{
+    id:'2035-g6-c3',schoolId:'test-school',year:2035,grade:6,classNum:3
+  });
   const [paper]=await createPersonalNewspapers(teacher,{
     schoolId:'test-school',classFolderId:'2035-g6-c3',teacherName:'Teacher',
     teacherType:'HOMEROOM',grade:6,classNum:3
