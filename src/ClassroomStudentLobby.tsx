@@ -150,13 +150,15 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
       // Explicitly leaving is not the same as closing the browser. Mark
       // both rosters LEFT BEFORE signing out, otherwise the old anonymous
       // records accumulate in the teacher's waiting room indefinitely.
+      // Stop the central approval mirror first; otherwise a teacher's
+      // in-flight sync could restore the personal lobby to APPROVED.
+      if(selectedRoom)await leaveTeacherRoom(identity,selectedRoom);
       if(student){
         const personalRef=studentLobbyRef(student);
         const current=await getDocFromServer(personalRef);
         if(current.exists()&&['WAITING','APPROVED'].includes(String(current.data().status)))
           await updateDoc(personalRef,{status:'LEFT'});
       }
-      if(selectedRoom)await leaveTeacherRoom(identity,selectedRoom);
       onExit();
     }catch(e:any){
       setError('학급 퇴장 처리에 실패했습니다. 계정을 보존했습니다. 다시 시도해 주세요. '+(e?.message||''));
