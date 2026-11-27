@@ -6,7 +6,7 @@
  */
 import { getApps,initializeApp } from 'firebase/app';
 import { getAuth,signInAnonymously,signOut } from 'firebase/auth';
-import { doc,getDocFromServer,getFirestore,setDoc,serverTimestamp,Timestamp } from 'firebase/firestore';
+import { doc,getDocFromServer,getFirestore,setDoc,deleteDoc,serverTimestamp,Timestamp } from 'firebase/firestore';
 import {findClassInFirebase,publishClassToFirebase} from './firebaseClassDirectory';
 import type {StudentPersonalContext} from './personalStudent';
 import type {FirebaseConnection} from './firebaseProvisioning';
@@ -132,6 +132,18 @@ export async function enterGroupNewspaper(student:ClassStudent,code:string):Prom
     }));
   }
   return paperId;
+}
+/** Exit a mistaken group-paper assignment without leaving the classroom.
+ * Only the student's own code-issued access may be removed.
+ * Previously created articles are preserved in their original newspaper.
+ */
+export async function leaveGroupNewspaper(student:ClassStudent):Promise<void>{
+  const ref=studentAccessRef(student);
+  const current=await getDocFromServer(ref);
+  if(!current.exists())return;
+  if(!('code' in current.data())||current.data().classFolderId!==classFolderId(student.route))
+    throw Error('1인 1신문 자동 배정은 학생이 직접 변경할 수 없습니다. 선생님께 배정 해제를 요청해 주세요.');
+  await deleteDoc(ref);
 }
 export function classroomStudentContext(student:ClassStudent,paperId:string):StudentPersonalContext{
   return {
