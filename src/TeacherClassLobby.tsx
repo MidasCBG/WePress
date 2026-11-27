@@ -49,6 +49,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
         collection(ctx.db,'teachers',ctx.uid,'classLobbies',folder.id,'students'),
         snapshot=>{
           currentRoster=snapshot.docs.map(d=>({uid:d.id,...d.data()} as RosterRow))
+            .filter(row=>row.status!=='LEFT'&&row.status!=='BLOCKED')
             .sort((a,b)=>a.name.localeCompare(b.name,'ko'));
           render();
         },
