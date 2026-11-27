@@ -214,7 +214,17 @@ service cloud.firestore {
           && request.resource.data.expiresAt > request.time
           && request.resource.data.expiresAt <= request.time + duration.value(90,'d')
         );
-        allow update, delete: if teacher();
+        allow update: if teacher();
+        // Student may release ONLY their own classroom group-code assignment.
+        // This revokes newspaper access immediately; no articles are deleted.
+        allow delete: if teacher() || (
+          anonymousStudent()
+          && studentUid == request.auth.uid
+          && resource.data.get('code',null) is string
+          && resource.data.get('classFolderId',null) is string
+          && exists(/databases/$(database)/documents/teachers/${uid}/classLobbies/$(resource.data.classFolderId)/students/$(studentUid))
+          && get(/databases/$(database)/documents/teachers/${uid}/classLobbies/$(resource.data.classFolderId)/students/$(studentUid)).data.status == 'APPROVED'
+        );
       }
 
       // Editors may submit a bounded change proposal. Canonical news data remains teacher-only.
