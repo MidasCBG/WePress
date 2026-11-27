@@ -21,13 +21,22 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      - name: Check out the current production version
+      # Serve the validated classroom release at the canonical /WePress/ URL.
+      # The previous production source remains on main for a reversible rollback.
+      - name: Check out the classroom release for the official site
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: release/classroom-2026-11-27
           path: production-src
-      # The test URL is intentionally built from the separate classroom branch.
+      # /WePress/test/ continues to be built from the classroom development branch.
       # Firebase handles class/student/newspaper data; existing Cloudflare Worker handles NEIS school-name lookup only.
+      # Rebuild /WePress/test/ from the latest verified classroom branch; production code stays on main.
+      # Verified staging refresh: approved-student code entry, separated waiting room, and reversible group-paper assignments.
+      # Staging-only refresh: teacher-verified replacement of a duplicate waiting account; no production app change.
+      # Staging-only: hide explicit-logout students from teacher rosters while preserving article records.
+      # Stage-only refresh after validated student UID restoration on every route and tab.
+      # Staging-only refresh: distinguish same-name reentry attempts and suppress expected preapproval permission banners.
+      # Latest approved staging update: require a fresh four-digit code for newspaper reentry; classroom login stays cached for 7 days.
       # Test-only preview: Google-account recent classes, academic years, multi-teacher waiting rooms,
       # four-step Firebase setup, and A4/A3 exports. Production source remains untouched.
       # Student-first teacher rule upgrade uses the corrected Firebase Rules releases.patch request envelope.
@@ -43,12 +52,19 @@ jobs:
       - name: Install production dependencies
         working-directory: production-src
         run: npm install --no-audit --no-fund
-      - name: Build existing production site without modifying its code
+      - name: Build official site from pinned classroom release
         working-directory: production-src
         env:
           VITE_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
           VITE_WEPRESS_API_BASE_URL: ${{ vars.WEPRESS_API_BASE_URL }}
-        run: npm run build
+          VITE_WEPRESS_DIRECTORY_PROJECT_ID: ${{ vars.WEPRESS_DIRECTORY_PROJECT_ID }}
+          VITE_WEPRESS_DIRECTORY_APP_ID: ${{ vars.WEPRESS_DIRECTORY_APP_ID }}
+          VITE_WEPRESS_DIRECTORY_API_KEY: ${{ vars.WEPRESS_DIRECTORY_API_KEY }}
+          VITE_WEPRESS_DIRECTORY_AUTH_DOMAIN: ${{ vars.WEPRESS_DIRECTORY_AUTH_DOMAIN }}
+        run: |
+          npm run build
+          test -s dist/index.html
+          grep -q '/WePress/assets/' dist/index.html
       - name: Install test version dependencies
         working-directory: stage-src
         run: npm install --no-audit --no-fund
@@ -67,7 +83,7 @@ jobs:
           npm run test:class-picker
           npm run test:teacher-profiles
           grep -R -q 'wepress-neis-api\|VITE_WEPRESS_API_BASE_URL' src/lib/schoolLookupFirebase.ts
-      - name: Attach test build without replacing production homepage
+      - name: Attach separate test build while retaining official homepage
         run: |
           mkdir -p production-src/dist/test
           cp -a stage-src/dist/. production-src/dist/test/
