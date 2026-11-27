@@ -2,7 +2,7 @@ import {after,before,test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {initializeTestEnvironment,assertFails,assertSucceeds} from '@firebase/rules-unit-testing';
-import {doc,getDoc,getDocs,collection,setDoc,updateDoc,serverTimestamp} from 'firebase/firestore';
+import {doc,getDoc,getDocs,collection,setDoc,updateDoc,serverTimestamp,writeBatch} from 'firebase/firestore';
 import {canRestoreStudent} from '../src/lib/studentSessionGuards';
 import {conflictsWithExistingStudent,visibleRoomMembers} from '../src/lib/roomStudentIdentity';
 
@@ -245,4 +245,46 @@ test('students leaving or being blocked disappear from teacher waiting roster wi
   assert.deepEqual(visibleRoomMembers(rows.map(row=>row.uid==='left-student'
     ?{...row,status:'WAITING'}:row)).map(row=>row.uid),
     ['approved-student','waiting-student','left-student']);
+});
+
+test('teacher-verified account replacement blocks old directory identity and approves new waiting identity',async()=>{
+  const teacher=env.authenticatedContext('replacement-teacher',{
+    firebase:{sign_in_provider:'google.com'},email_verified:true
+  });
+  const original=env.authenticatedContext('replacement-old',{
+    firebase:{sign_in_provider:'anonymous'}
+  });
+  const arriving=env.authenticatedContext('replacement-new',{
+    firebase:{sign_in_provider:'anonymous'}
+  });
+  const group='B40002-g6-c2-y2026';
+  const base=['classGroups',group,'rooms','replacement-teacher'] as const;
+  const routeForRoom={...route,schoolId:'B40002',schoolName:'샘플학교',
+    folderId:'B40002-2026-g6-c2',teacherUid:'replacement-personal-teacher'};
+  await assertSucceeds(setDoc(doc(teacher.firestore(),...base),{
+    ownerUid:'replacement-teacher',teacherName:'교사',teacherType:'HOMEROOM',
+    scope:'CLASS',route:routeForRoom,active:true,updatedAt:serverTimestamp()
+  }));
+  const oldRef=doc(original.firestore(),...base,'students','replacement-old');
+  const newRef=doc(arriving.firestore(),...base,'students','replacement-new');
+  const member={
+    name:'같은학생',schoolId:'B40002',year:2026,grade:6,classNum:2,
+    status:'WAITING',personalUid:null,createdAt:serverTimestamp()
+  };
+  await assertSucceeds(setDoc(oldRef,member));
+  await assertSucceeds(setDoc(newRef,member));
+  const oldAdmin=doc(teacher.firestore(),...base,'students','replacement-old');
+  const newAdmin=doc(teacher.firestore(),...base,'students','replacement-new');
+  await assertSucceeds(updateDoc(oldAdmin,{status:'APPROVED'}));
+  // A newly signed-in student cannot approve themselves or take over the old UID.
+  await assertFails(updateDoc(newRef,{status:'APPROVED'}));
+  await assertFails(updateDoc(oldRef,{status:'BLOCKED'}));
+  const handoff=writeBatch(teacher.firestore());
+  handoff.update(oldAdmin,{status:'BLOCKED'});
+  handoff.update(newAdmin,{status:'APPROVED'});
+  await assertSucceeds(handoff.commit());
+  assert.equal((await assertSucceeds(getDoc(oldRef))).data()?.status,'BLOCKED');
+  assert.equal((await assertSucceeds(getDoc(newRef))).data()?.status,'APPROVED');
+  await assertFails(updateDoc(oldRef,{status:'WAITING'}));
+  await assertFails(updateDoc(newRef,{name:'다른 학생'}));
 });
