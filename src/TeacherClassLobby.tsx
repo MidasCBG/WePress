@@ -3,6 +3,7 @@ import {collection,doc,getDoc,getDocs,onSnapshot,setDoc,updateDoc,writeBatch,Tim
 import {connectTeacherFirestore,createPersonalNewspapers,type ClassFolder,type PersonalNewspaper} from './lib/personalFirestore';
 import {getFirebaseConnection} from './lib/firebaseProvisioning';
 import {classFolderId,type LobbyEntry} from './lib/classroomDirectory';
+import {conflictsWithExistingStudent} from './lib/roomStudentIdentity';
 import {publishTeacherRoom,watchRoomStudents,approveRoomStudents,blockRoomStudent,
  type TeacherRoom,type RoomStudent} from './lib/teacherRoomDirectory';
 
@@ -156,9 +157,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
     finally{setBusy(false);}
   };
   const approveOne=async(row:RoomStudent)=>{
-    const conflicts=preRows.filter(item=>item.uid!==row.uid &&
-      item.classNum===row.classNum && item.name.trim()===row.name.trim() &&
-      item.status!=='BLOCKED' && item.status!=='LEFT');
+    const conflicts=conflictsWithExistingStudent(preRows,row);
     const approvedSame=conflicts.find(item=>item.status==='APPROVED');
     if(approvedSame){
       setProblem(row.name+' 학생은 이미 승인된 동일 학급의 계정이 있습니다. '+
@@ -263,8 +262,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
     paper,members:presentStudents.filter(row=>row.accessActive&&row.accessPaperId===paper.id)
   }));
   const repeatedWaiting=preRows.filter(row=>row.status==='WAITING'&&
-    preRows.some(existing=>existing.uid!==row.uid&&existing.status==='APPROVED'&&
-      existing.classNum===row.classNum&&existing.name.trim()===row.name.trim()));
+    conflictsWithExistingStudent(preRows,row).some(existing=>existing.status==='APPROVED'));
   const mainRows=preRows.filter(row=>!repeatedWaiting.some(duplicate=>duplicate.uid===row.uid));
   return <section className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3">
     <h4 className="font-extrabold text-lg text-indigo-950">선생님 대기실 현황 · {folder.label} · {session.name} 선생님</h4>
