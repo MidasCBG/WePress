@@ -23,7 +23,7 @@ import {listStudentInvitations,revokeStudentInvitation} from '../src/lib/persona
 import {createPersonalSurvey,listPersonalSurveys,getMySurveyAnswer,submitMySurveyAnswer,listTeacherSurveyResults,setSurveyActive,validateSurvey} from '../src/lib/personalSurveys';
 import {validatePreviewImageData,saveMyArticlePhoto,getMyArticlePhoto,deleteMyArticlePhoto,MAX_IMAGE_DATA_URL_CHARS,listTeacherArticlePhotos} from '../src/lib/personalPhotos';
 import {validateClassSurvey,validateClassAnswers,classSurveyFolder,createClassSurvey,submitClassSurvey,aggregateClassSurvey} from '../src/lib/studentClassSurveys';
-import {enterGroupNewspaper} from '../src/lib/classroomDirectory';
+import {resolveNewspaperCode,verifyReturningPaperAccess} from '../src/lib/newspaperReentry';
 import {defaultImagePosition,validateImagePositions,mapPositions,saveMyImagePositions,loadMyImagePositions,listTeacherImagePositions} from '../src/lib/articleImagePositions';
 import {createTypoPatch,applyTypoPatches} from '../src/lib/editorProofs';
 import {requestArticleUnlock,approveArticleUnlock,watchMyArticleUnlock} from '../src/lib/articleUnlockRequests';
@@ -1377,17 +1377,16 @@ test('classroom group paper code grants only one paper in selected class',async(
     newspaperId:paper.id,classFolderId:folder,code:paper.code,active:true,expiresAt
   }));
   await assertSucceeds(getDoc(doc(student,...root,'publicPapers',paper.id)));
-  const returningStudent={
-    uid:'classroom-group-student',name:'모둠학생',db:student,
-    route:{teacherUid:'teacher-uid-a',projectId,schoolId:'B10-SCHOOL',
-      schoolName:'시험학교',year:2029,grade:4,classNum:6,folderId:folder}
-  } as any;
-  // Returning with the same anonymous account is allowed only after entering
-  // this newspaper's actual four-digit code again.
-  assert.equal(await enterGroupNewspaper(returningStudent,paper.code),paper.id);
-  await assert.rejects(()=>enterGroupNewspaper(returningStudent,other.code),
-    /이미 다른 신문사에 배정/);
-  await assert.rejects(()=>enterGroupNewspaper(returningStudent,'0000'),
+  // Fresh code lookup remains server-protected. Verify that a returning
+  // student can resume only their current paper, never another paper/code.
+  const permitted=await assertSucceeds(getDoc(index));
+  const existingAccess=await assertSucceeds(getDoc(access));
+  assert.equal(resolveNewspaperCode(paper.code,permitted.data()!,folder),paper.id);
+  assert.doesNotThrow(()=>verifyReturningPaperAccess(existingAccess.data()!,paper.id));
+  const otherCode=await assertSucceeds(getDoc(doc(student,...root,'newspaperCodes',other.code)));
+  assert.throws(()=>verifyReturningPaperAccess(existingAccess.data()!,
+    resolveNewspaperCode(other.code,otherCode.data()!,folder)),/이미 다른 신문사에 배정/);
+  assert.throws(()=>resolveNewspaperCode('0000',null,folder),
     /사용할 수 있는 신문사 코드/);
   await assertFails(getDoc(doc(student,...root,'publicPapers',other.id)));
   await assertFails(getDoc(doc(outsider,...root,'publicPapers',paper.id)));
@@ -1400,7 +1399,8 @@ test('classroom group paper code grants only one paper in selected class',async(
   await assertSucceeds(updateDoc(doc(owner,...root,'classLobbies',folder,
     'students','classroom-group-student'),{status:'APPROVED'}));
   await updateDoc(doc(owner,...root,'studentAccess','classroom-group-student'),{active:false});
-  await assert.rejects(()=>enterGroupNewspaper(returningStudent,paper.code),
+  const revokedAccess=await assertSucceeds(getDoc(access));
+  assert.throws(()=>verifyReturningPaperAccess(revokedAccess.data()!,paper.id),
     /접근을 종료/);
   await assertFails(getDoc(doc(student,...root,'publicPapers',paper.id)));
 });
