@@ -2,7 +2,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { collection, doc, getDoc, getDocs, setDoc, updateDoc, onSnapshot, Timestamp, serverTimestamp } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, Timestamp, serverTimestamp } from 'firebase/firestore';
 import { ownerPinnedRules, isDefaultDenyRules, isPollableGoogleOperation, makeReleasePatchRequest } from '../src/lib/firebaseFirestoreSetup';
 import { assertNewspaperCount, createPersonalNewspapers, verifyPersonalNewspaperJoin, savePersonalArticle, listPersonalArticles, savePersonalLayout, validateClassFolder, schoolClassFolderId } from '../src/lib/personalFirestore';
 import {initialLayout,loadEditorialSnapshot,saveEditorialLayout,publishEditorial,validateLayout,correctEditorialArticle,requestArticleRevision} from '../src/lib/personalEditorial';
