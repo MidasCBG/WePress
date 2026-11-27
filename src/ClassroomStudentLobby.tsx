@@ -188,10 +188,16 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
   if(showNewspaper&&student&&approved&&assignedPaperId)
     return <div>
       <div className="bg-white border-b border-slate-200 px-4 py-2">
-        <button type="button" onClick={onBackToClassroom}
-          className="text-sm font-bold text-indigo-900 border border-indigo-200 rounded-lg px-3 py-2">
-          ← 선생님 대기실로
-        </button>
+        <div className="flex flex-wrap gap-2 items-center">
+          <button type="button" onClick={onBackToClassroom}
+            className="text-sm font-bold text-indigo-900 border border-indigo-200 rounded-lg px-3 py-2">
+            ← 선생님 대기실로
+          </button>
+          <button type="button" disabled={busy} onClick={()=>void exitClassroom()}
+            className="text-sm font-bold text-rose-800 border border-rose-200 rounded-lg px-3 py-2 disabled:opacity-40">
+            학급에서 나가기
+          </button>
+        </div>
       </div>
       <InvitedStudentNewspaper classroomSession={classroomStudentContext(student,assignedPaperId)}/>
     </div>;
