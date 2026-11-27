@@ -156,6 +156,20 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
     finally{setBusy(false);}
   };
   const approveOne=async(row:RoomStudent)=>{
+    const conflicts=preRows.filter(item=>item.uid!==row.uid &&
+      item.classNum===row.classNum && item.name.trim()===row.name.trim() &&
+      item.status!=='BLOCKED' && item.status!=='LEFT');
+    const approvedSame=conflicts.find(item=>item.status==='APPROVED');
+    if(approvedSame){
+      setProblem(row.name+' 학생은 이미 승인된 동일 학급의 계정이 있습니다. '+
+        '같은 이름과 신문사 공용 코드만으로 기존 학생인지 확인할 수 없으므로 새 계정을 자동 승인하지 않았습니다. '+
+        '기존 브라우저 계정으로 재접속하거나 교사가 동일인 여부를 별도로 확인해 주세요.');
+      return;
+    }
+    if(conflicts.length){
+      setProblem('동일한 이름의 승인 대기 기록이 여러 개 있습니다. 학생을 확인한 뒤 중복 기록을 정리해 주세요.');
+      return;
+    }
     if(!window.confirm(row.name+' 학생이 실제 이 학급에 소속된 학생인지 확인하셨습니까?'))return;
     setBusy(true);setProblem('');
     try{
@@ -269,6 +283,10 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
         {preRows.map(row=><div key={row.uid} className="flex items-center gap-2 rounded-lg border bg-white px-3 py-2">
           <span className="text-sm font-semibold">{row.name}{room?.scope==='GRADE'?' ('+row.classNum+'반)':''}</span>
           <span className="text-xs text-slate-600">{row.status==='WAITING'?'승인 대기':row.status==='APPROVED'?'승인됨':'차단됨'}</span>
+          {row.status==='WAITING'&&preRows.some(other=>other.uid!==row.uid &&
+            other.classNum===row.classNum&&other.name.trim()===row.name.trim()&&
+            other.status==='APPROVED')&&
+            <span role="status" className="text-[11px] font-bold text-amber-800">기존 승인 학생과 이름 중복 · 확인 필요</span>}
           {row.status==='WAITING'&&<button type="button" disabled={busy} onClick={()=>void approveOne(row)}
             className="text-xs text-emerald-800 border border-emerald-200 rounded px-2 py-1">승인</button>}
           {row.status!=='BLOCKED'&&<button type="button" disabled={busy} onClick={()=>void blockPre(row)}
