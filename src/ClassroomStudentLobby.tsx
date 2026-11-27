@@ -99,9 +99,17 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
         setStudent(null);
         setAssignedPaperId('');
         setError('이 선생님이 학생의 대기실 입장을 차단했습니다.');
+      }else if(row?.status==='WAITING'){
+        // The teacher has not admitted this UID yet. A stale background
+        // permission error is not an additional instruction for the pupil.
+        setError(previous=>/Missing or insufficient permissions|permission.denied/i.test(previous)?'':previous);
       }
       setPreMember(row);
-    },e=>setError(e.message));
+    },e=>{
+      if(e.code==='permission-denied')
+        setError('교사 대기실 본인 정보 조회 권한을 확인할 수 없습니다. 선생님께 연결 상태를 확인해 달라고 요청하세요.');
+      else setError('교사 대기실 본인 정보 조회 오류: '+e.message);
+    });
     return unsubscribe;
   },[confirmed,selectedRoom?.ownerUid,selectedRoom?.scope,identity.uid]);
 
@@ -205,7 +213,9 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
       {approved&&<p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-950">
         {selectedRoom?.teacherName} 선생님의 학급 입장이 승인되었습니다. 신문사에 들어갈 때마다 선생님이 알려 준 4자리 코드를 입력해 주세요.
       </p>}
-      {error&&<p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
+      {error&&!(preMember?.status==='WAITING'&&
+        /Missing or insufficient permissions|permission.denied|권한을 확인할 수 없습니다/.test(error))&&
+        <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
       {approved&&<form onSubmit={enter} className="space-y-3">
         <label className="block text-sm font-bold">모둠 신문사 코드
           <input value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,4))}
