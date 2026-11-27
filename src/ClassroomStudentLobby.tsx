@@ -116,13 +116,13 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
   useEffect(()=>{
     if(!confirmed||preMember?.status!=='APPROVED'||!selectedRoom)return;
     let cancelled=false;
-    void joinSchoolClass(selectedRoom.route,identity.name).then(async record=>{
+    void joinSchoolClass(selectedRoom.route,identity.name,preMember.personalUid).then(async record=>{
       await attachRoomPersonalUid(identity,selectedRoom,record.uid);
       if(!cancelled)setStudent(record);
     }).catch(e=>{if(!cancelled)setError('교사 Firebase 연결 확인: '+(e.message||'연결 실패'));});
     return ()=>{cancelled=true;};
   },[confirmed,preMember?.status,selectedRoom?.ownerUid,selectedRoom?.scope,
-    selectedRoom?.route.projectId,identity.uid]);
+    selectedRoom?.route.projectId,preMember?.personalUid,identity.uid]);
 
   useEffect(()=>{
     if(!student)return;
