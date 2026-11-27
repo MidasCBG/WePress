@@ -24,6 +24,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
   const [room,setRoom]=useState<TeacherRoom|null>(null);
   const [busy,setBusy]=useState(false);
   const [registered,setRegistered]=useState(false);
+  const [securityReady,setSecurityReady]=useState(false);
   const [localClassReady,setLocalClassReady]=useState(false);
   const [registrationPending,setRegistrationPending]=useState(true);
   const [problem,setProblem]=useState('');
@@ -71,14 +72,16 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
     let classroomSaved=false;
     setRegistrationPending(true);
     setRegistered(false);
+    setSecurityReady(false);
     setRoom(null);
     setLocalClassReady(false);
     void connect().then(async ctx=>{
-      // Fail closed: older owner-pinned rules allowed WAITING students to
-      // claim a four-digit paper code. Require V3 deployment proof first.
+      // An outdated private-Firebase rule must never hide the independent,
+      // centrally stored teacher waiting list. Keep approval disabled until
+      // V5 is verified, but allow the teacher to see who is waiting.
       const security=await getDoc(doc(ctx.db,'teachers',ctx.uid,'securityStatus','rules'));
-      if(!security.exists()||security.data().version!==5)
-        throw Error('학생 대기실 전환을 위한 V5 보안 규칙 업데이트가 필요합니다. [개인 Firebase 설정] → [학생 승인 보안 규칙 업데이트·점검]을 실행해 주세요.');
+      const rulesVerified=security.exists()&&security.data().version===5;
+      if(!cancelled)setSecurityReady(rulesVerified);
       // A teacher entering a class automatically publishes the class directory.
       // No separate classroom registration action is required.
       await setDoc(doc(ctx.db,'teachers',ctx.uid,'classrooms',folder.id),{
@@ -95,7 +98,10 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
         schoolName:session.schoolName||session.schoolId,
         year:folder.year,grade:folder.grade,classNum:folder.classNum,folderId:folder.id
       },session.name,session.teacherType,session.teacherType==='SUBJECT'?'GRADE':'CLASS');
-      if(!cancelled){setRoom(published);setRegistered(true);setProblem('');}
+      if(!cancelled){
+        setRoom(published);setRegistered(true);
+        setProblem(rulesVerified?'':'교사 승인 보안 규칙 V5 업데이트가 필요합니다. 대기 학생 명단은 확인할 수 있지만 승인 및 신문사 입장은 보안 규칙 업데이트 후 이용할 수 있습니다. [개인 Firebase 설정] → [학생 승인 보안 규칙 업데이트·점검]을 실행해 주세요.');
+      }
     }).catch(e=>{if(!cancelled)setProblem((classroomSaved?'학생용 학급 연결 실패: ':'학급 준비 또는 학생용 연결 실패: ')+e.message);})
       .finally(()=>{if(!cancelled)setRegistrationPending(false);});
     return ()=>{cancelled=true;};
@@ -139,6 +145,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
   },[registered,preRows,students.map(row=>row.uid+':'+row.status).join('|'),folder.id,session.userId,session.schoolId,session.googleCredential]);
 
   const approveAll=async()=>{
+    if(!securityReady){setProblem('학생을 승인하기 전에 개인 Firebase V5 보안 규칙을 업데이트해 주세요.');return;}
     const waiting=preRows.filter(x=>x.status==='WAITING');
     if(!waiting.length||!room)return;
     const names=preRows.map(r=>r.classNum+':'+r.name);
@@ -157,6 +164,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
     finally{setBusy(false);}
   };
   const approveOne=async(row:RoomStudent)=>{
+    if(!securityReady){setProblem('학생을 승인하기 전에 개인 Firebase V5 보안 규칙을 업데이트해 주세요.');return;}
     const conflicts=conflictsWithExistingStudent(preRows,row);
     const approvedSame=conflicts.find(item=>item.status==='APPROVED');
     if(approvedSame){
@@ -180,6 +188,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
     finally{setBusy(false);}
   };
   const replaceDuplicate=async(row:RoomStudent)=>{
+    if(!securityReady){setProblem('새 학생 계정 승인을 위해 개인 Firebase V5 보안 규칙을 업데이트해 주세요.');return;}
     if(!room||busy||row.status!=='WAITING')return;
     const approved=conflictsWithExistingStudent(preRows,row)
       .filter(item=>item.status==='APPROVED');
@@ -373,7 +382,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
           <h5 className="text-base font-extrabold text-amber-950">교사 승인 전 학생</h5>
           <p className="text-xs text-amber-900">학생이 먼저 접속해도 이곳에 등록됩니다. 승인 전에는 신문사 접근이 차단됩니다.</p>
         </div>
-        <button type="button" disabled={busy||!registered||!preRows.some(x=>x.status==='WAITING')}
+        <button type="button" disabled={busy||!registered||!securityReady||!preRows.some(x=>x.status==='WAITING')}
           onClick={()=>void approveAll()}
           className="bg-indigo-900 text-white rounded-lg px-3 py-2 text-sm font-bold disabled:opacity-40">
           대기 학생 전체 승인 ({preRows.filter(x=>x.status==='WAITING').length}명)
@@ -388,7 +397,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
             other.classNum===row.classNum&&other.name.trim()===row.name.trim()&&
             other.status==='APPROVED')&&
             <span role="status" className="text-[11px] font-bold text-amber-800">기존 승인 학생과 이름 중복 · 확인 필요</span>}
-          {row.status==='WAITING'&&<button type="button" disabled={busy} onClick={()=>void approveOne(row)}
+          {row.status==='WAITING'&&<button type="button" disabled={busy||!securityReady} onClick={()=>void approveOne(row)}
             className="text-xs text-emerald-800 border border-emerald-200 rounded px-2 py-1">승인</button>}
           {row.status!=='BLOCKED'&&<button type="button" disabled={busy} onClick={()=>void blockPre(row)}
             className="text-xs text-rose-700 border border-rose-200 rounded px-2 py-1">퇴장</button>}
@@ -410,7 +419,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
         <div className="flex flex-wrap gap-2">
           {repeatedWaiting.map(row=><div key={row.uid} className="flex items-center gap-2">
             <span className="text-xs font-semibold">{row.name}{room?.scope==='GRADE'?' ('+row.classNum+'반)':''}</span>
-            <button type="button" disabled={busy} onClick={()=>void replaceDuplicate(row)}
+            <button type="button" disabled={busy||!securityReady} onClick={()=>void replaceDuplicate(row)}
               className="rounded border border-emerald-300 bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-900">
               본인 확인 후 새 계정 승인
             </button>
