@@ -135,6 +135,14 @@ test('2026 teacher rooms: two independent Google teachers own same school and cl
   const base=doc(anon.firestore(),'classGroups',key,'students','student-park');
   await assertSucceeds(setDoc(base,{name:'이학생',schoolId:'B40001',
     year:2026,grade:6,classNum:2,createdAt:serverTimestamp()}));
+  // Browser reopening must resume the same UID and registered name.
+  // Neither a renamed form entry nor another student's account may take it over.
+  assert.equal((await assertSucceeds(getDoc(base))).data()?.name,'이학생');
+  await assertFails(updateDoc(base,{name:'다른학생'}));
+  const otherAnon=env.authenticatedContext('another-browser-student',{
+    firebase:{sign_in_provider:'anonymous'}
+  });
+  await assertFails(getDoc(doc(otherAnon.firestore(),'classGroups',key,'students','student-park')));
   await assertFails(getDocs(collection(anon.firestore(),'classGroups',key,'students')));
   const selected=doc(anon.firestore(),'classGroups',key,'rooms','teacher-alpha','students','student-park');
   await assertSucceeds(setDoc(selected,{name:'이학생',schoolId:'B40001',
