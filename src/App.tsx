@@ -1550,7 +1550,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
   const [open,setOpen] = useState(false);
   const [wizardStep,setWizardStep] = useState(0);
   const [stepDirection,setStepDirection] = useState('next');
-  const steps=['프로젝트 연결','Drive 연결 정보','보안 규칙·저장 확인','학급 보관함'];
+  const steps=['프로젝트 연결','Drive·Google 인증','보안 규칙·저장 확인','학급 보관함'];
 
   const [mode,setMode] = useState('create');
   const [projectId,setProjectId] = useState(()=>'wepress-'+crypto.randomUUID().slice(0,12));
@@ -1883,7 +1883,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
           </div></div>}
               {wizardStep===1&&<div>
                 <div className="space-y-3">
-            <h3 className="font-extrabold text-sm text-slate-900">2 · 다른 컴퓨터·브라우저에서 저장 공간 연결 <StorageTip topic="drive"/></h3>
+            <h3 className="font-extrabold text-sm text-slate-900">2 · Drive 연결 및 Firebase Google 로그인 사전 확인 <StorageTip topic="drive"/></h3>
             <p className="text-xs leading-relaxed text-slate-600 break-keep">
               개인 Google Drive의 비공개 앱 데이터 영역에 Firebase 연결 정보만 보관합니다.
               학생 원고나 Google 관리자 토큰은 저장하지 않습니다. 최초 1회 Drive 권한 승인이 필요합니다.
