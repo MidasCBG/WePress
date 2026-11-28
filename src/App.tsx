@@ -549,7 +549,7 @@ export default function App({onClassroomJoin}:{onClassroomJoin?:(entry:{schoolId
               <HelpCircle className="w-4 h-4" />
               <span className="hidden sm:inline">사용법 도움말</span>
             </button>
-              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.2.28">
+              <div className="flex shrink-0 items-center gap-2 border border-stone-200 bg-stone-50 rounded-xl px-2.5 py-1.5" title="기리공작소 · WePress v1.3.0">
                 <img
                   src="https://midascbg.github.io/pe-class/giri.png"
                   onError={(event) => { event.currentTarget.src = 'https://raw.githubusercontent.com/MidasCBG/pe-class/main/giri.png'; }}
@@ -558,7 +558,7 @@ export default function App({onClassroomJoin}:{onClassroomJoin?:(entry:{schoolId
                 />
                 <div className="flex flex-col gap-0.5 leading-none whitespace-nowrap">
                   <span className="text-[11px] font-black text-stone-800">기리공작소</span>
-                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.2.28</span>
+                  <span className="text-[10px] font-mono font-bold text-slate-500">v1.3.0</span>
                 </div>
               </div>
           </div>
@@ -4799,7 +4799,7 @@ function UserGuideModal({ onClose, showToast }) {
       summary: (
         <>
           교사는 제출 원고를 검토하고 직접 교정하거나 학생에게 수정 요청을 보냅니다. 수정한 학생의 재제출과 저장된 지면을 확인한 후 최종 발간합니다.
-          <br/>• <strong>저장 및 출력:</strong> 교사 지면에서 A4 신문 인쇄·PDF, 원고 모음 인쇄, 편집 가능한 JSON 작업본과 이미지 출력 기능을 이용할 수 있습니다. PDF 저장 후 잘림·줄바꿈을 확인하세요.
+          <br/>• <strong>저장 및 출력:</strong> 교사의 실제 개인 Firebase 신문사 편집 화면에서 A4/A3 인쇄·PDF, 원고 모음 인쇄, JPG·PNG 저장이 가능합니다. 최종 발간 후 <strong>[Drive 발간본+편집본 저장]</strong>을 누르면 발간본 PNG와 편집 가능한 JSON이 교사 Google Drive에 각각 저장됩니다. <strong>[Drive 보관본 보기·불러오기]</strong>에서 파일을 내려받고, 발간 전 같은 신문사에 한해 지면 배치·디자인을 복원할 수 있습니다. 발간된 신문의 원본과 학생 권한·기사 기록은 덮어쓰지 않습니다.
           <br/>• <strong>학생 관리:</strong> 승인 전 명단과 신문사 입장 전 명단은 별도로 표시됩니다. 교사는 신문사 소속 학생을 <strong>[신문사 퇴장]</strong>으로 대기 상태로 되돌릴 수 있고, 학생도 <strong>[신문사에서 나가기 · 다른 신문사 선택]</strong>을 이용할 수 있습니다.
           <br/>• <strong>오류·복구:</strong> Firebase 접근 권한 오류가 있더라도 학급에서 나가는 기능은 사용할 수 있어야 합니다. 원격 퇴장 기록 저장이 실패하면 교사에게 남은 계정을 확인해 달라고 요청하세요.
         </>
@@ -4851,7 +4851,7 @@ function UserGuideModal({ onClose, showToast }) {
           <br/>• <strong>최초 설정:</strong> 개인 Firebase 프로젝트 연결 → Firestore·교사 Google 로그인·학생 익명 인증 활성화 → <strong>[학생 승인 보안 규칙 업데이트·점검]</strong>으로 V5 승인 보호 확인 → 학년도·학급 보관함 생성 → 신문사 수 및 코드 발급 순서로 진행합니다.
           <br/>• <strong>학생 입장:</strong> 학교·학급 선택 → 선생님 대기실 선택 → 교사 승인 → 개인 Firebase 승인 연결 → 4자리 신문사 코드 입력. 중앙 대기실 승인과 개인 Firebase 승인 상태가 모두 완료되어야 신문사 입장이 가능합니다.
           <br/>• <strong>학생 계정:</strong> 학생은 Google 로그인을 하지 않지만 브라우저의 Firebase 익명 UID로 구분됩니다. 이름만 같다고 다른 익명 계정의 기사·승인을 가져올 수 없습니다. 다른 기기에서 기존 학생으로 이어갈 때에는 교사가 신원을 확인해 새 계정 승인 절차를 진행해야 할 수 있습니다.
-          <br/>• <strong>데이터 보호:</strong> 신문사 퇴장은 원고를 삭제하지 않습니다. 학급 퇴장이나 계정 교체 전에는 작업본을 저장하고, 접속 권한·보안 규칙이 정상인지 확인하세요. Google Drive는 연결 정보·작업본의 별도 백업에 사용할 수 있습니다.
+          <br/>• <strong>데이터 보호:</strong> 신문사 퇴장은 원고를 삭제하지 않습니다. 학급 퇴장이나 계정 교체 전에는 작업본을 저장하고, 접속 권한·보안 규칙이 정상인지 확인하세요. 교사 개인 Drive에는 연결 정보와 신문사 편집본·발간본을 별도로 보관할 수 있습니다.
         </>
       ),
       visual: (
@@ -4867,7 +4867,7 @@ function UserGuideModal({ onClose, showToast }) {
             <div className="bg-white border rounded-lg p-3">
               <div className="font-bold text-emerald-800">Google Drive</div>
               <div className="mt-2">연결 정보 복원</div>
-              <div>편집본·PDF 백업</div>
+              <div>편집본 JSON·발간본 PNG</div>
               <div className="mt-2 text-slate-500">파일 보관</div>
             </div>
           </div>
@@ -4886,7 +4886,7 @@ function UserGuideModal({ onClose, showToast }) {
 <html lang="ko">
 <head>
 <meta charset="UTF-8" />
-<title>WePress (위프레스) 사용법 안내서 v1.2.28 - 기리공작소</title>
+<title>WePress (위프레스) 사용법 안내서 v1.3.0 - 기리공작소</title>
 <style>
   body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; line-height: 1.7; color: #1e293b; max-width: 860px; margin: 40px auto; padding: 0 24px; background: #f8fafc; }
   .header { background: #1c1917; color: #fff; padding: 28px 32px; border-radius: 16px; margin-bottom: 28px; }
@@ -4905,7 +4905,7 @@ function UserGuideModal({ onClose, showToast }) {
 </head>
 <body>
   <div class="header">
-    <span class="badge">기리공작소 · WePress v1.2.28</span>
+    <span class="badge">기리공작소 · WePress v1.3.0</span>
     <h1>WePress (위프레스) 학교 신문 제작 플랫폼 사용 설명서</h1>
     <p style="margin:0;color:#d6d3d1">교사·학생의 실제 학급 대기실 및 신문 제작 흐름 안내</p>
   </div>
@@ -4938,20 +4938,20 @@ function UserGuideModal({ onClose, showToast }) {
       <li>신문 편집에서는 제출 기사를 지면에 배치하고 신문 제목·발간일·꾸미기·기사 위치·크기·글자 크기를 조절합니다.</li>
       <li>기사를 제출한 학생 중 모둠에서 정한 학생이 <strong>내가 편집장 맡기</strong>로 지면을 편집할 수 있습니다. 작업 중 친구에게는 편집 중 상태 또는 이전 저장본이 표시됩니다.</li>
       <li>편집장이 <strong>저장 및 공유</strong>를 누르면 그 시점의 지면 배치가 저장되고 친구들에게 공유됩니다. 교사는 학생 저장본을 검토해 공식 발간 지면에 반영할 수 있습니다.</li>
-      <li>교사는 공식 지면 확인 후 최종 발간하고 A4 신문 인쇄·PDF, 원고 모음 인쇄, 이미지 및 편집 가능한 JSON 내보내기를 이용합니다. 인쇄할 때는 글자·사진이 잘리지 않는지 확인합니다.</li>
+      <li>교사는 공식 지면을 확인한 뒤 최종 발간합니다. A4/A3 신문 지면 PDF·JPG·PNG 저장을 이용하고, [Drive 발간본+편집본 저장]으로 교사 Drive에 발간본 PNG와 편집 가능한 JSON을 각각 보관할 수 있습니다. [Drive 보관본 보기·불러오기]에서 다운로드하며, 동일한 미발간 신문사에만 지면 배치·디자인 복원을 허용합니다. 발간본 원본은 덮어쓰지 않습니다.</li>
     </ul>
   </div>
   <div class="card"><span class="part-tag">PART 05 · Firebase 및 오류 해결</span><h2>5. 개인 저장 공간과 재접속</h2>
     <ul>
       <li>교사는 Google 인증 후 개인 Firebase 프로젝트 하나를 연결합니다. Firestore, Google 인증, 학생 익명 인증을 준비하고 <strong>학생 승인 보안 규칙 업데이트·점검(V5)</strong>을 확인합니다.</li>
-      <li>개인 프로젝트 안에서 학년도·학급 보관함을 생성합니다. Google Drive는 프로젝트 연결 정보 복원과 작업본 백업에 사용할 수 있습니다.</li>
+      <li>개인 프로젝트 안에서 학년도·학급 보관함을 생성합니다. Google Drive의 비공개 앱 데이터 영역에는 프로젝트 연결 정보만 보관합니다. 교사 Drive의 별도 WePress 보관 파일에는 신문사 편집본 JSON과 발간본 PNG를 저장할 수 있습니다.</li>
       <li>학생은 Google 계정 없이 Firebase 익명 UID로 구분됩니다. 다른 브라우저에서 같은 이름을 입력해도 기존 학생과 자동으로 같은 계정이 되지 않습니다. 기사·권한을 보호하려면 교사 본인 확인 절차를 거칩니다.</li>
       <li>승인되었어도 코드 입력이나 신문사 입장이 안 되면 교사 대기실 승인 상태, 개인 Firebase 승인 연결, V5 규칙 설정을 순서대로 확인합니다.</li>
       <li>Firebase 권한 오류가 발생하더라도 <strong>학급에서 나가기 · 학교·학급 다시 선택</strong>으로 빠져나갈 수 있습니다. 서버 퇴장 기록 실패 안내가 뜨면 교사에게 남은 계정 상태를 확인해 달라고 요청하세요.</li>
       <li>기사·사진은 신문사 퇴장과 별도로 보존됩니다. 단, 다른 학생 UID로 자동 이동하지 않으므로 계정 변경 전 작업본을 백업하세요.</li>
     </ul>
   </div>
-  <div class="footer">기리공작소 · WePress (위프레스) v1.2.28 사용자 가이드</div>
+  <div class="footer">기리공작소 · WePress (위프레스) v1.3.0 사용자 가이드</div>
 </body>
 </html>`;
 
@@ -4959,7 +4959,7 @@ function UserGuideModal({ onClose, showToast }) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'WePress_위프레스_사용설명서_v1.2.28.html';
+    link.download = 'WePress_위프레스_사용설명서_v1.3.0.html';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -4982,7 +4982,7 @@ function UserGuideModal({ onClose, showToast }) {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-extrabold px-2 py-0.5 rounded bg-stone-800 text-amber-300 border border-stone-700">
-                  기리공작소 · v1.2.28
+                  기리공작소 · v1.3.0
                 </span>
                 <span className="text-xs text-stone-400">처음 오신 분들을 위한 안내서</span>
               </div>
