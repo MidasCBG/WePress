@@ -5,8 +5,10 @@ const read = file => readFileSync(new URL('../'+file,import.meta.url),'utf8');
 test('release version matches source and downloaded guide',()=>{
  const version=JSON.parse(read('package.json')).version;
  assert.equal(read('VERSION').trim(),version);
- assert.ok(read('src/App.tsx').includes('WePress_위프레스_사용설명서_v'+version+'.html'));
- assert.ok(read('src/App.tsx').includes('WePress v'+version));
+ assert.ok(read('src/App.tsx').includes('WePress_위프레스_사용설명서_${APP_VERSION}.html'));
+ assert.match(read('src/version.ts'), /packageInfo\.version/);
+ assert.match(read('src/App.tsx'), /\{APP_VERSION\}/);
+ assert.doesNotMatch(read('src/App.tsx'), /v\d+\.\d+\.\d+/);
 });
 test('role and management areas remain distinct',()=>{
  assert.match(read('src/TeacherClassLobby.tsx'),/교사 · 학급 관리/);
