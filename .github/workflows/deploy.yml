@@ -29,7 +29,7 @@ jobs:
           ref: release/classroom-2026-11-27
           path: production-src
       # /WePress/test/ continues to be built from the classroom development branch.
-      # Firebase handles class/student/newspaper data; existing Cloudflare Worker handles NEIS school-name lookup only.
+      # Firebase holds class/student/newspaper data; the NEIS proxy handles school-name lookup only.
       # Rebuild /WePress/test/ from the latest verified classroom branch; production code stays on main.
       # Verified staging refresh: approved-student code entry, separated waiting room, and reversible group-paper assignments.
       # Staging-only refresh: teacher-verified replacement of a duplicate waiting account; no production app change.
@@ -56,7 +56,7 @@ jobs:
         working-directory: production-src
         env:
           VITE_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
-          VITE_WEPRESS_API_BASE_URL: ${{ vars.WEPRESS_API_BASE_URL }}
+          VITE_WEPRESS_NEIS_API_BASE_URL: ${{ vars.WEPRESS_API_BASE_URL }}
           VITE_WEPRESS_DIRECTORY_PROJECT_ID: ${{ vars.WEPRESS_DIRECTORY_PROJECT_ID }}
           VITE_WEPRESS_DIRECTORY_APP_ID: ${{ vars.WEPRESS_DIRECTORY_APP_ID }}
           VITE_WEPRESS_DIRECTORY_API_KEY: ${{ vars.WEPRESS_DIRECTORY_API_KEY }}
@@ -73,7 +73,7 @@ jobs:
         working-directory: stage-src
         env:
           VITE_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
-          VITE_WEPRESS_API_BASE_URL: ${{ vars.WEPRESS_API_BASE_URL }}
+          VITE_WEPRESS_NEIS_API_BASE_URL: ${{ vars.WEPRESS_API_BASE_URL }}
           VITE_WEPRESS_DIRECTORY_PROJECT_ID: ${{ vars.WEPRESS_DIRECTORY_PROJECT_ID }}
           VITE_WEPRESS_DIRECTORY_APP_ID: ${{ vars.WEPRESS_DIRECTORY_APP_ID }}
           VITE_WEPRESS_DIRECTORY_API_KEY: ${{ vars.WEPRESS_DIRECTORY_API_KEY }}
@@ -84,7 +84,7 @@ jobs:
           npm run test:class-picker
           npm run test:teacher-profiles
           node --import tsx --test tests/personalPublicationDrive.test.ts
-          grep -R -q 'wepress-neis-api\|VITE_WEPRESS_API_BASE_URL' src/lib/schoolLookupFirebase.ts
+          grep -R -q 'wepress-neis-api\|VITE_WEPRESS_NEIS_API_BASE_URL' src/lib/schoolLookupFirebase.ts
       - name: Verify both published release versions are v1.3.0
         run: |
           test "$(node -p "require('./production-src/package.json').version")" = "1.3.0"
