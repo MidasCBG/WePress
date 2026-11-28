@@ -1,7 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createEditorialDriveBackup,validateEditorialDriveBackup,PERSONAL_ARCHIVE_FORMAT,\n  saveEditorialBackupToDrive,savePublishedImageToDrive,listPersonalDriveArchives,
+  createEditorialDriveBackup,validateEditorialDriveBackup,PERSONAL_ARCHIVE_FORMAT,
+  saveEditorialBackupToDrive,savePublishedImageToDrive,listPersonalDriveArchives,
 } from '../src/lib/personalPublicationDrive';
 
 const identity={ownerSub:'teacher-google-sub',projectId:'teacher-firebase-id',
