@@ -372,24 +372,32 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
     (!row.personalUid||students.some(student=>student.uid===row.personalUid&&student.status==='WAITING')||
       !students.some(student=>student.uid===row.personalUid&&student.status==='APPROVED')));
 
-  return <section className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 space-y-3">
+  const waiting = preRows.filter(row=>row.status==='WAITING');
+  const names = preRows.map(row=>row.classNum+':'+row.name);
+  const eligibleCount = waiting.filter(row=>names.filter(name=>name===row.classNum+':'+row.name).length===1).length;
+  return <section className="wp-workspace wp-teacher rounded-lg border bg-white p-4 space-y-4" aria-label="교사 대기실">
+    <span className="wp-role">교사 · 학급 관리</span>
     <h4 className="font-extrabold text-lg text-indigo-950">선생님 대기실 현황 · {folder.label} · {session.name} 선생님</h4>
     <p className="text-sm text-slate-700">학생이 이 선생님의 대기실을 선택하면 아래 명단에 표시됩니다. 학생이 신문사 코드를 입력하면 해당 신문사(모둠)로 자동 이동합니다.</p>
     <p role="status" className={`text-xs font-bold ${registered?'text-emerald-800':'text-amber-800'}`}>{registrationPending?'학급 공간과 학생 입장 연결을 준비하는 중…':registered?'선생님별 대기실 개설 완료 · 학생 입장 가능':localClassReady?'학급 대기실 저장 완료 · 학생용 학교·학급 검색 서버 연결 확인 필요':'학급 준비 상태 확인 필요 · 아래 오류를 점검해 주세요'}</p>
-    <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-3">
+    <dl className="wp-summary" aria-label="학급 현황">
+      {[[ '승인 대기', waiting.length ],['연결 확인 중', approvalSyncNeeded.length],['신문사 미배정', unassigned.length],['신문사 입장 완료', presentStudents.length-unassigned.length]].map(([label,count])=><div key={label}><dt>{label}</dt><dd>{count}명</dd></div>)}
+    </dl>
+    <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-3" aria-busy={busy}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h5 className="text-base font-extrabold text-amber-950">교사 승인 전 학생</h5>
           <p className="text-xs text-amber-900">학생이 먼저 접속해도 이곳에 등록됩니다. 승인 전에는 신문사 접근이 차단됩니다.</p>
         </div>
-        <button type="button" disabled={busy||!registered||!securityReady||!preRows.some(x=>x.status==='WAITING')}
+        <button type="button" disabled={busy||!registered||!securityReady||eligibleCount===0}
           onClick={()=>void approveAll()}
           className="bg-indigo-900 text-white rounded-lg px-3 py-2 text-sm font-bold disabled:opacity-40">
-          대기 학생 전체 승인 ({preRows.filter(x=>x.status==='WAITING').length}명)
+          중복 제외 일괄 승인 ({eligibleCount}명)
         </button>
       </div>
-      <div className="flex flex-wrap gap-2">
-        {preRows.length===0&&<span className="text-sm text-slate-500">대기 학생이 없습니다.</span>}
+      {waiting.length>eligibleCount&&<p role="status" className="wp-status wp-warning">이름이 중복된 요청 {waiting.length-eligibleCount}건은 일괄 승인에서 제외됩니다.</p>}
+      <div className="grid gap-2 sm:grid-cols-2">
+        {mainRows.length===0&&<span className="text-sm text-slate-500">일반 승인 대기 학생이 없습니다.</span>}
         {mainRows.map(row=><div key={row.uid} className="flex items-center gap-2 rounded-lg border bg-white px-3 py-2">
           <span className="text-sm font-semibold">{row.name}{room?.scope==='GRADE'?' ('+row.classNum+'반)':''}</span>
           <span className="text-xs text-slate-600">{row.status==='WAITING'?'승인 대기':row.status==='APPROVED'?'승인됨':'차단됨'}</span>

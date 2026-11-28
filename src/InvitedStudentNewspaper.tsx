@@ -446,12 +446,12 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
     return ()=>window.clearTimeout(timer);
   },[ctx,hydrated,codeVerified,accessReady,accessBlocked,published,busy,dirty,
     title,subtitle,content,revision,localRecovery,remoteNotice,autoRetryPaused]);
-  return <main className="min-h-screen bg-stone-100 p-4 sm:p-8">
+  return <main className="wp-workspace wp-student min-h-screen p-4 sm:p-8">
     <div className="mx-auto max-w-[1480px] rounded-3xl bg-white shadow-lg border border-stone-200 overflow-hidden">
       <header className="bg-stone-900 text-white p-6 flex items-center gap-3">
         <BookOpen className="w-7 h-7 text-amber-400"/>
         <div>
-          <h1 className="text-xl font-extrabold">WePress · 초대받은 기자</h1>
+          <h1 className="text-xl font-bold">WePress · {codeVerified&&isEditor?'학생 편집장':'학생 기자'}</h1>
           {!codeVerified&&<p className="text-xs text-stone-300 mt-1">신문사에 입장하려면 안내받은 학교·학급과 입장 코드를 확인해 주세요.</p>}
         </div>
       </header>
@@ -577,7 +577,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             {submitted&&<span className="text-xs font-bold text-emerald-700">기사 제출 기록 있음</span>}
           </div>
           <div className="rounded-lg bg-slate-50 p-3 space-y-2">
-            <p role="status" className="text-xs text-slate-700">{saveMessage||'기사를 쓰면 기기에 즉시 백업하고, 입력을 멈춘 뒤 5초 후 개인 Firestore에 자동저장합니다. 기사 제출은 별도 버튼으로 확정합니다.'}</p>
+            <p role="status" className={'wp-status '+(dirty||autoRetryPaused?'wp-warning':'')}>{busy?'처리 중…':saveMessage||'기사를 쓰면 기기에 즉시 백업하고, 입력을 멈춘 뒤 5초 후 개인 Firestore에 자동저장합니다. 기사 제출은 별도 버튼으로 확정합니다.'}</p>
             {remoteNotice&&<p role="alert" className="text-xs font-semibold text-amber-900">{remoteNotice}</p>}
             <div className="flex flex-wrap gap-2">
               <button type="button" disabled={busy} onClick={restoreLatest}
@@ -666,8 +666,8 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
                 내가 편집장 맡기
               </button>}
             {!assignment&&!submitted&&<p className="text-xs text-amber-800">기사를 먼저 제출한 뒤 편집장을 맡을 수 있습니다.</p>}
-            {isEditor&&!published&&<div className="space-y-2 rounded-lg border p-3">
-              <p className="text-xs font-semibold">다른 학생에게 편집장 권한 넘기기</p>
+            {isEditor&&!published&&<details className="wp-disclosure space-y-2">
+              <summary>다른 학생에게 편집장 권한 넘기기</summary>
               <p className="text-[11px] text-slate-500">같은 신문사에서 기사를 제출한 친구를 선택하세요. 친구가 수락해야 권한이 넘어갑니다.</p>
               {editing&&<p className="text-xs font-semibold text-amber-800">현재 편집 중입니다. 지면을 먼저 저장 및 공유한 뒤 권한을 넘겨 주세요.</p>}
               {transferRequest?.status==='PENDING'&&transferRequest.fromUid===ctx.uid&&
@@ -688,7 +688,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
               {!classmates.some(item=>item.uid!==ctx.uid&&item.paperId===ctx.paperId&&
                 item.status==='APPROVED'&&item.name)&&
                 <p className="text-xs text-slate-500">현재 같은 신문사에 승인된 다른 학생이 없습니다.</p>}
-            </div>}
+            </details>}
             {transferChoice&&isEditor&&!published&&<div role="dialog" aria-modal="true"
               aria-label="편집장 권한 넘기기 확인"
               className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">

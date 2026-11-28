@@ -589,15 +589,16 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       </>}
     </section>;
   }
-  return <section className="rounded-xl bg-white border border-indigo-200 p-4 space-y-4">
+  return <section className="wp-workspace wp-teacher rounded-lg bg-white border p-4 space-y-4" aria-label="교사 신문 편집실">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div>
-        <h4 className="text-sm font-extrabold text-indigo-950">{paper.title} · 원고·지면 편집</h4>
+        <span className="wp-role">교사 · 신문 편집실</span>
+        <h4 className="text-lg font-bold text-indigo-950">{paper.title} · 원고·지면 편집</h4>
         <p className="text-xs text-slate-500">
-          상태 {data?.status==='PUBLISHED'?'발간 완료':data?.status||'조회 중'} · 원고 {data?.articles.length||0}개 · 제출 {submitted.length}개
+          상태 {data?.status==='PUBLISHED'?'발간 완료':data?.status==='EDITING'?'편집 중':data?.status==='REVISION'?'수정 중':data?.status==='WRITING'?'기사 작성 중':'조회 중'} · 원고 {data?.articles.length||0}개 · 제출 {submitted.length}개
         </p>
       </div>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <button type="button" disabled={busy} onClick={()=>void refresh()} className="rounded-lg border px-3 py-2 text-xs font-bold flex items-center gap-1">
           <RefreshCcw className="w-4 h-4"/> 새로고침
         </button>
@@ -607,6 +608,15 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
             (sharing?'border-emerald-300 bg-emerald-50 text-emerald-900':'border-indigo-200')}>
           {sharing?'친구들과 공유 중 · 종료':'친구들과 지면 공유'}
         </button>
+        <button type="button" onClick={onClose} className="wp-secondary">닫기</button>
+      </div>
+    </div>
+    <p role="status" className={'wp-status '+(error?'wp-warning':changed?'wp-warning':'')}>
+      {busy?'처리 중…':error?'작업 결과를 확인해 주세요.':remoteUpdate?'최신 자료 확인 필요':changed?'저장하지 않은 지면 변경 사항이 있습니다.':data?'저장된 지면을 표시하고 있습니다.':'지면 불러오는 중…'}
+    </p>
+    <details className="wp-disclosure">
+      <summary>인쇄 및 Drive 보관</summary>
+      <div className="flex flex-wrap items-center gap-2 mt-3">
         <label className="inline-flex items-center gap-2 rounded-lg border border-indigo-200 bg-white px-3 py-2 text-xs font-bold text-indigo-950">
           인쇄·저장 용지
           <select aria-label="신문 인쇄 및 저장 용지 크기" value={paperSize}
@@ -650,10 +660,9 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
           className="rounded-lg border border-emerald-700 text-emerald-800 px-3 py-2 text-xs font-bold disabled:opacity-40">
           Drive 보관본 보기·불러오기
         </button>
-        <button type="button" onClick={onClose} className="rounded-lg border px-3 py-2 text-xs">닫기</button>
       </div>
-    </div>
-    <p className="text-[11px] text-slate-600">A4/A3 용지를 선택한 뒤 PDF는 인쇄 화면에서 PDF 저장을 선택하세요. JPG·PNG는 내 컴퓨터에 저장됩니다. Drive 저장 버튼은 교사가 직접 승인할 때만 사용하며, 발간본 PNG와 재편집용 JSON이 교사 Drive에 별도 파일로 저장됩니다. 발간된 원본은 덮어쓰지 않습니다.</p>
+    <p className="mt-3 text-xs text-slate-600">A4/A3 용지를 선택한 뒤 PDF는 인쇄 화면에서 PDF 저장을 선택하세요. JPG·PNG는 내 컴퓨터에 저장됩니다. Drive 저장 버튼은 교사가 직접 승인할 때만 사용하며, 발간본 PNG와 재편집용 JSON이 교사 Drive에 별도 파일로 저장됩니다. 발간된 원본은 덮어쓰지 않습니다.</p>
+    </details>
     {driveBusy&&<p role="status" className="text-xs font-semibold text-indigo-800">Google Drive에 연결·처리 중입니다. 중복 실행하지 마세요.</p>}
     {driveOpen&&<div role="dialog" aria-modal="true" aria-label="Google Drive 신문사 보관본"
       className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/60 p-4">
@@ -908,6 +917,9 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
           :studentEditor&&<p role="status" className="text-xs text-amber-800">편집장이 저장 및 공유 후 발간 요청을 보내면 최종 발간을 선택할 수 있습니다.</p>}
 
       </div>
+      <details className="wp-disclosure">
+        <summary>신문사 관리 · 학생 초대 및 편집장</summary>
+        <div className="mt-3 space-y-3">
       <p className="text-xs rounded-lg border border-indigo-100 bg-indigo-50 p-3 text-indigo-950">
         설문은 기사를 작성하는 학생이 만들고 학급에 배포합니다. 확정한 결과 이미지는 기자의 기사에 연결되어 편집 지면과 인쇄본에 표시됩니다.
       </p>
@@ -959,6 +971,8 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
             className="rounded border border-rose-300 bg-white text-rose-800 px-2 py-1 disabled:opacity-40">접속 해제</button>}
         </div>)}
       </div>
+        </div>
+      </details>
     </>}
     <style>{`${personalPrintableCss}
       @page { size: ${paperSize} portrait; margin: 0; }

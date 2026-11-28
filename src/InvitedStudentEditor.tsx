@@ -222,9 +222,9 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
       changeSlots(next);
     }catch(e:any){setError(e?.message||'빈 기사 영역이 없습니다.');}
   };
-  return <section className="mt-5 rounded-xl border-2 border-indigo-300 bg-indigo-50 p-4 space-y-4">
+  return <section className="wp-workspace wp-editor mt-5 rounded-lg border bg-white p-4 space-y-4" aria-label="학생 편집장 작업실">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 className="font-extrabold text-indigo-950">신문 편집장 · 신문 디자인</h2>
+      <div><span className="wp-role">학생 편집장</span><h2 className="font-bold text-lg text-indigo-950">신문 디자인</h2></div>
       {!started?
         <button type="button" disabled={disabled||busy||!preview?.slots?.length}
           onClick={()=>void start()} className="rounded-lg bg-indigo-900 text-white px-4 py-2 text-sm font-bold disabled:opacity-40">
@@ -250,7 +250,9 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
     </p>
     {!preview?.slots?.length&&<p className="text-xs text-amber-900">선생님이 신문 영역을 나누고 기본 신문 보기를 공유하면 시작할 수 있습니다.</p>}
     {error&&<p role="alert" className="text-sm text-rose-900">{error}</p>}
-    {notice&&<p role="status" className="text-sm text-emerald-900">{notice}</p>}
+    <p role="status" className={'wp-status '+(dirty?'wp-warning':'')}>
+      {busy?'처리 중…':error?'작업 결과를 확인해 주세요.':notice|| (dirty?'저장하지 않은 변경 사항이 있습니다.':started?'편집 중 · 저장 및 공유로 확정하세요.':'저장된 지면을 표시합니다.')}
+    </p>
     {recoverable&&<div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2">
       <p className="text-xs font-extrabold text-amber-950">저장하지 않은 지면 작업본이 이 기기에 남아 있습니다.</p>
       <p className="text-xs text-amber-900">이전 편집 내용은 자동으로 공개되지 않습니다. [편집 시작]을 누른 다음 복원할 수 있습니다.</p>
@@ -409,6 +411,6 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
         </div>}
       </aside>
     </div>:null}
-    {started&&dirty&&<p className="text-xs text-amber-900 font-bold">저장하지 않은 변경 사항이 있습니다. 편집을 마쳤다면 [저장 및 공유]를 눌러 주세요.</p>}
+
   </section>;
 }
