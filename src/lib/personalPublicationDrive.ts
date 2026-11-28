@@ -93,13 +93,36 @@ export function validateEditorialDriveBackup(value:unknown,identity:{
   return v as EditorialDriveBackup;
 }
 async function upload(token:string,metadata:Record<string,unknown>,blob:Blob):Promise<DriveArchiveFile>{
+  const fields='id,name,createdTime,mimeType,webViewLink,appProperties';
+  if(blob.size>5_000_000){
+    // Drive recommends resumable uploads for files larger than 5MB. A3 300dpi
+    // publication images can exceed multipart limits; never silently downscale.
+    const start=await request(UPLOAD+'?uploadType=resumable&fields='+fields,token,{
+      method:'POST',
+      headers:{'Content-Type':'application/json; charset=UTF-8',
+        'X-Upload-Content-Type':blob.type||'application/octet-stream',
+        'X-Upload-Content-Length':String(blob.size)},
+      body:JSON.stringify(metadata)
+    });
+    const location=start.headers.get('Location');
+    if(!location)throw Error('Drive 이어 올리기 주소를 받지 못했습니다.');
+    const endpoint=new URL(location);
+    if(endpoint.protocol!=='https:'||
+       !(endpoint.hostname==='www.googleapis.com'||endpoint.hostname.endsWith('.googleapis.com')))
+      throw Error('Drive 업로드 주소가 올바르지 않습니다.');
+    const final=await request(endpoint.toString(),token,{
+      method:'PUT',headers:{'Content-Type':blob.type||'application/octet-stream'},
+      body:blob
+    });
+    return await final.json() as DriveArchiveFile;
+  }
   const boundary='wepress'+crypto.randomUUID().replace(/-/g,'');
   const prefix=new TextEncoder().encode('--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+
     JSON.stringify(metadata)+'\r\n--'+boundary+'\r\nContent-Type: '+(blob.type||'application/octet-stream')+'\r\n\r\n');
   const suffix=new TextEncoder().encode('\r\n--'+boundary+'--\r\n');
   const body=new Blob([prefix,blob,suffix],{type:'multipart/related; boundary='+boundary});
-  return (await (await request(UPLOAD+'?uploadType=multipart&fields=id,name,createdTime,mimeType,webViewLink,appProperties',
-    token,{method:'POST',headers:{'Content-Type':body.type},body})).json()) as DriveArchiveFile;
+  return (await (await request(UPLOAD+'?uploadType=multipart&fields='+fields,token,{
+    method:'POST',headers:{'Content-Type':body.type},body})).json()) as DriveArchiveFile;
 }
 function properties(backup:EditorialDriveBackup,type:'editable'|'image'){
   return {wepressArchive:'v1',wepressType:type,wepressPaperId:backup.paperId,
