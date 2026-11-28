@@ -112,3 +112,30 @@ jobs:
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
+      - name: Verify deployed GitHub Pages serves v1.3.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          for prefix in "/WePress/" "/WePress/test/"; do
+            url="https://midascbg.github.io${prefix}"
+            found=0
+            for attempt in 1 2 3 4 5 6 7 8; do
+              html="$(curl --retry 2 --fail --silent --show-error --location "${url}?verify=${GITHUB_RUN_ID}-${attempt}")" || true
+              asset="$(printf '%s' "${html}" | grep -oE 'src="/WePress(/test)?/assets/[^"]+\\.js"' | head -n 1 | cut -d '"' -f2 || true)"
+              if [[ -n "${asset}" ]]; then
+                bundle="$(curl --retry 2 --fail --silent --show-error --location "https://midascbg.github.io${asset}?verify=${GITHUB_RUN_ID}-${attempt}")" || true
+                if [[ "${bundle}" == *"v1.3.0"* ]]; then
+                  echo "Verified public deployment ${prefix} with version v1.3.0"
+                  found=1
+                  break
+                fi
+              fi
+              echo "Public ${prefix} has not refreshed to v1.3.0 (attempt ${attempt})."
+              sleep 12
+            done
+            if [[ "${found}" -ne 1 ]]; then
+              echo "::error::Public ${prefix} did not serve verified v1.3.0 after deployment."
+              exit 1
+            fi
+          done
+
