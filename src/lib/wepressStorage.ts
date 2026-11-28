@@ -105,7 +105,7 @@ declare global {
   interface Window { google?: any; }
 }
 
-const CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
+const CLIENT_ID = import.meta.env?.VITE_GOOGLE_CLIENT_ID || '';
 
 export function requestDriveToken(): Promise<string> {
   if (!CLIENT_ID) return Promise.reject(Error('Google OAuth 클라이언트 ID 설정이 필요합니다.'));
