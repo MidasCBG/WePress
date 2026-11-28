@@ -21,7 +21,7 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      # Publish v1.3.0 teacher Drive archival release at the canonical /WePress/ URL.
+      # Publish v1.3.0 with Stage 5 Drive archival tests and latest release fixes at /WePress/.
       # The previous production source remains on main for a reversible rollback.
       - name: Check out the classroom release for the official site
         uses: actions/checkout@v4
