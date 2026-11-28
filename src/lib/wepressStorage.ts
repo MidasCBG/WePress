@@ -113,7 +113,7 @@ export function requestDriveToken(): Promise<string> {
   return new Promise((resolve,reject) => {
     const tokenClient = window.google.accounts.oauth2.initTokenClient({
       client_id: CLIENT_ID,
-      scope: 'https://www.googleapis.com/auth/drive.file',
+      scope: 'openid email profile https://www.googleapis.com/auth/drive.file',
       callback: (result: any) => {
         if (result?.error || !result?.access_token) return reject(Error('Google Drive 접근 권한을 얻지 못했습니다.'));
         resolve(result.access_token);
