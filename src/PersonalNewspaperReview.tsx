@@ -1,6 +1,7 @@
 import React,{useCallback,useEffect,useState} from 'react';
 import {flushSync} from 'react-dom';
 import {toJpeg,toPng} from 'html-to-image';
+import {authorizePersonalArchive,createEditorialDriveBackup,saveEditorialBackupToDrive,savePublishedImageToDrive,listPersonalDriveArchives,loadPersonalEditorialBackup,downloadPersonalDriveFile,type DriveArchiveFile} from './lib/personalPublicationDrive';
 import {collection,doc,getDoc,getDocs,deleteDoc,onSnapshot,updateDoc,serverTimestamp} from 'firebase/firestore';
 import {ArrowDown,ArrowUp,CheckCircle2,Printer,RefreshCcw,RotateCcw} from 'lucide-react';
 import {connectTeacherFirestore,type PersonalNewspaper} from './lib/personalFirestore';
@@ -38,6 +39,10 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const [printMode,setPrintMode]=useState<'page'|'articles'>('page');
   const [paperSize,setPaperSize]=useState<NewspaperPaperSize>('A4');
   const [printBusy,setPrintBusy]=useState(false);
+  const [driveBusy,setDriveBusy]=useState(false);
+  const [driveOpen,setDriveOpen]=useState(false);
+  const [driveFiles,setDriveFiles]=useState<DriveArchiveFile[]>([]);
+  const [driveToken,setDriveToken]=useState('');
   const [measuringPrint,setMeasuringPrint]=useState(false);
   const [exportingImage,setExportingImage]=useState(false);
   const [printReport,setPrintReport]=useState<PrintOverflowReport|null>(null);
@@ -445,6 +450,84 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     }
   };
 
+  const archiveIdentity=()=>{
+    const connection=getFirebaseConnection(session.userId);
+    if(!connection||connection.status!=='READY')throw Error('개인 Firebase 연결이 준비되지 않았습니다.');
+    return {ownerSub:session.userId,projectId:connection.projectId,schoolId:paper.schoolId,paperId:paper.id};
+  };
+  const currentDriveBackup=()=>{
+    if(!data||!design||changed||remoteUpdate)
+      throw Error('신문 지면에 저장하지 않은 변경 사항이 있습니다. [배치 저장]을 먼저 눌러 주세요.');
+    return createEditorialDriveBackup({...archiveIdentity(),title:paper.title,
+      snapshot:data,photos,charts,imagePositions});
+  };
+  const withDrive=async(operation:(token:string)=>Promise<void>)=>{
+    if(driveBusy||busy||printBusy||remoteUpdate)return;
+    setDriveBusy(true);setError('');
+    try{
+      const token=await authorizePersonalArchive(session.userId);
+      setDriveToken(token);
+      await operation(token);
+    }catch(e:any){setError('Google Drive 처리 실패: '+(e?.message||String(e)));}
+    finally{setDriveBusy(false);}
+  };
+  const openArchives=()=>void withDrive(async token=>{
+    const files=await listPersonalDriveArchives(token,archiveIdentity());
+    setDriveFiles(files);setDriveOpen(true);
+  });
+  const saveEditableArchive=()=>void withDrive(async token=>{
+    const backup=currentDriveBackup();
+    await saveEditorialBackupToDrive(token,backup);
+    showToast('교사 Google Drive에 편집 가능한 신문사 JSON 파일을 저장했습니다.','success');
+  });
+  const savePublicationArchive=()=>void withDrive(async token=>{
+    if(!data||data.status!=='PUBLISHED')
+      throw Error('교사 최종 발간 후에 발간본 이미지와 편집본을 함께 저장할 수 있습니다.');
+    const backup=currentDriveBackup();
+    // Render exactly the same A4/A3 printable sheet used for local image export.
+    flushSync(()=>{setPrintMode('page');setMeasuringPrint(true);setExportingImage(true);});
+    try{
+      if(document.fonts?.ready)await document.fonts.ready;
+      const root=document.getElementById('wepress-personal-print');
+      const sheet=root?.querySelector<HTMLElement>('.wepress-print-sheet');
+      if(!root||!sheet)throw Error('인쇄용 지면을 찾지 못했습니다.');
+      await Promise.all(Array.from(root.querySelectorAll('img')).map(img=>
+        img.decode?.().catch(()=>{})||Promise.resolve()));
+      await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+      const report=inspectRenderedNewspaper(root);
+      if((report.mastheadOverflow||report.articleIds.length)&&
+        !window.confirm(printOverflowMessage(report)+'\\n\\nDrive 발간본 이미지에도 같은 잘림 현상이 발생할 수 있습니다. 그래도 저장하시겠습니까?'))return;
+      const png=await toPng(sheet,{pixelRatio:PAPER_EXPORT_DPI/96,
+        backgroundColor:'#ffffff',cacheBust:false,skipAutoScale:true});
+      const image=await (await fetch(png)).blob();
+      // Save editable data first, then the immutable published image.
+      // Partial-upload errors are surfaced; never report a false all-saved result.
+      await saveEditorialBackupToDrive(token,backup);
+      await savePublishedImageToDrive(token,backup,image,paperSize);
+      showToast('Drive에 최종 발간본 PNG와 편집본 JSON을 모두 저장했습니다.','success');
+    }finally{setExportingImage(false);setMeasuringPrint(false);}
+  });
+  const restoreDriveLayout=(file:DriveArchiveFile)=>void withDrive(async token=>{
+    if(!data||data.status==='PUBLISHED')
+      throw Error('발간된 신문은 수정하지 않습니다. 보관본을 다운로드해 참고해 주세요.');
+    if(changed||remoteUpdate)throw Error('먼저 배치 변경 사항을 저장하고 다시 시도해 주세요.');
+    const backup=await loadPersonalEditorialBackup(token,file.id,archiveIdentity());
+    const currentArticleIds=new Set(data.articles.filter(article=>article.submitted).map(article=>article.id));
+    if(backup.snapshot.items.some(item=>!currentArticleIds.has(item.articleId)))
+      throw Error('일부 원고가 더는 제출 상태가 아닙니다. 원고를 확인한 뒤 다시 배치해 주세요.');
+    if(!window.confirm('이 신문사의 현재 지면 배치를 Drive 편집본으로 바꾸시겠습니까? 원고·학생 권한·발간 기록은 변경하지 않습니다.'))return;
+    const ctx=await connect();
+    await saveEditorialLayout(ctx,paper.id,backup.snapshot.items,data.version,
+      backup.snapshot.design,backup.snapshot.slots);
+    await refresh();
+    setDriveOpen(false);
+    showToast('Drive 편집본에서 지면 배치와 디자인을 안전하게 복원했습니다.','success');
+  });
+  const downloadDriveArchive=(file:DriveArchiveFile)=>void withDrive(async token=>{
+    await downloadPersonalDriveFile(token,file.id,file.name);
+    showToast('Google Drive 보관 파일을 다운로드했습니다.','success');
+  });
+
   const submitted=data?.articles.filter(a=>a.submitted)||[];
   const changed=!!data&&(JSON.stringify(items)!==JSON.stringify(data.items)||
     JSON.stringify(slots)!==JSON.stringify(data.slots)||
@@ -553,10 +636,52 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
           className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold flex items-center gap-1 disabled:opacity-40">
           원고 모음 인쇄
         </button>
+        <button type="button" disabled={!data||busy||driveBusy||printBusy||changed||remoteUpdate}
+          onClick={saveEditableArchive} className="rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-950 px-3 py-2 text-xs font-bold disabled:opacity-40">
+          Drive 편집본 저장
+        </button>
+        {data?.status==='PUBLISHED'&&<button type="button"
+          disabled={busy||driveBusy||printBusy||changed||remoteUpdate||!printModel?.stories.length}
+          onClick={savePublicationArchive}
+          className="rounded-lg bg-emerald-800 px-3 py-2 text-xs text-white font-bold disabled:opacity-40">
+          Drive 발간본+편집본 저장
+        </button>}
+        <button type="button" disabled={busy||driveBusy||printBusy} onClick={openArchives}
+          className="rounded-lg border border-emerald-700 text-emerald-800 px-3 py-2 text-xs font-bold disabled:opacity-40">
+          Drive 보관본 보기·불러오기
+        </button>
         <button type="button" onClick={onClose} className="rounded-lg border px-3 py-2 text-xs">닫기</button>
       </div>
     </div>
-    <p className="text-[11px] text-slate-600">A4/A3 용지를 선택한 뒤 PDF는 인쇄 화면에서 PDF 저장을 선택하세요. JPG·PNG는 선택한 신문 지면을 300dpi 고해상도 이미지로 변환하여 이 컴퓨터에 저장합니다. 신문사 데이터나 교사 Drive 사용량은 증가하지 않습니다.</p>
+    <p className="text-[11px] text-slate-600">A4/A3 용지를 선택한 뒤 PDF는 인쇄 화면에서 PDF 저장을 선택하세요. JPG·PNG는 내 컴퓨터에 저장됩니다. Drive 저장 버튼은 교사가 직접 승인할 때만 사용하며, 발간본 PNG와 재편집용 JSON이 교사 Drive에 별도 파일로 저장됩니다. 발간된 원본은 덮어쓰지 않습니다.</p>
+    {driveBusy&&<p role="status" className="text-xs font-semibold text-indigo-800">Google Drive에 연결·처리 중입니다. 중복 실행하지 마세요.</p>}
+    {driveOpen&&<div role="dialog" aria-modal="true" aria-label="Google Drive 신문사 보관본"
+      className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/60 p-4">
+      <div className="w-full max-w-xl rounded-2xl bg-white p-5 shadow-2xl max-h-[80vh] overflow-y-auto space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <h4 className="font-extrabold text-base text-indigo-950">Google Drive · 이 신문사 보관본</h4>
+          <button type="button" className="rounded-lg border px-3 py-1.5 text-xs font-bold"
+            onClick={()=>setDriveOpen(false)}>닫기</button>
+        </div>
+        <p className="text-xs text-slate-600">현재 교사 계정과 Firebase 프로젝트·신문사에 속한 WePress 보관 파일만 표시합니다. 다운로드는 원본을 변경하지 않습니다.</p>
+        {driveFiles.length===0&&<p className="text-xs text-slate-600">Drive에 저장된 파일이 없습니다.</p>}
+        {driveFiles.map(file=><div key={file.id} className="rounded-xl border p-3 space-y-2">
+          <p className="text-xs font-bold break-all">{file.name}</p>
+          <p className="text-[11px] text-slate-500">{file.createdTime?new Date(file.createdTime).toLocaleString('ko-KR'):''}</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={driveBusy} onClick={()=>downloadDriveArchive(file)}
+              className="rounded-lg border px-3 py-1.5 text-xs font-bold disabled:opacity-40">파일 다운로드</button>
+            {file.appProperties?.wepressType==='editable'&&data?.status!=='PUBLISHED'&&
+              <button type="button" disabled={driveBusy||busy||changed||remoteUpdate}
+                onClick={()=>restoreDriveLayout(file)}
+                className="rounded-lg bg-indigo-900 px-3 py-1.5 text-white text-xs font-bold disabled:opacity-40">
+                지면 배치·디자인 복원
+              </button>}
+          </div>
+        </div>)}
+        {data?.status==='PUBLISHED'&&<p className="text-xs text-amber-800">발간된 신문은 수정할 수 없습니다. 편집본 JSON은 내려받아 보관할 수 있습니다.</p>}
+      </div>
+    </div>}
     {error&&<p role="alert" className="p-3 text-xs rounded-lg bg-red-50 text-red-800">{error} 필요하면 새로고침 후 다시 확인해 주세요.</p>}
     {printModel&&printModel.possibleOverflowIds.length>0&&<p role="status"
       className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
