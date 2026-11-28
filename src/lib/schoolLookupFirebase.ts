@@ -3,7 +3,7 @@
  * Only school metadata is requested; class rosters, students and newspapers
  * remain exclusively on Firebase. NEIS_API_KEY stays in the Worker secret.
  */
-const API_BASE=String(import.meta.env.VITE_WEPRESS_API_BASE_URL||'https://wepress-neis-api.whiteplus20.workers.dev')
+const API_BASE=String(import.meta.env.VITE_WEPRESS_NEIS_API_BASE_URL||'https://wepress-neis-api.whiteplus20.workers.dev')
   .trim().replace(/\/+$/,'');
 export type NeisSchool={
   id:string;name:string;region:string;office:string;
