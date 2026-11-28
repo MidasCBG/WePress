@@ -605,10 +605,9 @@ export default function App({onClassroomJoin}:{onClassroomJoin?:(entry:{schoolId
             </div>
           </div>
         )}
-        {!LIVE_API_ENABLED && (
+        {!LIVE_API_ENABLED && !onClassroomJoin && (
           <div role="status" className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-amber-900 text-xs font-bold break-keep">
-            현재는 시연 모드입니다. 교사·학생 간 신문사 정보, 참여 명단, 기사와 발간 상태는 다른 기기와 공유되지 않습니다.
-            실제 학급 공동 사용에는 데이터 저장 서비스 연결이 필요합니다.
+            독립 실행 미리보기에는 학급 공동 저장 기능이 연결되지 않습니다.
           </div>
         )}
         {selectedModule !== 'NEWSPAPER' ? (
