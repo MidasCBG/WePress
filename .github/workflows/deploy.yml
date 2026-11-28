@@ -21,7 +21,7 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      # Serve the validated classroom release at the canonical /WePress/ URL.
+      # Publish v1.3.0 teacher Drive archival release at the canonical /WePress/ URL.
       # The previous production source remains on main for a reversible rollback.
       - name: Check out the classroom release for the official site
         uses: actions/checkout@v4
@@ -63,6 +63,7 @@ jobs:
           VITE_WEPRESS_DIRECTORY_AUTH_DOMAIN: ${{ vars.WEPRESS_DIRECTORY_AUTH_DOMAIN }}
         run: |
           npm run build
+          node --import tsx --test tests/personalPublicationDrive.test.ts
           test -s dist/index.html
           grep -q '/WePress/assets/' dist/index.html
       - name: Install test version dependencies
@@ -82,7 +83,14 @@ jobs:
           node --test tests/studentAccess.test.mjs
           npm run test:class-picker
           npm run test:teacher-profiles
+          node --import tsx --test tests/personalPublicationDrive.test.ts
           grep -R -q 'wepress-neis-api\|VITE_WEPRESS_API_BASE_URL' src/lib/schoolLookupFirebase.ts
+      - name: Verify both published release versions are v1.3.0
+        run: |
+          test "$(node -p "require('./production-src/package.json').version")" = "1.3.0"
+          test "$(node -p "require('./stage-src/package.json').version")" = "1.3.0"
+          grep -R -q 'v1.3.0' production-src/dist/assets/
+          grep -R -q 'v1.3.0' stage-src/dist/assets/
       - name: Attach separate test build while retaining official homepage
         run: |
           mkdir -p production-src/dist/test
