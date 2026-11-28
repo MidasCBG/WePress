@@ -31,6 +31,8 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Build
         run: npm run build
+      - name: Stage 5 Drive archive ownership and backup tests
+        run: node --import tsx --test tests/personalPublicationDrive.test.ts
       - name: Install headless Chromium
         run: npx playwright install --with-deps chromium
       - name: Real browser A4 PDF rendering tests
