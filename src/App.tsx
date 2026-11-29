@@ -1251,7 +1251,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div className="rounded-xl border-2 border-indigo-200 bg-white p-3 space-y-2">
                       <p className="font-extrabold text-sm text-indigo-950">교사 개인 Firebase <span className="text-[11px] font-bold text-indigo-700">(필수)</span></p>
-                      <p className="text-xs leading-relaxed text-slate-700">학생 승인 · 기사 작성 · 신문 편집 · 발간 상태</p>
+                      <p className="text-xs leading-relaxed text-slate-700">신문사 · 학생 기사 · 지면 편집 · 발간 상태</p>
                       <p className="rounded-lg bg-indigo-50 p-2 text-xs font-bold text-indigo-950">수업 중 작업 내용을 저장하는 공간</p>
                     </div>
                     <div className="rounded-xl border-2 border-emerald-200 bg-white p-3 space-y-2">
