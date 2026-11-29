@@ -1,4 +1,4 @@
-import React,{useEffect,useRef,useState} from 'react';
+import React,{useCallback,useEffect,useRef,useState} from 'react';
 import { BookOpen, CheckCircle2, Download, LogIn, RefreshCcw, Save, Upload } from 'lucide-react';
 import {collection,doc,onSnapshot} from 'firebase/firestore';
 import {classSurveyFolder} from './lib/studentClassSurveys';
@@ -89,6 +89,10 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   const [transferRequest,setTransferRequest]=useState<EditorTransferRequest|null>(null);
   const [transferChoice,setTransferChoice]=useState<{uid:string;name:string}|null>(null);
   const [workspaceMode,setWorkspaceMode]=useState<'REPORTER'|'EDITOR'>('REPORTER');
+  const editorReturnRef=useRef<(()=>Promise<void>)|null>(null);
+  const registerEditorReturn=useCallback((callback:(()=>Promise<void>)|null)=>{
+    editorReturnRef.current=callback;
+  },[]);
   const lastTransferStatus=useRef<string|null>(null);
   const [editorBusy,setEditorBusy]=useState(false);
   const [editorNotice,setEditorNotice]=useState('');
@@ -425,7 +429,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   useEffect(()=>{if(submitted)setHasSubmittedOnce(true);},[submitted]);
   const reporterLocked=submitted&&unlockRequest?.status!=='APPROVED';
   const requestMyRevision=async()=>{
-    if(!ctx||unlockBusy||!unlockReason.trim()||!reporterLocked)return;
+    if(!ctx||unlockBusy||!reporterLocked)return;
     setUnlockBusy(true);setEditorError('');
     try{
       await requestArticleUnlock(ctx,unlockReason);
@@ -433,6 +437,25 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
       setEditorNotice('편집장에게 기사 수정 허가를 요청했습니다. 수락되면 기사 작성 화면이 열립니다.');
     }catch(e:any){setEditorError(e?.message||'수정 허가 요청에 실패했습니다.');}
     finally{setUnlockBusy(false);}
+  };
+  const returnEditorArticle=async():Promise<boolean>=>{
+    if(!ctx||!isEditor||editorBusy||busy||published||publicationRequested||revoked)return false;
+    setEditorBusy(true);setEditorError('');
+    try{
+      // Reuse the existing rule-checked request and approval transaction.
+      // The editor automatically approves their own revision with no input.
+      if(unlockRequest?.status!=='APPROVED'){
+        if(unlockRequest?.status!=='PENDING')
+          await requestArticleUnlock(ctx,'편집장 본인 기사 수정');
+        await approveArticleUnlock(ctx,ctx.uid);
+      }
+      setWorkspaceMode('REPORTER');
+      setEditorNotice('내 기사 수정이 열렸습니다. 수정한 뒤 [기사 다시 제출]을 누르세요.');
+      return true;
+    }catch(e:any){
+      setEditorError('내 기사 수정 전환 실패: '+(e?.message||String(e)));
+      return false;
+    }finally{setEditorBusy(false);}
   };
   const approveReporter=async(uid:string)=>{
     if(!ctx||!isEditor||unlockBusy)return;
@@ -558,11 +581,11 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
               className="rounded-lg border px-3 py-2 text-xs">사용하지 않기</button></div>
           </div>}
           <div className="flex flex-wrap gap-2 rounded-xl bg-indigo-50 border border-indigo-200 p-2" role="group" aria-label="기사 작성과 편집 작업 화면 전환">
-            <button type="button" onClick={()=>{if(!reporterLocked)setWorkspaceMode('REPORTER');}}
-              disabled={reporterLocked}
-              title={reporterLocked?'제출한 기사는 편집장의 수정 허가 후 다시 열립니다.':'내 기사 작성'}
+            <button type="button" onClick={()=>{if(isEditor&&reporterLocked){void editorReturnRef.current?.();}else if(!reporterLocked)setWorkspaceMode('REPORTER');}}
+              disabled={(reporterLocked&&!isEditor)||editorBusy}
+              title={reporterLocked?(isEditor?'지면을 저장하고 내 기사 수정으로 돌아가기':'제출한 기사는 편집장의 수정 허가 후 다시 열립니다.'):'내 기사 작성'}
               aria-pressed={workspaceMode==='REPORTER'}
-              className={'rounded-lg px-4 py-2 text-sm font-extrabold '+(reporterLocked?'bg-slate-200 text-slate-500 cursor-not-allowed':workspaceMode==='REPORTER'?'bg-indigo-900 text-white':'bg-white text-indigo-900')}>
+              className={'rounded-lg px-4 py-2 text-sm font-extrabold '+(reporterLocked&&!isEditor?'bg-slate-200 text-slate-500 cursor-not-allowed':workspaceMode==='REPORTER'?'bg-indigo-900 text-white':'bg-white text-indigo-900')}>
               <BookOpen className="w-4 h-4 inline mr-1"/> 내 기사 작성
             </button>
             <button type="button" onClick={()=>setWorkspaceMode('EDITOR')}
@@ -680,7 +703,8 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
               이미지를 잡아 문단 사이로 끌어다 놓으면 해당 위치로 옮겨지고 주변 글이 자동으로 배치됩니다.
               저장된 위치는 편집장이 지면 크기를 바꿔도 유지됩니다.</p>
             <div className="bg-white/80 rounded-lg border p-3 text-sm leading-relaxed">
-              <h4 className="font-extrabold mb-2">{title||'기사 제목'}</h4>
+              <h4 className="font-extrabold mb-1">{title||'기사 제목'}</h4>
+              {subtitle.trim()&&<p className="font-semibold text-slate-700 mb-3 whitespace-pre-wrap">{subtitle}</p>}
               <ArticleVisualBody body={content} visuals={articleVisuals}
                 positions={mapPositions(imagePositions)}
                 editable={!published&&!publicationRequested&&!reporterLocked&&!revoked&&!busy&&!imagePositionBusy}
@@ -695,7 +719,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
               <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3">
                 <p className="text-sm font-bold text-indigo-950">신문사 편집 및 관리</p>
                 <p className="text-xs text-indigo-700 mt-1">{isEditor
-                  ?'편집장 지면을 저장 및 공유하면 모둠원은 마지막 저장된 작업을 확인합니다. 자신의 제출 원고도 수정하려면 허가 절차가 필요합니다.'
+                  ?'편집 내용을 저장하고 내 기사 작성으로 바로 돌아갈 수 있습니다. 원고를 고친 뒤 다시 제출하면 편집장 화면으로 돌아옵니다.'
                   :'편집장이 저장 및 공유한 지면을 이곳에서 확인합니다. 제출한 기사는 수정 허가를 받은 뒤에만 다시 작성할 수 있습니다.'}</p>
               </div>
           {!revoked&&<section className="mt-5 rounded-xl border border-indigo-200 bg-white p-4 space-y-3">
@@ -802,20 +826,9 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
                     className="rounded-lg bg-indigo-900 px-3 py-2 text-xs font-bold text-white disabled:opacity-40">수정 허가</button>
                 </div>;
               })}
-              {submitted&&reporterLocked&&<div className="border-t pt-3 space-y-2">
-                <p className="text-xs text-slate-600">편집장 본인의 제출 기사도 수정하려면 먼저 요청한 뒤 승인하세요.</p>
-                {unlockRequest?.status==='PENDING'
-                  ? <button type="button" disabled={unlockBusy}
-                    onClick={()=>void approveReporter(ctx.uid)}
-                    className="rounded-lg bg-indigo-900 px-3 py-2 text-xs font-bold text-white disabled:opacity-40">내 기사 수정 허가</button>
-                  : <div className="flex flex-wrap gap-2">
-                    <input value={unlockReason} maxLength={500} onChange={e=>setUnlockReason(e.target.value)}
-                      placeholder="내 기사 수정 사유" className="min-w-0 flex-1 rounded-lg border p-2 text-xs"/>
-                    <button type="button" disabled={unlockBusy||!unlockReason.trim()}
-                      onClick={()=>void requestMyRevision()}
-                      className="rounded-lg border px-3 py-2 text-xs disabled:opacity-40">수정 요청</button>
-                  </div>}
-              </div>}
+              {submitted&&reporterLocked&&<p className="border-t pt-3 text-xs text-slate-600">
+                편집장 본인은 별도 수정 요청 없이 지면 저장 후 [저장하고 내 기사 수정]으로 돌아갈 수 있습니다.
+              </p>}
             </section>}
           {ctx&&reporterLocked&&!revoked&&<div className="rounded-xl border border-slate-200 bg-white p-3">
             <p className="text-xs text-slate-600 mb-2">기사 작성은 잠겨 있어도 모둠 친구의 설문에는 응답할 수 있습니다.</p>
@@ -826,7 +839,8 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
           {!revoked&&<InvitedStudentSharedPreview preview={sharingView} charts={allCharts} photos={allPhotos} imagePositions={allImagePositions} published={published}/>}
           {ctx&&isEditor&&submitted&&!revoked&&
             <InvitedStudentEditor ctx={ctx} preview={sharedPreview} committed={committedView} charts={allCharts} photos={allPhotos} imagePositions={allImagePositions} publicationRequested={publicationRequested}
-              disabled={busy||reporterLocked||published||publicationRequested||revoked||!deviceOnline||!!connectionIssue}/>}
+              disabled={busy||editorBusy||published||publicationRequested||revoked||!deviceOnline||!!connectionIssue}
+              onReturnToArticle={returnEditorArticle} onRegisterReturn={registerEditorReturn}/>}
 
             </section>
           </div>
