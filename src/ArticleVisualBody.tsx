@@ -73,6 +73,34 @@ export default function ArticleVisualBody({
     [revised[index],revised[destination]]=[revised[destination],revised[index]];
     revised.forEach((entry,position)=>onStyleChange(entry.key,{order:position}));
   };
+  const resizeRef=React.useRef<{key:string;startX:number;startWidth:number;containerWidth:number;position:ArticleImagePosition}|null>(null);
+  const startResize=(event:React.PointerEvent<HTMLButtonElement>,item:typeof positioned[number])=>{
+    if(!editable||!onPositionChange)return;
+    event.stopPropagation();event.preventDefault();
+    const figure=event.currentTarget.closest('figure');
+    const width=figure?.parentElement?.getBoundingClientRect().width||figure?.getBoundingClientRect().width||1;
+    resizeRef.current={key:item.key,startX:event.clientX,
+      startWidth:item.position.width,containerWidth:width,position:item.position};
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const resizeMove=(event:React.PointerEvent<HTMLButtonElement>)=>{
+    const current=resizeRef.current;
+    if(!current)return;
+    const target=Math.round((current.startWidth+(event.clientX-current.startX)/current.containerWidth*100)/5)*5;
+    const nextWidth=Math.max(25,Math.min(100,target));
+    event.currentTarget.setAttribute('aria-valuenow',String(nextWidth));
+    event.currentTarget.dataset.previewWidth=String(nextWidth);
+    const figure=event.currentTarget.closest('figure');
+    const img=figure?.querySelector('img');
+    if(img&&current.position.flow==='ROW')img.style.width=nextWidth+'%';
+    else if(figure instanceof HTMLElement)figure.style.width=nextWidth+'%';
+  };
+  const finishResize=(event:React.PointerEvent<HTMLButtonElement>)=>{
+    const current=resizeRef.current;if(!current)return;
+    const width=Number(event.currentTarget.dataset.previewWidth||current.startWidth);
+    resizeRef.current=null;
+    onPositionChange?.({...current.position,width:Math.max(25,Math.min(100,width))});
+  };
   const imageCard=(item:typeof positioned[number])=>{
     const style=item.style;
     const row=item.position.flow==='ROW';
@@ -93,10 +121,20 @@ export default function ArticleVisualBody({
         margin:printMode?'0':side==='left'?gap+'px '+gap+'px '+gap+'px 0':gap+'px 0 '+gap+'px '+gap+'px',
         boxSizing:'border-box'
       }}>
+      <div className="relative">
       <img src={item.src} alt={item.title} draggable={false}
         className={printMode?'wepress-print-photo':''}
         style={{width:row?Math.min(100,width)+'%':'100%',maxHeight:printMode?printMaxHeight:compact?150:310,objectFit:'contain',
           margin:row?'0 auto':undefined}}/>
+      {editable&&onPositionChange&&<button type="button" draggable={false}
+        role="slider" aria-label={item.title+' 크기 조절 손잡이'} aria-valuemin={25} aria-valuemax={100}
+        aria-valuenow={width} title="오른쪽 아래 손잡이를 드래그해 이미지 크기 조절"
+        onDragStart={e=>e.preventDefault()} onPointerDown={e=>startResize(e,item)}
+        onPointerMove={resizeMove} onPointerUp={finishResize}
+        onPointerCancel={()=>{resizeRef.current=null;}}
+        className="absolute right-0 bottom-0 h-8 w-8 rounded-tl-xl border-2 border-indigo-600 bg-white/95 text-indigo-800 shadow-lg touch-none cursor-nwse-resize"
+      >↘</button>}
+      </div>
       {(editable||(allowWidthEdit&&!!onWidthChange))&&<figcaption className="bg-white border-t p-2 space-y-1 text-[11px]">
         <strong className="block truncate">{item.title}{editable?' · 위치를 끌거나 잘라내어 붙이기':' · 기자 지정 위치 유지'}</strong>
         {editable&&<div className="flex flex-wrap gap-1 text-[11px]">
