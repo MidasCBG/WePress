@@ -17,6 +17,7 @@ import {
 import PersonalPageCanvas from './PersonalPageCanvas';
 import NewspaperEditToolbar from './NewspaperEditToolbar';
 import ArticleInlineFormattingPanel from './ArticleInlineFormattingPanel';
+import ClassroomConnectivityBanner from './ClassroomConnectivityBanner';
 import NewspaperObjectInspector from './NewspaperObjectInspector';
 import {useEditorialHistory} from './lib/useEditorialHistory';
 import type {ArticleFormatting} from './lib/personalDesign';
@@ -102,9 +103,11 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
     };
     const onVisibility=()=>{if(document.visibilityState==='hidden')saveLocal();};
     window.addEventListener('beforeunload',warn);
+    window.addEventListener('pagehide',saveLocal);
     document.addEventListener('visibilitychange',onVisibility);
     return ()=>{
       window.removeEventListener('beforeunload',warn);
+      window.removeEventListener('pagehide',saveLocal);
       document.removeEventListener('visibilitychange',onVisibility);
     };
   },[started,dirty,design,slots,draftIdentity,baseVersion,committedRevision]);
@@ -201,6 +204,11 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
   };
   const save=async()=>{
     if(!preview||!design||!started||disabled||busy)return;
+    if(!navigator.onLine){
+      writeEditorDraft(draftIdentity,baseVersion,committedRevision,slots,design);
+      setError('기기의 인터넷 연결이 끊겼습니다. 지면은 이 기기에 임시 보관되며, 연결 복원 후 [저장 및 공유]를 다시 눌러야 합니다.');
+      return;
+    }
     setBusy(true);setError('');setNotice('');
     try{
       const revision=committed?.baseVersion===preview.baseVersion?committed.revision:0;
@@ -209,7 +217,7 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
       history.reset({slots,design});
       clearEditorDraft(draftIdentity);setRecoverable(null);setDraftWarning('');
       setNotice('신문 지면 전체를 저장하고 친구들에게 공유했습니다.');
-    }catch(e:any){setError(e?.code==='permission-denied'||/permission/i.test(e?.message||'')?'서식 저장 권한을 확인할 수 없습니다. 선생님께 개인 Firebase 설정의 학생 승인 보안 규칙을 V6으로 업데이트해 달라고 요청하세요. 작업본은 이 기기에 유지됩니다.':e?.message||'신문 디자인을 저장하지 못했습니다. 변경 내용을 유지한 채 다시 확인해 주세요.');}
+    }catch(e:any){setError(e?.code==='permission-denied'||/permission/i.test(e?.message||'')?'서식 저장 권한을 확인할 수 없습니다. 선생님께 개인 Firebase 설정의 학생 승인 보안 규칙·저장 확인을 다시 실행해 최신 V11 규칙을 적용해 달라고 요청하세요. 작업본은 이 기기에 유지됩니다.':e?.message||'신문 디자인을 저장하지 못했습니다. 변경 내용을 유지한 채 다시 확인해 주세요.');}
     finally{setBusy(false);}
   };
   const requestPublish=async()=>{
@@ -291,6 +299,7 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
     <p role="status" className={'wp-status '+(dirty?'wp-warning':'')}>
       {busy?'처리 중…':error?'작업 결과를 확인해 주세요.':notice|| (dirty?'저장하지 않은 변경 사항이 있습니다.':started?'편집 중 · 저장 및 공유로 확정하세요.':'저장된 지면을 표시합니다.')}
     </p>
+    <ClassroomConnectivityBanner label="학생 편집장 작업실"/>
     {recoverable&&<div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2">
       <p className="text-xs font-extrabold text-amber-950">저장하지 않은 지면 작업본이 이 기기에 남아 있습니다.</p>
       <p className="text-xs text-amber-900">이전 편집 내용은 자동으로 공개되지 않습니다. [편집 시작]을 누른 다음 복원할 수 있습니다.</p>

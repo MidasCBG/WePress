@@ -6,7 +6,7 @@ import type {NewspaperSlot} from './personalSlots';
 import type {NewspaperDesign} from './personalDesign';
 
 export const EDITOR_DRAFT_FORMAT='wepress-editor-draft-v1';
-export const EDITOR_DRAFT_MAX_CHARS=100_000;
+export const EDITOR_DRAFT_MAX_CHARS=250_000;
 export const EDITOR_DRAFT_LIFETIME_MS=7*24*60*60*1000;
 
 export type EditorDraftIdentity={
@@ -42,7 +42,7 @@ export function parseEditorDraft(
       Object.keys(identity).some(key=>data[key as keyof EditorDraft]!==identity[key as keyof EditorDraftIdentity])||
       !Number.isInteger(data.savedAt)||data.savedAt>now+60_000||
       now-data.savedAt>EDITOR_DRAFT_LIFETIME_MS||
-      !Array.isArray(data.slots)||data.slots.length===0||data.slots.length>12||
+      !Array.isArray(data.slots)||data.slots.length===0||data.slots.length>36||
       !data.design||typeof data.design!=='object')return {draft:null,reason:'invalid'};
     if(data.baseVersion!==baseVersion||data.committedRevision!==committedRevision)
       return {draft:null,reason:'outdated'};
