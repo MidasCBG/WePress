@@ -522,7 +522,8 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
       if(final)setWorkspaceMode('EDITOR');
             setSaveMessage(final?'기사 제출이 저장되었습니다.':'원고가 개인 저장 공간에 저장되었습니다.');
     }catch(e:any){
-      setError(e?.message||'저장에 실패했습니다.');
+      const securityError=appearanceCustomized&&(/permission-denied|missing or insufficient permissions/i.test(e?.code||'')||/permission-denied|missing or insufficient permissions/i.test(e?.message||''));
+      setError(securityError?'기사 글꼴 설정을 저장할 권한이 없습니다. 선생님께 개인 Firebase 설정 → 보안 규칙·저장 확인 → 학생 승인 보안 규칙 업데이트·점검을 부탁하세요. 기기에 작업본을 유지합니다.':e?.message||'저장에 실패했습니다.');
       setAutoRetryPaused(true);
       setSaveMessage('자동저장을 중지했습니다. 연결과 원고 충돌을 확인한 뒤 [임시 저장]을 다시 눌러 주세요.');
     }
