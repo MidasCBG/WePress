@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  TEACHER_DRAFT_FORMAT,TEACHER_DRAFT_LIFETIME_MS,TEACHER_DRAFT_MAX_CHARS,
+  TEACHER_DRAFT_FORMAT,TEACHER_DRAFT_TTL_MS,TEACHER_DRAFT_MAX_CHARS,
   teacherDraftKey,parseTeacherLayoutDraft,readTeacherLayoutDraft,
   writeTeacherLayoutDraft,clearTeacherLayoutDraft,teacherDraftFilename,
   classroomConnectionProblem
@@ -31,7 +31,7 @@ test('stage 4: teacher recovery is scoped to exact teacher, project and paper',(
 });
 test('stage 4: outdated, expired, oversized and malformed teacher drafts never auto-restore',()=>{
   assert.equal(parseTeacherLayoutDraft(candidate(),identity,11,now).reason,'outdated');
-  assert.equal(parseTeacherLayoutDraft(candidate(identity,now-TEACHER_DRAFT_LIFETIME_MS-1),
+  assert.equal(parseTeacherLayoutDraft(candidate(identity,now-TEACHER_DRAFT_TTL_MS-1),
     identity,10,now).reason,'invalid');
   assert.equal(parseTeacherLayoutDraft(candidate(identity,now+60_001),identity,10,now).reason,'invalid');
   assert.equal(parseTeacherLayoutDraft('x'.repeat(TEACHER_DRAFT_MAX_CHARS+1),
