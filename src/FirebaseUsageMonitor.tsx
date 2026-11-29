@@ -21,7 +21,7 @@ export default function FirebaseUsageMonitor({ownerSub}:{ownerSub:string;clientI
     window.addEventListener('keydown',onKey);
     return()=>window.removeEventListener('keydown',onKey);
   },[open]);
-  const usageUrl=projectId?'https://console.firebase.google.com/project/'+encodeURIComponent(projectId)+'/firestore/usage':'';
+  const usageUrl=projectId?'https://console.firebase.google.com/project/'+encodeURIComponent(projectId)+'/usage':'';
   return <>
     <button type="button" onClick={show} aria-label="내 Firebase 사용량 확인"
       className="fixed print:hidden z-[130] bottom-4 right-4 rounded-full bg-indigo-900 hover:bg-indigo-800 text-white shadow-xl px-4 py-3 flex items-center gap-2 text-xs sm:text-sm font-bold border border-indigo-700">
@@ -51,11 +51,11 @@ export default function FirebaseUsageMonitor({ownerSub}:{ownerSub:string;clientI
             먼저 교사 설정에서 Firebase 프로젝트를 연결해 주세요.
           </p>}
           <section aria-label="실제 사용량 확인 안내" className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
-            <h3 className="font-extrabold text-slate-900">실제 사용량 확인 방법</h3>
+            <h3 className="font-extrabold text-slate-900">무료 사용량과 잔여 한도 확인 방법</h3>
             <ol className="list-decimal pl-5 space-y-2 text-slate-700 leading-relaxed">
-              <li>아래 <strong>Firebase 사용량 화면 열기</strong> 버튼을 누릅니다. 새 창에서 연결된 교사 계정으로 로그인하세요.</li>
-              <li>화면 왼쪽 <strong>Firestore</strong>를 선택합니다. 메뉴가 접혀 있다면 <strong>데이터베이스 및 스토리지 → Firestore</strong>를 펼칩니다.</li>
-              <li>데이터베이스 화면에서 <strong>사용량(Usage)</strong> 탭을 선택합니다. 사용량 그래프에서 읽기·쓰기·삭제 횟수와 기간을 확인할 수 있습니다.</li>
+              <li>아래 <strong>무료 사용량 및 잔여 한도 확인</strong> 버튼을 누릅니다. 새 창에서 연결된 교사 계정으로 로그인하세요.</li>
+              <li>연결된 프로젝트에서 <strong>사용량 및 결제 → 개요</strong> 화면이 열리는지 확인합니다. 다른 화면으로 이동했다면 프로젝트 설정의 <strong>사용량 및 결제</strong>를 선택하세요.</li>
+              <li><strong>프로젝트 할당량 → Cloud Firestore → (default)</strong>에서 읽기·쓰기·삭제 사용량과 무료 한도 대비 비율을 확인합니다. 상단에서 조회 월도 선택할 수 있습니다.</li>
             </ol>
             {projectId&&<a href={usageUrl} target="_blank" rel="noopener noreferrer"
               className="w-full rounded-lg bg-indigo-900 hover:bg-indigo-800 text-white py-3 px-4 font-bold flex items-center justify-center gap-2">
@@ -63,15 +63,15 @@ export default function FirebaseUsageMonitor({ownerSub}:{ownerSub:string;clientI
             </a>}
             <button type="button" aria-expanded={setupHelp} onClick={()=>setSetupHelp(value=>!value)}
               className="w-full flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 p-3 text-left text-amber-950 font-bold">
-              <span className="flex items-center gap-2"><AlertCircle className="w-4 h-4"/> ‘데이터베이스 만들기’ 화면이 나온다면?</span>
+              <span className="flex items-center gap-2"><AlertCircle className="w-4 h-4"/> 이전 Firestore 사용량 화면이 나온다면?</span>
               {setupHelp?<ChevronUp className="w-4 h-4 shrink-0"/>:<ChevronDown className="w-4 h-4 shrink-0"/>}
             </button>
             {setupHelp&&<div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs text-amber-950 space-y-2 leading-relaxed">
-              <p><strong>아직 Firestore 데이터베이스가 준비되지 않은 상태일 수 있습니다.</strong> 이 경우 사용량 탭이 보이지 않는 것이 정상입니다.</p>
-              <p>① 화면 상단의 프로젝트 이름이 WePress에 연결된 프로젝트 ID와 일치하는지 먼저 확인하세요.</p>
-              <p>② 프로젝트가 맞고 데이터베이스가 아직 없다면, WePress의 교사 Firebase 설정 안내를 따라 <strong>Cloud Firestore 데이터베이스 만들기</strong> 단계를 진행합니다. 데이터베이스 위치, Standard 에디션, 보안 규칙 등 앱 설정이 맞는지 확인하세요.</p>
-              <p>③ 생성이 완료되면 Firestore 화면으로 다시 들어가 <strong>사용량</strong> 탭을 찾으세요. 처음에는 기록이 아직 없거나 집계가 지연될 수 있습니다.</p>
-              <p className="font-bold">주의: 사용량을 확인하려는 목적으로 데이터베이스를 새로 만들지 마세요. 이미 데이터베이스가 있다면 중복 생성하지 말고 해당 데이터베이스를 선택하세요. ‘업그레이드’ 또는 결제 계정 등록은 필요하지 않습니다.</p>
+              <p><strong>현재 기본 연결은 프로젝트 전체의 사용량 및 결제 화면입니다.</strong> Firestore 그래프 화면과 혼동하지 마세요.</p>
+              <p>① 화면 상단의 프로젝트 이름이 WePress에 연결된 프로젝트 ID와 일치하는지 확인하세요.</p>
+              <p>② 이 화면은 <strong>Firestore → 사용량</strong>으로 이동한 상태입니다. 위의 버튼을 다시 눌러 <strong>사용량 및 결제 → 개요</strong>로 이동하세요.</p>
+              <p>③ 프로젝트 할당량에 Firestore가 표시되지 않으면 WePress 개인 Firebase 설정의 <strong>보안 규칙·저장 확인</strong> 단계가 완료됐는지 먼저 살펴보세요. 집계가 반영되기까지 시간이 걸릴 수 있습니다.</p>
+              <p className="font-bold">주의: 사용량 확인을 위해 Firebase 데이터베이스를 새로 만들거나 Blaze로 업그레이드할 필요가 없습니다.</p>
             </div>}
           </section>
           <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
@@ -90,7 +90,7 @@ export default function FirebaseUsageMonitor({ownerSub}:{ownerSub:string;clientI
               <p className="text-xs text-slate-600 leading-relaxed">위 수치는 사용량이나 잔여량이 아닌 무료 제공 기준입니다. 일일 한도는 미국 태평양 시간 기준으로 재설정되며 다른 Firebase 제품의 무료 제공량은 별도입니다.</p>
             </>}
           </div>
-          <p className="text-xs text-slate-600 leading-relaxed">Firebase 데이터 확인·관리는 같은 Firestore 화면의 <strong>데이터</strong> 탭에서 할 수 있으므로 별도의 중복 이동 버튼은 제공하지 않습니다. 중요한 자료를 백업하기 전에는 삭제하지 마세요.</p>
+          <p className="text-xs text-slate-600 leading-relaxed">이 버튼은 <strong>사용량 및 결제 → 개요</strong>로 이동합니다. 실제 문서 자료 관리는 Firebase의 별도 <strong>Firestore → 데이터</strong> 화면에서 하세요. 중요한 자료를 백업하기 전에는 삭제하지 마세요.</p>
         </div>
       </div>
     </div>}
