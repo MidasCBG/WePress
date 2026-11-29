@@ -243,6 +243,10 @@ export default function PersonalNewspapersPanel({
     if(folderActionBusy||busy)return;
     setFolderActionBusy(folder.id);
     try{
+      if(!folder.schoolId)throw Error('이전 형식의 학급 보관함은 연결 관계를 확인하기 전까지 삭제할 수 없습니다.');
+      if(folder.schoolId===session.schoolId&&folder.year===selectedYear&&
+         folder.grade===session.grade&&folder.classNum===session.classNum)
+        throw Error('현재 로그인한 학급 보관함은 자동으로 준비되므로 삭제할 수 없습니다. 다른 테스트 보관함을 선택해 주세요.');
       const ctx=await connect();
       const state=await inspectClassFolder(ctx,folder);
       if(state.papers||state.students||state.surveys||state.grants)
