@@ -28,6 +28,7 @@ import {type EditorAssignment,type EditorCommittedDesign,normalizeSharedView,edi
 import {listTeacherArticlePhotos} from './lib/personalPhotos';
 import {
   loadEditorialSnapshot,saveEditorialLayout,publishEditorial,initialLayout,correctEditorialArticle,requestArticleRevision,
+  duplicateEditorialArticle,
   type EditorialSnapshot,type PaperLayoutItem,
 } from './lib/personalEditorial';
 
@@ -341,6 +342,18 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       setEditingId(null);
       showToast('교사가 수정한 기사 내용이 개인 저장 공간에 반영되었습니다.','success');
     }catch(e:any){setError(e.message||'수정에 실패했습니다.');}
+    finally{setBusy(false);}
+  };
+  const copySubmittedArticle=async(article:EditorialSnapshot['articles'][number])=>{
+    if(!data||busy||remoteUpdate||changed||data.status==='PUBLISHED')return;
+    if(!window.confirm('이 기사를 교사 편집용 복제본으로 만드시겠습니까? 학생의 원본·권한·사진·설문 결과는 그대로 유지됩니다.'))return;
+    setBusy(true);setError('');
+    try{
+      const ctx=await connect();
+      await duplicateEditorialArticle(ctx,paper.id,article.id,data.version,article.updatedAtToken);
+      await refresh();
+      showToast('편집용 기사 복제본을 만들었습니다. 별도 기사로 배치하거나 교정할 수 있습니다.','success');
+    }catch(e:any){setError(e?.message||'기사 복제에 실패했습니다.');}
     finally{setBusy(false);}
   };
   const requestRevision=async()=>{
@@ -905,7 +918,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
             }}
             className="rounded-lg border border-slate-200 bg-white p-2 space-y-2 cursor-grab">
             <div className="flex items-start gap-2">
-              <span className="text-xs font-semibold flex-1 break-words">{article.title}</span>
+              <span className="text-xs font-semibold flex-1 break-words">{article.title}{article.teacherCopy&&<small className="block text-indigo-700">교사 편집용 복제본</small>}</span>
               <input aria-label={article.title+' 지면 배치'} type="checkbox"
                 checked={items.some(x=>x.articleId===article.id)}
                 disabled={busy||data.status==='PUBLISHED'}
@@ -925,10 +938,13 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
                 setEditingId(article.id);setFeedbackId(null);
                 setEditTitle(article.title);setEditBody(article.content);
               }} className="rounded border px-2 py-1 text-[11px] disabled:opacity-40">교정</button>
-              <button type="button" disabled={busy||changed} onClick={()=>{
+              <button type="button" disabled={busy||changed||remoteUpdate||submitted.length>=36}
+                onClick={()=>void copySubmittedArticle(article)}
+                className="rounded border border-indigo-200 text-indigo-800 px-2 py-1 text-[11px] disabled:opacity-40">기사 복제</button>
+              {!article.teacherCopy&&<button type="button" disabled={busy||changed} onClick={()=>{
                 setFeedbackId(article.id);setEditingId(null);
                 setFeedbackText(article.teacherFeedback||'기사 내용을 지면 크기에 맞게 줄여 다시 제출해 주세요.');
-              }} className="rounded border border-amber-300 text-amber-900 px-2 py-1 text-[11px] disabled:opacity-40">수정 요청</button>
+              }} className="rounded border border-amber-300 text-amber-900 px-2 py-1 text-[11px] disabled:opacity-40">수정 요청</button>}
             </div>}
           </div>)}
           {feedbackId&&<div className="rounded-lg border border-amber-300 bg-amber-50 p-2 space-y-2">
