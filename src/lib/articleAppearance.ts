@@ -1,3 +1,4 @@
+import type {CSSProperties} from 'react';
 /** Reporter-owned article typography. Strict choices prevent untrusted CSS in shared newspapers. */
 export const articleFonts=['serif','sans-serif','monospace'] as const;
 export const articleColors=['#111827','#374151','#1d4ed8','#991b1b','#166534'] as const;
@@ -26,7 +27,7 @@ export function normalizeArticleAppearance(raw:unknown):ArticleAppearance{
       ?value.textAlign as ArticleAppearance['textAlign']:defaultArticleAppearance.textAlign,
   };
 }
-export function articleAppearanceStyle(raw:unknown):React.CSSProperties{
+export function articleAppearanceStyle(raw:unknown):CSSProperties{
   const style=normalizeArticleAppearance(raw);
   return {fontFamily:style.fontFamily,color:style.color,fontSize:style.fontSizePct+'%',textAlign:style.textAlign};
 }
