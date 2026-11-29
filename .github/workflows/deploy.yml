@@ -52,6 +52,7 @@ jobs:
       # Fix: article subtitle, one-click editor starter layout, editor self-revision and optional reason.
       # Reporter editor: wide manuscript, caret-based media placement and corner resizing.
       # Author type controls + security rules V12 + shared/printed article render.
+      # Revision: preserve old design fallbacks and article appearance through draft recovery.
       - name: Check out classroom entry test version
         uses: actions/checkout@v4
         with:
