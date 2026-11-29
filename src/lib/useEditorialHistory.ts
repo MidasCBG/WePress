@@ -31,5 +31,5 @@ export function useEditorialHistory(copy:EditorialWorkingCopy|null,enabled:boole
   };
   return {reset,undo,redo,
     canUndo:!!copy&&(history.current.canUndo||history.current.hasUncommitted(copy)),
-    canRedo:history.current.canRedo&&!copy?false:history.current.canRedo};
+    canRedo:!!copy&&history.current.canRedo};
 }
