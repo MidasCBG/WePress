@@ -984,19 +984,40 @@ export async function preparePersonalFirestore(args:{
     ]);
     progress('교사 본인에게만 접근을 허용하는 보안 규칙 적용');
     await releaseRules(token,connection.projectId,ctx.uid);
+    // The Rules API confirms a release before Firestore's serving layer has
+    // necessarily received it. Confirm the release target, then retry only
+    // transient permission-denied errors for a short bounded window.
+    progress('보안 규칙 게시 상태 확인');
+    const activeRelease=await api(token,
+      'https://firebaserules.googleapis.com/v1/projects/'+connection.projectId+'/releases/cloud.firestore');
+    if(activeRelease.notFound||!/^projects\/[^/]+\/rulesets\/[^/]+$/.test(String(activeRelease.rulesetName||''))){
+      throw Error('Firestore 보안 규칙 게시 상태를 확인하지 못했습니다. 새 프로젝트를 만들지 말고 잠시 후 다시 시도해 주세요.');
+    }
+    const afterRules=async(label:string,action:()=>Promise<void>)=>{
+      const delays=[0,1500,2500,4000,6000];
+      for(let attempt=0;attempt<delays.length;attempt++){
+        if(delays[attempt])await pause(delays[attempt]);
+        try{await action();return;}
+        catch(error){
+          const message=error instanceof Error?error.message:String(error);
+          const permissionDenied=/permission-denied|missing or insufficient permissions/i.test(message);
+          if(!permissionDenied)throw Error(label+' 실패: '+message);
+          if(attempt===delays.length-1)
+            throw Error(label+'에서 Firestore 접근 권한이 거부되었습니다. 보안 규칙 전파를 기다려도 해결되지 않았습니다. 기존 프로젝트의 Firestore 데이터베이스, 규칙 게시 상태, 교사 Firebase Google 로그인 계정이 일치하는지 확인한 후 [저장 공간 준비 및 연결 확인]을 다시 실행하세요. 원본 오류: '+message);
+          progress(label+' · 새 보안 규칙 반영 대기 ('+(attempt+1)+'/'+delays.length+')');
+        }
+      }
+    };
     // A teacher-only marker allows the classroom UI to refuse student
     // onboarding until the stricter approved-only rules have really been
     // published to the teacher's project.
-    await setDoc(doc(ctx.db,'teachers',ctx.uid,'securityStatus','rules'),{
-      version:6,updatedAt:serverTimestamp()
-    },{merge:true});
+    progress('교사 전용 보안 설정 저장 확인');
+    await afterRules('교사 전용 보안 설정 저장',()=>setDoc(
+      doc(ctx.db,'teachers',ctx.uid,'securityStatus','rules'),
+      {version:6,updatedAt:serverTimestamp()},{merge:true}
+    ));
     progress('실제 쓰기·읽기 및 임시 데이터 삭제 확인');
-    await Promise.race([
-      verifyPersonalFirestoreWrites(ctx),
-      new Promise<never>((_,reject)=>setTimeout(()=>reject(
-        Error('Firestore 쓰기·읽기·삭제 검증이 30초 이상 끝나지 않았습니다. 데이터베이스 생성 여부 및 보안 규칙을 확인해 주세요.')
-      ),30000))
-    ]);
+    await afterRules('쓰기·읽기·삭제 확인',()=>verifyPersonalFirestoreWrites(ctx));
     progress('개인 저장 공간 초기화 완료');
     return {projectId:connection.projectId,uid:ctx.uid};
   }finally{
