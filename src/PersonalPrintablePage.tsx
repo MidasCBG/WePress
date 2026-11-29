@@ -3,6 +3,7 @@ import type {EditorialSnapshot} from './lib/personalEditorial';
 import type {ArticleChart} from './lib/personalArticleCharts';
 import {mapPositions,type ArticleImagePosition} from './lib/articleImagePositions';
 import ArticleVisualBody from './ArticleVisualBody';
+import {normalizeArticleAppearance} from './lib/articleAppearance';
 import {displayTypoPatches} from './lib/editorProofs';
 import {preparePrintableNewspaper} from './lib/personalPrint';
 
@@ -41,13 +42,13 @@ export default function PersonalPrintablePage({data,photos,charts={},imagePositi
         className="wepress-print-tile"
         style={{left:story.x+'%',top:story.y+'%',
           width:story.width+'%',height:story.height+'%',
-          fontSize:story.fontSize+'pt',padding:(data.design.articleStyles?.[story.id]?.paddingMm??2)+'mm',
-          color:data.design.ink?.[story.id]||'#111827',
-          fontFamily:data.design.faces?.[story.id]||'serif',
+          fontSize:story.fontSize*normalizeArticleAppearance(story.appearance).fontSizePct/100+'pt',padding:(data.design.articleStyles?.[story.id]?.paddingMm??2)+'mm',
+          color:normalizeArticleAppearance(story.appearance).color,
+          fontFamily:normalizeArticleAppearance(story.appearance).fontFamily,
           fontWeight:data.design.articleStyles?.[story.id]?.bold?'bold':undefined,
           fontStyle:data.design.articleStyles?.[story.id]?.italic?'italic':undefined,
           textDecoration:data.design.articleStyles?.[story.id]?.underline?'underline':undefined,
-          textAlign:data.design.articleStyles?.[story.id]?.align||'left',
+          textAlign:normalizeArticleAppearance(story.appearance).textAlign,
           lineHeight:data.design.articleStyles?.[story.id]?.lineHeight||1.32}}>
         <h2>{story.title}</h2>
         {story.subtitle&&<p className="wepress-print-subtitle">{story.subtitle}</p>}
