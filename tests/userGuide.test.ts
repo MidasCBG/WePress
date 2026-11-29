@@ -65,3 +65,20 @@ test('guide: downloadable HTML escapes input values and supports offline access'
   assert.match(html,/<meta charset="utf-8"/);
   assert.match(html,/@media print/);
 });
+
+test('guide: new-window action preserves current workspace and uses bookmarkable guide URL',()=>{
+  assert.match(app,/aria-label="사용법을 새 창에서 열기"/);
+  assert.match(app,/<ExternalLink className=/);
+  assert.match(app,/url\.searchParams\.set\('guide','1'\)/);
+  assert.match(app,/window\.open\(url\.toString\(\),'_blank','noopener,noreferrer,width=980,height=800'\)/);
+  const main=readFileSync(new URL('../src/main.tsx',import.meta.url),'utf8');
+  assert.match(main,/new URLSearchParams\(window\.location\.search\)\.get\('guide'\)==='1'/);
+  assert.match(main,/<GuideStandalone\/>/);
+  const standalone=readFileSync(new URL('../src/GuideStandalone.tsx',import.meta.url),'utf8');
+  assert.match(standalone,/USER_GUIDE_SECTIONS\.map/);
+  assert.match(standalone,/QUICK_START\.teacher/);
+  assert.match(standalone,/QUICK_START\.student/);
+  assert.match(standalone,/renderUserGuideHtml\(APP_VERSION\)/);
+  assert.match(standalone,/window\.print\(\)/);
+  assert.doesNotMatch(standalone,/connectTeacherFirestore|signInAnonymously|localStorage\.getItem/);
+});
