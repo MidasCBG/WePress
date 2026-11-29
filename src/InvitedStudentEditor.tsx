@@ -70,11 +70,11 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
     if(!current){setSlots([]);setDesign(null);return;}
     setSlots((current.slots||[]).map(slot=>({...slot,reservedArticleId:null})));
     setDesign({masthead:current.masthead,fonts:current.fonts,media:current.media||{},
-      faces:current.faces||{},ink:current.ink||{},proofs:current.proofs||{},articleStyles:current.articleStyles||{}});
+      faces:current.faces||{},ink:current.ink||{},proofs:current.proofs||{},articleStyles:current.articleStyles||{},inlineMarks:current.inlineMarks||{}});
     history.reset({slots:(current.slots||[]).map(slot=>({...slot,reservedArticleId:null})),
       design:{masthead:current.masthead,fonts:current.fonts,media:current.media||{},
         faces:current.faces||{},ink:current.ink||{},proofs:current.proofs||{},
-        articleStyles:current.articleStyles||{}}});
+        articleStyles:current.articleStyles||{},inlineMarks:current.inlineMarks||{}}});
     setDirty(false);
     const cached=readEditorDraft(draftIdentity,baseVersion,committedRevision);
     setRecoverable(cached.draft);
