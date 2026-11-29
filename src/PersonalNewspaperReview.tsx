@@ -77,10 +77,12 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const editable=!!data&&data.status!=='PUBLISHED'&&!busy&&!remoteUpdate;
   const history=useEditorialHistory(design?{slots,design}:null,editable);
   const undoLocal=()=>{
+    if(!editable)return;
     const restored=history.undo();
     if(restored){setSlots(restored.slots);setItems(slotArticles(restored.slots));setDesign(restored.design);}
   };
   const redoLocal=()=>{
+    if(!editable)return;
     const restored=history.redo();
     if(restored){setSlots(restored.slots);setItems(slotArticles(restored.slots));setDesign(restored.design);}
   };
