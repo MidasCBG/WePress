@@ -56,6 +56,7 @@ jobs:
       # Final author-workspace rollout: V12 rules help and recovery-safe style metadata.
       # Guide regression fix: keep teacher Firebase setup steps in original order.
       # Test-only validation: one in-place reporter manuscript with paragraph-anchored media.
+      # Staging UX: simplified image tools and updated reporter writing guide.
       - name: Check out classroom entry test version
         uses: actions/checkout@v4
         with:
