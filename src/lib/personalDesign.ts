@@ -103,7 +103,7 @@ export function validateDesign(raw:NewspaperDesign,allowedIds:Set<string>):Newsp
     })||(style.align!==undefined&&!['left','center','right'].includes(style.align))||
       (style.lineHeight!==undefined&&(!Number.isFinite(style.lineHeight)||
         style.lineHeight<1||style.lineHeight>2))||
-      (style.paddingMm!==undefined&&(!Number.isInteger(style.paddingMm)||style.paddingMm<0||style.paddingMm>8))
+      (style.paddingMm!==undefined&&(!Number.isInteger(style.paddingMm)||style.paddingMm<0||style.paddingMm>8)))
       throw Error('기사 굵게·기울임·밑줄·정렬·줄 간격 설정을 확인해 주세요.');
     articleStyles[id]={
       bold:style.bold===true,italic:style.italic===true,
