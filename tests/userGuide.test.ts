@@ -70,6 +70,7 @@ test('guide: new-window action preserves current workspace and uses bookmarkable
   assert.match(app,/aria-label="사용법을 새 창에서 열기"/);
   assert.match(app,/<ExternalLink className=/);
   assert.match(app,/url\.searchParams\.set\('guide','1'\)/);
+  assert.match(app,/new URL\(window\.location\.pathname,window\.location\.origin\)/);
   assert.match(app,/window\.open\(url\.toString\(\),'_blank','noopener,noreferrer,width=980,height=800'\)/);
   const main=readFileSync(new URL('../src/main.tsx',import.meta.url),'utf8');
   assert.match(main,/new URLSearchParams\(window\.location\.search\)\.get\('guide'\)==='1'/);
