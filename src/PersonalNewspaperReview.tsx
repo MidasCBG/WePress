@@ -194,7 +194,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       const merged=normalizeSharedView(baseline,studentDesign);
       if(!merged.slots?.length)throw Error('저장된 지면 영역이 없습니다.');
       const updatedSlots=merged.slots.map(s=>({...s,reservedArticleId:null}));
-      const updatedDesign={masthead:merged.masthead,fonts:merged.fonts,media:merged.media||{},faces:merged.faces||{},ink:merged.ink||{},proofs:merged.proofs||{}};
+      const updatedDesign={masthead:merged.masthead,fonts:merged.fonts,media:merged.media||{},faces:merged.faces||{},ink:merged.ink||{},proofs:merged.proofs||{},articleStyles:merged.articleStyles||{}};
       const ctx=await connect();
       await saveEditorialLayout(ctx,paper.id,slotArticles(updatedSlots),data.version,updatedDesign,updatedSlots);
       await refresh();
