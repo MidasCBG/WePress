@@ -40,32 +40,39 @@ export function sumMetricPoints(result:any,key:UsageMetricKey):number|null {
   return found?Math.max(0,total):null;
 }
 
-async function requireMonitoringToken(clientId:string,ownerSub:string):Promise<string>{
+// Short-lived, memory-only token: automatic refresh never triggers a new consent popup.
+let monitoringAccess: {clientId:string;ownerSub:string;token:string;expiresAt:number}|null=null;
+async function requireMonitoringToken(clientId:string,ownerSub:string,automatic=false):Promise<string>{
   if(!clientId)throw Error('WePress Google OAuth 클라이언트 ID가 설정되지 않았습니다.');
+  if(monitoringAccess&&monitoringAccess.clientId===clientId&&monitoringAccess.ownerSub===ownerSub
+     &&monitoringAccess.expiresAt>Date.now()+30_000)return monitoringAccess.token;
+  if(automatic)throw Error('Google 조회 권한 유효기간이 끝났습니다. 직접 [사용량 새로고침]을 눌러 주세요.');
   const google=(window as any).google;
   if(!google?.accounts?.oauth2?.initTokenClient)throw Error('Google 로그인 모듈을 찾지 못했습니다. 새로고침 후 다시 시도해 주세요.');
-  const token=await new Promise<string>((resolve,reject)=>{
+  const access=await new Promise<{token:string;expiresIn:number}>((resolve,reject)=>{
     let finished=false;
-    const ok=(s:string)=>{if(!finished){finished=true;resolve(s);}};
-    const fail=(s:string)=>{if(!finished){finished=true;reject(Error(s));}};
+    const ok=(token:string,expiresIn:number)=>{if(!finished){finished=true;resolve({token,expiresIn});}};
+    const fail=(message:string)=>{if(!finished){finished=true;reject(Error(message));}};
     try{
       const client=google.accounts.oauth2.initTokenClient({
         client_id:clientId,
         scope:'openid email profile https://www.googleapis.com/auth/monitoring.read',
-        callback:(r:any)=>r?.access_token?ok(r.access_token):fail('Google 사용량 조회 권한이 승인되지 않았습니다.'),
+        callback:(r:any)=>r?.access_token?ok(r.access_token,Number(r.expires_in)||3600):fail('Google 사용량 조회 권한이 승인되지 않았습니다.'),
         error_callback:()=>fail('Google 계정 선택 창을 완료하지 못했습니다.')
       });
       client.requestAccessToken({prompt:'consent'});
     }catch(e:any){fail(e?.message||'Google 권한 요청을 시작하지 못했습니다.');}
   });
   const profileResponse=await fetch('https://www.googleapis.com/oauth2/v3/userinfo',{
-    headers:{Authorization:'Bearer '+token}
+    headers:{Authorization:'Bearer '+access.token}
   });
   if(!profileResponse.ok)throw Error('Google 계정 소유자를 확인하지 못했습니다.');
   const profile=await profileResponse.json();
   if(!ownerSub||profile?.sub!==ownerSub)
     throw Error('로그인한 교사와 사용량 조회를 승인한 Google 계정이 다릅니다. 같은 계정을 선택하세요.');
-  return token;
+  monitoringAccess={clientId,ownerSub,token:access.token,
+    expiresAt:Date.now()+Math.max(60,access.expiresIn)*1000};
+  return access.token;
 }
 async function fetchMetric(projectId:string,key:UsageMetricKey,token:string,start:string,end:string):Promise<number|null>{
   const url=new URL('https://monitoring.googleapis.com/v3/projects/'+encodeURIComponent(projectId)+'/timeSeries');
@@ -108,23 +115,25 @@ export function pacificQuotaDayStart(now:Date):Date {
   const zone=Intl.DateTimeFormat('en-US',{
     timeZone:'America/Los_Angeles',timeZoneName:'shortOffset'
   }).formatToParts(probe).find(p=>p.type==='timeZoneName')?.value||'';
-  const match=zone.match(/^GMT([+-])(\\d{1,2})(?::(\\d{2}))?$/);
+  const match=zone.match(/^GMT([+-])(\d{1,2})(?::(\d{2}))?$/);
   if(!match)throw Error('태평양 시간대의 날짜를 계산할 수 없습니다.');
   const signed=(match[1]==='-'?-1:1)*(Number(match[2])*60+Number(match[3]||0));
   return new Date(Date.UTC(y,m-1,d)-signed*60000);
 }
 export async function loadFirestoreUsage(args:{
-  projectId:string;ownerSub:string;clientId:string
+  projectId:string;ownerSub:string;clientId:string;automatic?:boolean
 }):Promise<FirestoreUsage>{
-  const {projectId,ownerSub,clientId}=args;
+  const {projectId,ownerSub,clientId,automatic=false}=args;
   if(!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(projectId))
     throw Error('유효한 교사 Firebase 프로젝트 연결 정보를 찾지 못했습니다.');
-  const token=await requireMonitoringToken(clientId,ownerSub);
+  const token=await requireMonitoringToken(clientId,ownerSub,automatic);
   const end=new Date();
   const start=pacificQuotaDayStart(end);
   const [storage,reads,writes,deletes]=await Promise.all(
     (['storage','reads','writes','deletes'] as UsageMetricKey[])
-      .map(key=>fetchMetric(projectId,key,token,start.toISOString(),end.toISOString()))
+      .map(key=>fetchMetric(projectId,key,token,
+        key==='storage'?new Date(end.getTime()-48*60*60*1000).toISOString():start.toISOString(),
+        end.toISOString()))
   );
   return {projectId,observedAt:new Date().toISOString(),
     windowStart:start.toISOString(),windowEnd:end.toISOString(),
