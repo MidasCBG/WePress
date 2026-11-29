@@ -49,6 +49,7 @@ jobs:
       # Help: refresh the shared in-app, separate-window and offline usage guide for all v1.4.4 changes.
       # Help wording test fix: distinguish private teacher Firebase from shared student directory.
       # Presentation: projector window with prominent classroom codes after newspaper creation.
+      # Fix: article subtitle, one-click editor starter layout, editor self-revision and optional reason.
       - name: Check out classroom entry test version
         uses: actions/checkout@v4
         with:
