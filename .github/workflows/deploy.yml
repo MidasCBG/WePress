@@ -21,25 +21,16 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      # Publish verified v1.4.1 roadmap UX, keyboard article controls and editor-save fixes from the official release branch.
-      # The previous production source remains on main for a reversible rollback.
+      # Promote the verified v1.4.3 classroom release (roadmap stages 1–5 automation).
+      # The old release/classroom-2026-11-27 branch is retained for rollback.
       - name: Check out the classroom release for the official site
         uses: actions/checkout@v4
         with:
-          ref: release/classroom-2026-11-27
+          ref: release/classroom-2026-11-29-v1.4.3
           path: production-src
-      # /WePress/test/ continues to be built from the classroom development branch.
-      # Firebase holds class/student/newspaper data; the NEIS proxy handles school-name lookup only.
-      # Rebuild /WePress/test/ from the latest verified classroom branch; production code stays on main.
-      # Verified staging refresh: approved-student code entry, separated waiting room, and reversible group-paper assignments.
-      # Staging-only refresh: teacher-verified replacement of a duplicate waiting account; no production app change.
-      # Staging-only: hide explicit-logout students from teacher rosters while preserving article records.
-      # Stage-only refresh after validated student UID restoration on every route and tab.
-      # Staging-only refresh: distinguish same-name reentry attempts and suppress expected preapproval permission banners.
-      # Latest approved staging update: require a fresh four-digit code for newspaper reentry; classroom login stays cached for 7 days.
-      # Test-only preview: Google-account recent classes, academic years, multi-teacher waiting rooms,
-      # four-step Firebase setup, and A4/A3 exports. Production source remains untouched.
-      # Student-first teacher rule upgrade uses the corrected Firebase Rules releases.patch request envelope.
+      # /WePress/test/ uses the separate Firebase development branch.
+      # Public release is pinned so later experiments cannot change production.
+      # Both builds currently use v1.4.3; versions must stay synchronized.
       - name: Check out classroom entry test version
         uses: actions/checkout@v4
         with:
@@ -67,6 +58,8 @@ jobs:
           node --test tests/roadmapPhase1.test.mjs
           node --import tsx --test tests/roadmapPhase2.test.ts
           node --test tests/roadmapPhase2.ui.test.mjs
+          node --import tsx --test tests/roadmapPhase3.test.ts tests/roadmapPhase3.complete.test.tsx tests/roadmapStage4.test.ts
+          node --test tests/roadmapPhase3.ui.test.mjs tests/roadmapPhase3.complete.ui.test.mjs tests/roadmapStage4.ui.test.mjs
           test -s dist/index.html
           grep -q '/WePress/assets/' dist/index.html
       - name: Install test version dependencies
@@ -89,16 +82,17 @@ jobs:
           npm run test:teacher-profiles
           node --import tsx --test tests/personalPublicationDrive.test.ts
           grep -R -q 'wepress-neis-api\|VITE_WEPRESS_NEIS_API_BASE_URL' src/lib/schoolLookupFirebase.ts
-      - name: Validate pinned production and independent staging versions
+      - name: Verify production/test version synchronization and pinned release
         run: |
           prod="$(node -p "require('./production-src/package.json').version")"
           stage="$(node -p "require('./stage-src/package.json').version")"
           test "$prod" = "$(cat production-src/VERSION)"
           test "$stage" = "$(cat stage-src/VERSION)"
-          test "$prod" != "$stage" || echo "Release and test versions happen to match"
+          test "$prod" = "$stage"
+          test "$prod" = "1.4.3"
           grep -R -F -q "$prod" production-src/dist/assets/
           grep -R -F -q "$stage" stage-src/dist/assets/
-          echo "Validated production v$prod and staging v$stage independently"
+          echo "Release and test synchronized: v$prod"
       - name: Attach separate test build while retaining official homepage
         run: |
           mkdir -p production-src/dist/test
