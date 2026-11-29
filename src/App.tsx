@@ -1240,7 +1240,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
               {wizardStep===-1&&<div className="space-y-4">
                 <div className="space-y-1">
                   <h3 className="font-extrabold text-base text-indigo-950">먼저 읽어보기 · WePress 저장 구조</h3>
-                  <p className="text-sm text-slate-700">학생이 만든 신문은 선생님의 저장 공간에서 관리합니다.</p>
+                  <p className="text-sm text-slate-700">학생의 기사와 신문은 선생님이 연결한 개인 Firebase에서 관리합니다.</p>
                 </div>
                 <div aria-label="WePress 자료 저장 구조" className="rounded-2xl border border-slate-200 bg-slate-50 p-3 sm:p-4 space-y-3">
                   <div className="rounded-xl bg-white border border-slate-200 p-3 text-center">
@@ -1250,7 +1250,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
                   <div className="flex justify-center text-slate-500 text-lg" aria-hidden="true">↓</div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div className="rounded-xl border-2 border-indigo-200 bg-white p-3 space-y-2">
-                      <p className="font-extrabold text-sm text-indigo-950">교사별 Firebase <span className="text-[11px] font-bold text-indigo-700">(필수)</span></p>
+                      <p className="font-extrabold text-sm text-indigo-950">교사 개인 Firebase <span className="text-[11px] font-bold text-indigo-700">(필수)</span></p>
                       <p className="text-xs leading-relaxed text-slate-700">학생 승인 · 기사 작성 · 신문 편집 · 발간 상태</p>
                       <p className="rounded-lg bg-indigo-50 p-2 text-xs font-bold text-indigo-950">수업 중 작업 내용을 저장하는 공간</p>
                     </div>
@@ -1268,8 +1268,8 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
                 </div>
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 space-y-1">
                   <p className="font-extrabold text-sm text-emerald-950">학생 작업물은 누구의 공간에 저장되나요?</p>
-                  <p className="text-xs leading-relaxed text-emerald-950">학생의 기사·편집 데이터는 <strong>선생님의 Firebase</strong>에 저장되며, 개발자의 공용 작업물 저장소에 모아 보관하지 않습니다. Drive 백업도 선생님 본인 계정에 저장됩니다.</p>
-                  <p className="text-[11px] leading-relaxed text-emerald-900">※ 학교·학급 연결과 교사 선택·학생 승인에 필요한 최소 정보는 WePress의 공용 Firebase 연결 시스템에서 처리합니다. 따라서 모든 개인정보가 개발자 시스템을 전혀 거치지 않는다는 의미는 아닙니다.</p>
+                  <p className="text-xs leading-relaxed text-emerald-950">학생의 기사·편집 데이터는 <strong>교사 개인 Firebase</strong>에 저장되며, 개발자 계정의 중앙 작업물 저장소에 모아 보관하지 않습니다. Drive 백업도 선생님 본인 계정에 저장됩니다.</p>
+                  <p className="text-[11px] leading-relaxed text-emerald-900">※ 학급 검색·교사 선택·학생 승인 대기에 필요한 기본 연결 정보는 별도 운영 시스템에서 처리합니다. 기사와 편집본이 중앙에 저장된다는 뜻은 아닙니다.</p>
                 </div>
               </div>}
               {wizardStep===0&&<div><div className="space-y-3">
