@@ -34,6 +34,19 @@ test('guide: phase 3/4 functionality, backup, monitoring and safety are covered'
   assert.equal(Object.keys(GUIDE_FLOW_STEPS).length,5);
   assert.equal(GUIDE_TROUBLESHOOTING.length,3);
 });
+test('guide: classroom management, quota and safe deletion match v1.4.4 UI',()=>{
+  const all=USER_GUIDE_SECTIONS.flatMap(section=>section.steps.map(step=>step.description)).join(' ');
+  for(const term of ['운영할 신문사 총수','신문사 추가','자료·연결 확인','학생 입장·승인 기록',
+    '비어 있으면 삭제','Firebase 사용량 및 잔여 한도','사용량 및 결제','프로젝트 할당량',
+    '저장 공간 준비 및 연결 확인','학생 승인 보안 규칙 업데이트·점검']){
+    assert.ok(all.includes(term),'Guide missing deployed action or concept: '+term);
+  }
+  const fixes=GUIDE_TROUBLESHOOTING.map(item=>item.description).join(' ');
+  assert.match(fixes,/이전 학생 입장 기록 삭제/);
+  assert.match(fixes,/확인 팝업/);
+  assert.match(fixes,/신문 원고·편집본/);
+  assert.doesNotMatch(all+fixes,/테스트 대기실|결제 계정 등록 필수|반드시 유료/);
+});
 test('guide: no obsolete V5 notices, demo service, or developer-only entry barrier',()=>{
   const help=app.slice(app.indexOf('function UserGuideModal'));
   assert.doesNotMatch(help,/V5 보안 규칙|승인 보호 확인|Cloudflare D1|기능 상태를 명확하게 알리는 공통 안내/);
