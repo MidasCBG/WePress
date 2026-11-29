@@ -1900,7 +1900,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
               </button>
             </div>
           </div>
-                <p className="mt-3 text-xs text-slate-500">Drive 연결 정보 백업은 다른 기기에서 설정을 복원하기 위한 권장 단계입니다. 나중에 설정할 수 있습니다.</p>
+                <p className="mt-3 text-xs text-slate-500">Drive 연결 정보 백업은 다른 기기에서 설정을 복원하기 위한 선택 단계입니다. 백업을 건너뛰어도 되지만 Google·익명 로그인 검증은 통과해야 다음 단계로 진행할 수 있습니다.</p>
                 <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-3">
                   <h4 className="text-sm font-extrabold text-amber-950">필수 사전 확인 · Firebase Google·익명 로그인</h4>
                   <p className="text-xs text-amber-950">Firebase Authentication을 처음 이용한다면 [시작하기]를 누릅니다. 교사용 Google·학생용 익명 로그인을 준비하고 WePress의 Google OAuth 클라이언트 ID까지 허용해야 실제 로그인이 됩니다.</p>
@@ -1916,8 +1916,8 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
                     <li>
                       <strong>Google 로그인 설정</strong> — <strong>[로그인 방법]</strong> 탭에서 <strong>[Google]</strong>을 선택하여 아래 두 가지를 한 번에 완료합니다.
                       <div className="mt-2 space-y-2">
-                        <div><strong>3-1.</strong> <strong>[사용 설정]</strong>을 켜고 프로젝트 지원 이메일을 선택합니다.</div>
-                        <div><strong>3-2.</strong> 같은 Google 설정 화면의 <strong>[외부 프로젝트의 클라이언트 ID 허용 목록]</strong>(Safelist client IDs from external projects)을 펼쳐 아래 WePress OAuth 클라이언트 ID를 추가한 뒤 <strong>[저장]</strong>을 누릅니다. 이미 Google을 등록했다면 설정을 다시 열어 추가합니다.
+                        <div><strong>3-1.</strong> <strong>[사용 설정]</strong>을 켜고 프로젝트 지원 이메일을 선택한 다음, 화면 아래 <strong>[저장]</strong>을 누릅니다. 제공업체 목록으로 돌아오면 <strong>[Google]</strong>을 다시 클릭하여 설정 화면을 엽니다.</div>
+                        <div><strong>3-2.</strong> 다시 연 Google 설정 화면에서 <strong>[외부 프로젝트의 클라이언트 ID 허용 목록]</strong>(Safelist client IDs from external projects)을 펼쳐 아래 WePress OAuth 클라이언트 ID를 추가하고 <strong>[저장]</strong>을 누릅니다.
                           <div className="mt-2 rounded-lg bg-white border border-amber-300 p-2">
                             <p className="font-bold mb-1">추가할 WePress OAuth 클라이언트 ID</p>
                             <code className="block break-all select-all text-[11px]">{GOOGLE_CLIENT_ID}</code>
@@ -1935,7 +1935,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
                     className="rounded-lg bg-amber-800 px-4 py-2.5 text-white text-xs font-extrabold disabled:opacity-40">
                     {providerChecking?'Google·익명 로그인 확인 중…':'Google·익명 로그인 설정 확인'}
                   </button></div>
-                  {providerMessage&&<p role="status" className={'text-xs leading-relaxed break-words '+(providerReady?'text-emerald-800':'text-rose-800')}>{providerMessage}</p>}
+                  {providerMessage&&<div role="status" aria-live="polite" className={'rounded-lg border p-3 text-sm font-semibold leading-relaxed break-words '+(providerReady?'border-emerald-300 bg-emerald-50 text-emerald-900':'border-rose-300 bg-rose-50 text-rose-900')}><strong className="block mb-1">{providerReady?'✓ 로그인 설정 확인 완료':'⚠ 로그인 설정 확인 실패'}</strong>{providerMessage}</div>}
                   {!providerReady&&firestoreCheck!=='ready'&&<p className="text-xs font-semibold text-amber-950">Google·익명 로그인 확인 완료 후 다음 단계로 이동할 수 있습니다.</p>}
                 </div>
               </div>}
@@ -2011,7 +2011,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
               <button type="button" disabled={isWorking||(wizardStep===0&&!connection)||(wizardStep===1&&!providerReady&&firestoreCheck!=='ready')||(wizardStep===2&&firestoreCheck!=='ready')}
                 onClick={()=>setStep(wizardStep+1)}
                 className="rounded-lg bg-indigo-900 text-white px-4 py-2.5 text-xs font-bold disabled:opacity-40">
-                {wizardStep===1&&!savedOnDrive?'나중에 연결하고 다음 →':
+                {wizardStep===1&&!savedOnDrive?'Drive 백업 없이 다음 →':
                   wizardStep===2?'확인 완료 · 다음 →':'다음 단계 →'}
               </button>}
           </div>
