@@ -47,6 +47,7 @@ jobs:
       # Show saved newspaper titles/status alongside per-class totals.
       # UI: plain-language teacher storage guide and confirmation popup for student entry cleanup.
       # Help: refresh the shared in-app, separate-window and offline usage guide for all v1.4.4 changes.
+      # Help wording test fix: distinguish private teacher Firebase from shared student directory.
       - name: Check out classroom entry test version
         uses: actions/checkout@v4
         with:
