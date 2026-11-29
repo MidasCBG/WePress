@@ -610,7 +610,15 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       </>}
     </section>;
   }
-  return <section className="wp-workspace wp-teacher rounded-lg bg-white border p-4 space-y-4" aria-label="교사 신문 편집실">
+  return <section className="wp-workspace wp-teacher rounded-lg bg-white border p-4 space-y-4" aria-label="교사 신문 편집실"
+    onKeyDown={event=>{
+      if(!(event.ctrlKey||event.metaKey))return;
+      const target=event.target as HTMLElement;
+      if(target.closest('input,textarea,select,[contenteditable="true"]'))return;
+      const key=event.key.toLowerCase();
+      if(key==='z'&&!event.shiftKey){event.preventDefault();undoLocal();}
+      else if(key==='y'||(key==='z'&&event.shiftKey)){event.preventDefault();redoLocal();}
+    }}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div>
         <span className="wp-role">교사 · 신문 편집실</span>
