@@ -1,5 +1,5 @@
 import { APP_VERSION } from './version';
-import {USER_GUIDE_SECTIONS,QUICK_START,GUIDE_TROUBLESHOOTING,renderUserGuideHtml,type UserGuideSection} from './lib/userGuideContent';
+import {USER_GUIDE_SECTIONS,QUICK_START,GUIDE_FLOW_STEPS,GUIDE_TROUBLESHOOTING,renderUserGuideHtml,type UserGuideSection} from './lib/userGuideContent';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Newspaper, BookOpen, LayoutGrid, Users, Search, CheckCircle2,
@@ -216,7 +216,7 @@ export default function App({onClassroomJoin}:{onClassroomJoin?:(entry:{schoolId
             <button
               onClick={() => setShowHelpModal(true)}
               className="shrink-0 whitespace-nowrap break-keep flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-xs shadow-xs border border-amber-500/40 transition-all"
-              title="WePress 구조 및 사용법 도움말 보기"
+              title="WePress 쉬운 사용법 보기" aria-label="사용법 도움말 열기"
             >
               <HelpCircle className="w-4 h-4" />
               <span className="hidden sm:inline">사용법 도움말</span>
@@ -1580,6 +1580,18 @@ function GuideSummary({section}:{section:UserGuideSection}){
   </div>;
 }
 
+function GuideFlow({steps}:{steps:readonly string[]}){
+  return <div className="rounded-xl border border-indigo-100 bg-indigo-50/80 p-4">
+    <p className="text-xs font-extrabold text-indigo-900 mb-3">한눈에 보는 순서</p>
+    <ol className="space-y-2" aria-label="이용 순서">
+      {steps.map((step,index)=><li key={step} className="flex items-center gap-3 rounded-lg border border-indigo-100 bg-white p-2.5">
+        <span className="w-7 h-7 rounded-full bg-indigo-900 text-white flex items-center justify-center text-xs font-bold shrink-0">{index+1}</span>
+        <span className="text-xs sm:text-sm font-semibold text-indigo-950">{step}</span>
+      </li>)}
+    </ol>
+  </div>;
+}
+
 function UserGuideModal({ onClose, showToast }) {
   const [selectedPart, setSelectedPart] = useState('ALL');
 
@@ -1591,32 +1603,7 @@ function UserGuideModal({ onClose, showToast }) {
       accent: 'text-indigo-700',
       badgeBg: 'bg-indigo-100 text-indigo-800',
       summary: <GuideSummary section={USER_GUIDE_SECTIONS[0]}/>,
-      visual: (
-        <svg viewBox="0 0 420 175" className="w-full h-auto rounded-xl border border-slate-200 bg-slate-50">
-          <rect x="12" y="12" width="185" height="151" rx="10" fill="#1c1917" />
-          <text x="24" y="34" fill="#fcd34d" fontSize="10" fontWeight="bold">① 학교 검색 &amp; 역할 선택</text>
-          <rect x="24" y="44" width="160" height="22" rx="5" fill="#292524" stroke="#57534e" />
-          <text x="32" y="58" fill="#e7e5e4" fontSize="9">🔍 학교 검색 → 목록에서 선택</text>
-          <rect x="24" y="74" width="76" height="26" rx="6" fill="#f59e0b" />
-          <text x="45" y="90" fill="#1c1917" fontSize="9" fontWeight="bold">교사 선택</text>
-          <rect x="108" y="74" width="76" height="26" rx="6" fill="#292524" stroke="#78716c" />
-          <text x="129" y="90" fill="#d6d3d1" fontSize="9">학생 선택</text>
-          <rect x="24" y="108" width="160" height="42" rx="6" fill="#292524" />
-          <text x="32" y="124" fill="#a8a29e" fontSize="8">• 담임: 5학년 2반 단일 선택</text>
-          <text x="32" y="139" fill="#a8a29e" fontSize="8">• 교과: 복수 학년 + 담당 교과</text>
-
-          <path d="M202 88 L218 88" stroke="#64748b" strokeWidth="2" markerEnd="url(#arrow)" />
-
-          <rect x="223" y="12" width="185" height="151" rx="10" fill="#ffffff" stroke="#cbd5e1" />
-          <text x="235" y="34" fill="#0f172a" fontSize="10" fontWeight="bold">② 교사 코드 발급 / 학생 입장</text>
-          <rect x="235" y="44" width="161" height="48" rx="6" fill="#eef2ff" stroke="#c7d2fe" />
-          <text x="243" y="60" fill="#3730a3" fontSize="9" fontWeight="bold">교사 신문사 코드 4자리 발급</text>
-          <text x="243" y="75" fill="#4338ca" fontSize="8">미입장 학생 선택 → [직접 배정] 지원</text>
-          <rect x="235" y="100" width="161" height="50" rx="6" fill="#ecfdf5" stroke="#a7f3d0" />
-          <text x="243" y="116" fill="#065f46" fontSize="9" fontWeight="bold">학생 신문사 입장 전</text>
-          <text x="243" y="131" fill="#047857" fontSize="8">교사 승인 → 4자리 코드 입력</text>
-        </svg>
-      ),
+      visual: <GuideFlow steps={GUIDE_FLOW_STEPS.PART1}/>,
     },
     {
       id: 'PART2',
@@ -1625,34 +1612,7 @@ function UserGuideModal({ onClose, showToast }) {
       accent: 'text-emerald-700',
       badgeBg: 'bg-emerald-100 text-emerald-800',
       summary: <GuideSummary section={USER_GUIDE_SECTIONS[1]}/>,
-      visual: (
-        <svg viewBox="0 0 420 175" className="w-full h-auto rounded-xl border border-slate-200 bg-slate-50">
-          <rect x="12" y="12" width="240" height="112" rx="10" fill="#ffffff" stroke="#cbd5e1" />
-          <text x="24" y="32" fill="#0f172a" fontSize="10" fontWeight="bold">내 기사 작성실 (김가람 기자)</text>
-          <rect x="24" y="40" width="216" height="18" rx="4" fill="#f1f5f9" />
-          <text x="30" y="52" fill="#334155" fontSize="8" fontWeight="bold">제목: 우리 반이 좋아하는 급식 메뉴는?</text>
-          <rect x="24" y="64" width="216" height="50" rx="4" fill="#fffbeb" stroke="#fde68a" />
-          <text x="32" y="78" fill="#92400e" fontSize="8" fontWeight="bold">📊 삽입된 설문 결과 차트</text>
-          <rect x="32" y="84" width="130" height="7" rx="3" fill="#f59e0b" />
-          <text x="168" y="90" fill="#78350f" fontSize="7">치킨마요 46%</text>
-          <rect x="32" y="96" width="90" height="7" rx="3" fill="#d97706" />
-          <text x="128" y="102" fill="#78350f" fontSize="7">떡볶이 33%</text>
-
-          <rect x="262" y="12" width="146" height="112" rx="10" fill="#fffbeb" stroke="#fcd34d" />
-          <text x="272" y="32" fill="#78350f" fontSize="10" fontWeight="bold">설문 관리 패널</text>
-          <text x="272" y="49" fill="#92400e" fontSize="8">대상: 5학년 2반 전체</text>
-          <text x="272" y="63" fill="#92400e" fontSize="8">유형: 단일/복수/주관식</text>
-          <rect x="272" y="76" width="126" height="20" rx="5" fill="#1c1917" />
-          <text x="304" y="89" fill="#fcd34d" fontSize="8" fontWeight="bold">기사에 삽입</text>
-          <text x="272" y="112" fill="#047857" fontSize="8" fontWeight="bold">✓ 제출 시 편집 목록 연동</text>
-
-          <rect x="12" y="132" width="396" height="32" rx="8" fill="#1c1917" />
-          <circle cx="28" cy="148" r="7" fill="#fbbf24" />
-          <text x="42" y="151" fill="#fcd34d" fontSize="8.5" fontWeight="bold">
-            하단 알림: “김가람 학생이 급식 선호도에 관한 설문을 요청했습니다” [설문 응답하기]
-          </text>
-        </svg>
-      ),
+      visual: <GuideFlow steps={GUIDE_FLOW_STEPS.PART2}/>,
     },
     {
       id: 'PART3',
@@ -1661,36 +1621,7 @@ function UserGuideModal({ onClose, showToast }) {
       accent: 'text-amber-700',
       badgeBg: 'bg-amber-100 text-amber-900',
       summary: <GuideSummary section={USER_GUIDE_SECTIONS[2]}/>,
-      visual: (
-        <svg viewBox="0 0 420 175" className="w-full h-auto rounded-xl border border-slate-200 bg-slate-50">
-          <rect x="12" y="12" width="92" height="151" rx="8" fill="#ffffff" stroke="#cbd5e1" />
-          <text x="20" y="30" fill="#0f172a" fontSize="8.5" fontWeight="bold">왼쪽: 디자인</text>
-          <rect x="20" y="38" width="76" height="18" rx="4" fill="#1c1917" />
-          <text x="26" y="50" fill="#ffffff" fontSize="7.5">더 타임즈 스타일</text>
-          <rect x="20" y="62" width="76" height="18" rx="4" fill="#f6f1e3" stroke="#d6d3d1" />
-          <text x="26" y="74" fill="#44403c" fontSize="7.5">전통 신문용지</text>
-          <rect x="20" y="132" width="76" height="20" rx="4" fill="#f1f5f9" />
-          <text x="27" y="145" fill="#1e293b" fontSize="7.5" fontWeight="bold">PNG/JPG/PDF</text>
-
-          <rect x="112" y="12" width="196" height="151" rx="8" fill="#f6f1e3" stroke="#a8a29e" strokeWidth="1.5" />
-          <text x="155" y="32" fill="#1c1917" fontSize="11" fontWeight="bold">한빛 5-2 희망신문</text>
-          <line x1="122" y1="38" x2="298" y2="38" stroke="#1c1917" strokeWidth="1.5" />
-          <rect x="124" y="46" width="102" height="104" rx="4" fill="#ffffff" fillOpacity="0.7" stroke="#78716c" strokeDasharray="3 2" />
-          <text x="130" y="60" fill="#1c1917" fontSize="8" fontWeight="bold">기사 1 (드래그 이동)</text>
-          <text x="130" y="74" fill="#57534e" fontSize="7">경계선 크기 조절 ↘</text>
-          <rect x="232" y="46" width="64" height="104" rx="4" fill="#ffffff" fillOpacity="0.7" stroke="#78716c" />
-          <text x="238" y="60" fill="#1c1917" fontSize="8" fontWeight="bold">기사 2</text>
-
-          <rect x="316" y="12" width="92" height="151" rx="8" fill="#ffffff" stroke="#cbd5e1" />
-          <text x="324" y="30" fill="#0f172a" fontSize="8.5" fontWeight="bold">오른쪽: 기사·메모</text>
-          <rect x="324" y="38" width="76" height="44" rx="5" fill="#fef3c7" stroke="#f59e0b" />
-          <text x="330" y="52" fill="#92400e" fontSize="7.5" fontWeight="bold">📌 교사 메모 #1</text>
-          <text x="330" y="65" fill="#78350f" fontSize="7">[수정 완료/진행]</text>
-          <rect x="324" y="90" width="76" height="58" rx="5" fill="#f8fafc" stroke="#cbd5e1" />
-          <text x="330" y="104" fill="#334155" fontSize="7.5" fontWeight="bold">제출 기사 목록</text>
-          <text x="330" y="118" fill="#0284c7" fontSize="7">[크게 읽기/배치]</text>
-        </svg>
-      ),
+      visual: <GuideFlow steps={GUIDE_FLOW_STEPS.PART3}/>,
     },
     {
       id: 'PART4',
@@ -1699,39 +1630,7 @@ function UserGuideModal({ onClose, showToast }) {
       accent: 'text-purple-700',
       badgeBg: 'bg-purple-100 text-purple-800',
       summary: <GuideSummary section={USER_GUIDE_SECTIONS[3]}/>,
-      visual: (
-        <svg viewBox="0 0 420 175" className="w-full h-auto rounded-xl border border-slate-200 bg-slate-50">
-          <rect x="12" y="16" width="115" height="62" rx="8" fill="#ecfdf5" stroke="#6ee7b7" />
-          <text x="22" y="36" fill="#065f46" fontSize="9" fontWeight="bold">① 모둠원 전원 확정</text>
-          <text x="22" y="51" fill="#047857" fontSize="8">김가람✓ 박도윤✓ 최서아✓</text>
-          <text x="22" y="65" fill="#047857" fontSize="8">→ 편집장 [발간 요청] 클릭</text>
-
-          <path d="M132 47 L150 47" stroke="#64748b" strokeWidth="2" />
-
-          <rect x="155" y="16" width="122" height="62" rx="8" fill="#f3e8ff" stroke="#d8b4fe" />
-          <text x="165" y="36" fill="#6b21a8" fontSize="9" fontWeight="bold">② 교사 검토 &amp; 메모</text>
-          <text x="165" y="51" fill="#7e22ce" fontSize="8">지면 좌표 핀 + 연결선 메모</text>
-          <text x="165" y="65" fill="#7e22ce" fontSize="8">→ [수정 요청] 또는 최종 승인</text>
-
-          <path d="M282 47 L300 47" stroke="#64748b" strokeWidth="2" />
-
-          <rect x="305" y="16" width="103" height="62" rx="8" fill="#1c1917" />
-          <text x="315" y="36" fill="#fcd34d" fontSize="9" fontWeight="bold">③ 이미지·편집본 저장</text>
-          <text x="315" y="51" fill="#e7e5e4" fontSize="8">PNG / PDF / JSON</text>
-          <text x="315" y="65" fill="#6ee7b7" fontSize="8">Drive OAuth 동의 후 이용</text>
-
-          <rect x="12" y="92" width="396" height="68" rx="10" fill="#fffbeb" stroke="#fde68a" />
-          <text x="24" y="112" fill="#92400e" fontSize="9.5" fontWeight="bold">
-            💡 실제 학교를 선택한 뒤 역할에 맞게 입장하세요.
-          </text>
-          <text x="24" y="129" fill="#78350f" fontSize="8.5">
-            학생은 승인된 Firebase 학급 대기실에서 입장합니다.
-          </text>
-          <text x="24" y="144" fill="#78350f" fontSize="8.5">
-            교사 저장 공간 설정 후 신문 제작을 시작합니다.
-          </text>
-        </svg>
-      ),
+      visual: <GuideFlow steps={GUIDE_FLOW_STEPS.PART4}/>,
     },
     // PART 05: 개인 저장 공간과 학년도·학급 보관함
     {
@@ -1741,26 +1640,7 @@ function UserGuideModal({ onClose, showToast }) {
       accent: 'text-indigo-700',
       badgeBg: 'bg-indigo-100 text-indigo-800',
       summary: <GuideSummary section={USER_GUIDE_SECTIONS[4]}/>,
-      visual: (
-        <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-xs space-y-2">
-          <div className="rounded-lg bg-indigo-900 text-white p-3 font-extrabold text-center">교사 개인 프로젝트 · 하나만 연결</div>
-          <div className="grid grid-cols-2 gap-2">
-            <div className="bg-white border rounded-lg p-3">
-              <div className="font-bold text-indigo-800">Firestore</div>
-              <div className="mt-2">2026 → 6학년 2반</div>
-              <div>2027 → 6학년 3반</div>
-              <div className="mt-2 text-slate-500">학급·기사 분류</div>
-            </div>
-            <div className="bg-white border rounded-lg p-3">
-              <div className="font-bold text-emerald-800">Google Drive</div>
-              <div className="mt-2">연결 정보 복원</div>
-              <div>편집본 JSON·발간본 PNG</div>
-              <div className="mt-2 text-slate-500">파일 보관</div>
-            </div>
-          </div>
-          <div className="text-slate-600">Firebase는 Google Cloud 기반 서비스입니다. 학급 보관함을 추가해도 프로젝트 수는 늘어나지 않습니다.</div>
-        </div>
-      ),
+      visual: <GuideFlow steps={GUIDE_FLOW_STEPS.PART5}/>,
     },
   ];
 
