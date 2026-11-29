@@ -8,7 +8,6 @@ import {
   ChevronRight, Bell, Move, Maximize2, StickyNote, FolderDown, LogOut,
   HelpCircle, Layers, CheckSquare
 } from 'lucide-react';
-import {createBackup, validateBackup, mergeBackup, downloadEditable, downloadNewspaperImage, requestDriveToken, saveDriveBackup, listDriveBackups, loadDriveBackup, createNewspaperExportBlob, savePublishedFilesToDrive, downloadBlob} from './lib/wepressStorage';
 import {getFirebaseConnection, saveFirebaseConnection, startTeacherFirebaseSetup, connectExistingTeacherFirebase} from './lib/firebaseProvisioning';
 import {storeConnectionInDrive, restoreConnectionFromDrive} from './lib/firebaseConnectionDrive';
 import {connectTeacherFirestore, listPersonalNewspapers, verifyPersonalFirestoreWrites} from './lib/personalFirestore';
@@ -17,58 +16,14 @@ import PersonalClassFolders, {StorageTip} from './PersonalClassFolders';
 import PersonalNewspapersPanel from './PersonalNewspapersPanel';
 import ClassNumberSelect,{isValidClassNumber} from './ClassNumberSelect';
 import {currentSchoolYear,readTeacherRecentClasses,rememberTeacherRecentClass,forgetTeacherRecentClass,recentIdentity} from './lib/teacherRecentClasses';
-import {draftKey, loadStudentDraft, saveStudentDraft, clearStudentDraft, approximateRequestLength, compressArticleImage, downloadStudentDraft, parseStudentBackup, ARTICLE_REQUEST_MAX_CHARS} from './lib/studentDraft';
 import {searchSchoolsCloudflare} from './lib/schoolLookupFirebase';
 import FirebaseUsageMonitor from './FirebaseUsageMonitor';
 
-// ============================================================================
-// 1. 초기 모의 데이터 및 디자인 상수 (요구사항 명세서 기반)
-// ============================================================================
-
-const SCHOOLS = [];
+// 교사·학생 입장 화면에서 사용하는 교과 목록
 const SUBJECTS = ['국어', '도덕', '사회', '수학', '과학', '실과', '체육', '음악', '미술', '영어'];
 
-const NEWSPAPER_STYLES = [
-  {
-    id: 'classic-times',
-    name: '더 타임즈 클래식 (격식·전통)',
-    fontFamily: 'font-serif',
-    headerStyle: 'border-b-4 border-double border-stone-900 text-center tracking-tight',
-    accentColor: '#1c1917',
-    columns: 3,
-  },
-  {
-    id: 'guardian-modern',
-    name: '가디언 모던 (현대·깔끔)',
-    fontFamily: 'font-sans',
-    headerStyle: 'border-t-8 border-blue-900 border-b-2 border-stone-800 text-left',
-    accentColor: '#1e3a8a',
-    columns: 3,
-  },
-  {
-    id: 'lemonde-editorial',
-    name: '르몽드 에디토리얼 (인문·논설)',
-    fontFamily: 'font-serif',
-    headerStyle: 'border-y-2 border-stone-800 text-center italic',
-    accentColor: '#78350f',
-    columns: 2,
-  },
-];
-
-const PAPER_TEXTURES = [
-  { id: 'newsprint', name: '전통 신문용지 (미색)', bg: 'bg-[#f6f1e3]', border: 'border-[#dcd3bc]' },
-  { id: 'ivory', name: '고급 아이보리', bg: 'bg-[#fcfaf5]', border: 'border-[#e5dec9]' },
-  { id: 'clean-white', name: '스노우 화이트', bg: 'bg-white', border: 'border-slate-200' },
-];
-
-const FONT_COLORS = [
-  { id: 'ink', name: '잉크 블랙', value: '#1c1917' },
-  { id: 'navy', name: '딥 네이비', value: '#1e3a8a' },
-  { id: 'sepia', name: '세피아 브라운', value: '#451a03' },
-];
-
 // ============================================================================
-// 3. 메인 애플리케이션 컴포넌트
+// Firebase 기반 공통 랜딩 및 교사 작업실
 // ============================================================================
 
 export default function App({onClassroomJoin}:{onClassroomJoin?:(entry:{schoolId:string;schoolName:string;grade:number;classNum:number;name:string})=>Promise<void>}={}) {
@@ -543,7 +498,7 @@ function OnboardingLanding({ onCompleteSession, showToast, onClassroomJoin }) {
       loggedInGoogle:true,googleEmail:googleUser.email,googleCredential:googleUser.credential
     });
   };
-  // 3단계 신규 생성은 이전 시험용 D1 신문사 목록을 조회하지 않습니다.
+  // 신문사 생성과 학급 관리는 교사의 개인 Firebase 작업실에서 수행합니다.
 
   // 학생 전용 설정 상태 (학년·학급 기본 미선택)
   const [studentGrade, setStudentGrade] = useState('');
@@ -590,7 +545,7 @@ function OnboardingLanding({ onCompleteSession, showToast, onClassroomJoin }) {
 
   // 3단계: 교사 로그인은 개인 Firebase 작업실에만 입장합니다.
   // 신문사 생성은 학급 보관함을 선택한 뒤 PersonalNewspapersPanel에서 수행합니다.
-  // 이전 D1 시험 신문사 또는 브라우저 임시 신문을 자동으로 가져오지 않습니다.
+  // 화면에서 바로 시연 데이터를 생성하지 않고 Firebase 학급 보관함을 사용합니다.
   const handleTeacherStart = (e) => {
     e.preventDefault();
     if(!selectedSchool){showToast('학교를 먼저 선택해 주세요.','error');return;}
@@ -1743,7 +1698,7 @@ function UserGuideModal({ onClose, showToast }) {
             💡 실제 학교를 선택한 뒤 역할에 맞게 입장하세요.
           </text>
           <text x="24" y="129" fill="#78350f" fontSize="8.5">
-            시연 전환 버튼은 공개 화면에서 제거되었습니다.
+            학생은 승인된 Firebase 학급 대기실에서 입장합니다.
           </text>
           <text x="24" y="144" fill="#78350f" fontSize="8.5">
             개인 Firebase 연결·V5 보안 점검 후 협업·출력 기능을 이용합니다.
