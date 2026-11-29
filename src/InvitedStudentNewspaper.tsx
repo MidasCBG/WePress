@@ -73,6 +73,18 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   const [photoBusy,setPhotoBusy]=useState(false);
   const [myCharts,setMyCharts]=useState<ArticleChart[]>([]);
   const [imagePositions,setImagePositions]=useState<ArticleImagePosition[]>([]);
+  const articleInputRef=useRef<HTMLTextAreaElement|null>(null);
+  const cursorParagraphRef=useRef<number|null>(null);
+  const rememberCursor=(element:HTMLTextAreaElement)=>{
+    cursorParagraphRef.current=element.value.slice(0,element.selectionStart).split('\n').length-1;
+  };
+  const positionImageAtCursor=async(key:string)=>{
+    if(!ctx||reporterLocked||published||publicationRequested||revoked)return;
+    const anchor=cursorParagraphRef.current;
+    if(anchor===null){setSaveMessage('본문에서 위치를 먼저 선택한 뒤 이미지를 넣어 주세요.');return;}
+    const previous=imagePositions.find(item=>item.key===key)||defaultImagePosition(key,content);
+    await updateImagePosition({...previous,afterParagraph:Math.max(0,Math.min(anchor+1,content.split('\n').length))});
+  };
   const [imagePositionBusy,setImagePositionBusy]=useState(false);
   const [editorRevision,setEditorRevision]=useState<EditorRevisionRequest|null>(null);
   const [unlockRequest,setUnlockRequest]=useState<ArticleUnlockRequest|null>(null);
@@ -391,6 +403,16 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
       const preview=await compressArticlePhoto(file);
       await saveMyArticlePhoto(ctx,preview);
       setPhoto(preview);
+      // Newly attached photographs appear at the author's cursor rather than
+      // being forced to the end of the article.
+      const anchor=cursorParagraphRef.current;
+      if(anchor!==null){
+        const next=defaultImagePosition('photo',content);
+        next.afterParagraph=Math.max(0,Math.min(anchor+1,content.split('\n').length));
+        await saveMyImagePositions(ctx,[...imagePositions.filter(p=>p.key!=='photo'),next],
+          content,['photo',...myCharts.map(c=>c.id)]);
+        setImagePositions(old=>[...old.filter(p=>p.key!=='photo'),next]);
+      }
       setSaveMessage('작은 사진 미리보기가 개인 저장 공간에 저장됐습니다.');
     }catch(e:any){setError(e?.message||'사진 저장에 실패했습니다.');}
     finally{setPhotoBusy(false);if(photoInput.current)photoInput.current.value='';}
@@ -689,19 +711,30 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             <p className="whitespace-pre-wrap text-xs text-amber-950">{editorRevision.message}</p>
             <p className="text-xs text-stone-700">원고를 수정하거나 이미지 위치를 조정하고 기사를 다시 제출하면 요청이 완료로 표시됩니다.</p>
           </div>}
-          <div className="grid xl:grid-cols-2 gap-4 items-start">
+          <div className="space-y-4">
             <div className="min-w-0">
               <label className="block text-sm font-bold text-slate-800">기사 본문
-            <textarea value={content} disabled={published||publicationRequested||reporterLocked||revoked||busy} onChange={e=>{setContent(e.target.value);markDirty();}} rows={20}
+            <textarea ref={articleInputRef} value={content} disabled={published||publicationRequested||reporterLocked||revoked||busy}
+              onClick={e=>rememberCursor(e.currentTarget)} onKeyUp={e=>rememberCursor(e.currentTarget)}
+              onSelect={e=>rememberCursor(e.currentTarget)}
+              onChange={e=>{setContent(e.target.value);rememberCursor(e.currentTarget);markDirty();}} rows={20}
               className="mt-1 block w-full rounded-xl border border-slate-300 p-3 text-sm leading-relaxed min-h-[28rem]"
               placeholder="자신의 기사를 작성하세요"/>
           </label>
+              <p className="mt-2 text-xs text-slate-600">본문에서 원하는 위치를 클릭한 뒤 왼쪽의 [기사 사진]에서 이미지를 첨부하면 그 문단 아래에 들어갑니다. 이미 첨부한 이미지는 아래 [커서 위치에 배치]로 옮길 수 있습니다.</p>
+              {!!articleVisuals.length&&<div className="mt-2 flex flex-wrap gap-2">
+                {articleVisuals.map(item=><button key={item.key} type="button"
+                  disabled={reporterLocked||published||publicationRequested||imagePositionBusy}
+                  onClick={()=>void positionImageAtCursor(item.key)}
+                  className="rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-900 disabled:opacity-40">
+                  {item.title} · 커서 위치에 배치
+                </button>)}
+              </div>}
             </div>
           <section className="rounded-xl border border-amber-200 bg-[#f5eedb] p-4 space-y-2 max-h-[75vh] overflow-y-auto" aria-label="기사 이미지 배치 미리보기">
-            <h3 className="font-bold text-sm text-stone-900">기사 미리보기 · 사진 및 설문 이미지 배치</h3>
-            <p className="text-xs text-stone-700">사진과 설문 이미지는 처음에는 기사 아래에 붙습니다.
-              이미지를 잡아 문단 사이로 끌어다 놓으면 해당 위치로 옮겨지고 주변 글이 자동으로 배치됩니다.
-              저장된 위치는 편집장이 지면 크기를 바꿔도 유지됩니다.</p>
+            <h3 className="font-bold text-sm text-stone-900">작성 중인 기사 · 실제 글과 이미지 배치</h3>
+            <p className="text-xs text-stone-700">본문에 이미지를 넣을 위치를 지정하고, 이미지 오른쪽 아래 손잡이(↘)를 끌어 크기를 조절하세요.
+              사진 크기는 신문 지면의 기사 칸 폭에 맞춰 비율로 유지되며, 편집장은 기사 이미지의 문단 위치를 임의로 바꾸지 않습니다.</p>
             <div className="bg-white/80 rounded-lg border p-3 text-sm leading-relaxed">
               <h4 className="font-extrabold mb-1">{title||'기사 제목'}</h4>
               {subtitle.trim()&&<p className="font-semibold text-slate-700 mb-3 whitespace-pre-wrap">{subtitle}</p>}
