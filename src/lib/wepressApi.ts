@@ -5,6 +5,6 @@
  */
 export const LIVE_API_BASE = '';
 export const LIVE_API_ENABLED = false;
-export async function requestWePress(_path:string, _opts:{token?:string,method?:string,body?:unknown,signal?:AbortSignal}={}):Promise<never> {
+export async function requestWePress(_path:string, _opts:{token?:string,method?:string,body?:unknown,signal?:AbortSignal}={}):Promise<any> {
   throw Error('이전 D1 공유 서버는 사용하지 않습니다. Firebase 학급 경로를 이용해 주세요.');
 }
