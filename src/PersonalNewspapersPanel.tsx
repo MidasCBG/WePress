@@ -21,7 +21,7 @@ function renderStudentCodes(win:Window,rows:PersonalNewspaper[],classLabel:strin
     const doc=win.document;
     if(!doc.getElementById('wepress-projector-grid')){
       doc.open();
-      doc.write(\`<!doctype html><html lang="ko"><head><meta charset="utf-8">
+      doc.write(`<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>WePress · 신문사 입장 코드</title>
 <style>
@@ -37,7 +37,7 @@ footer{text-align:center;padding:24px;color:#b5b5bd;font-size:clamp(15px,1.5vw,2
 @media(max-width:540px){.code{font-size:clamp(58px,16vw,105px)}}
 @media print{body{background:white;color:black}.toolbar{display:none}.paper{break-inside:avoid}.name{color:#111}}
 </style></head><body><header><div><h1>신문사 입장 코드</h1><p id="wepress-projector-class"></p></div><div class="toolbar"><button id="wepress-projector-fullscreen" type="button">전체 화면</button></div></header><main><div id="wepress-projector-grid"></div></main><footer>선생님의 승인을 받은 뒤, 자신의 신문사 코드를 입력하세요.</footer>
-<script>document.getElementById('wepress-projector-fullscreen').addEventListener('click',function(){if(document.fullscreenElement){document.exitFullscreen()}else{document.documentElement.requestFullscreen().catch(function(){})}});</script></body></html>\`);
+<script>document.getElementById('wepress-projector-fullscreen').addEventListener('click',function(){if(document.fullscreenElement){document.exitFullscreen()}else{document.documentElement.requestFullscreen().catch(function(){})}});</script></body></html>`);
       doc.close();
     }
     const grid=doc.getElementById('wepress-projector-grid');
