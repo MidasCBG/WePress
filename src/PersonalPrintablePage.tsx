@@ -41,7 +41,7 @@ export default function PersonalPrintablePage({data,photos,charts={},imagePositi
         className="wepress-print-tile"
         style={{left:story.x+'%',top:story.y+'%',
           width:story.width+'%',height:story.height+'%',
-          fontSize:story.fontSize+'pt',
+          fontSize:story.fontSize+'pt',padding:(data.design.articleStyles?.[story.id]?.paddingMm??2)+'mm',
           color:data.design.ink?.[story.id]||'#111827',
           fontFamily:data.design.faces?.[story.id]||'serif',
           fontWeight:data.design.articleStyles?.[story.id]?.bold?'bold':undefined,
