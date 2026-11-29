@@ -366,6 +366,16 @@ export default function PersonalNewspapersPanel({
                 <span className="rounded bg-slate-100 px-2 py-2">설문 <strong>{folderContents[folder.id].surveys}개</strong></span>
                 <span className="rounded bg-slate-100 px-2 py-2">접속 권한 <strong>{folderContents[folder.id].grants}건</strong></span>
               </div>}
+              {folderContents[folder.id]&&papers.some(p=>p.classFolderId===folder.id)&&
+                <div className="rounded-lg border border-indigo-100 bg-indigo-50/40 p-2 space-y-1">
+                  <p className="text-xs font-bold text-indigo-950">저장된 신문사 목록</p>
+                  {papers.filter(p=>p.classFolderId===folder.id).map(p=>
+                    <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-800">
+                      <span className="break-words">{p.title||'제목 없는 신문사'}</span>
+                      <span className="shrink-0 text-slate-600">{isActivePersonalNewspaper(p)?'운영 중':'보관·종료'}</span>
+                    </div>)}
+                  <p className="text-[11px] text-slate-600">신문사의 원고·편집 자료는 자동 삭제하지 않습니다. 해당 학교 학급으로 이동해 신문사별로 관리하세요.</p>
+                </div>}
               {folderDiagnostic[folder.id]&&<p role="status" className="text-xs text-slate-700 break-all bg-slate-50 p-2 rounded-lg">{folderDiagnostic[folder.id]}</p>}
             </div>)}
           {!folders.length&&<p className="text-xs text-slate-600">등록된 보관함이 없습니다.</p>}
