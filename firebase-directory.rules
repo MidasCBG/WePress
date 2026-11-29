@@ -146,7 +146,7 @@ service cloud.firestore {
       let data=request.resource.data;
       let route=get(roomPath).data.route;
       return anonymousStudent() && request.auth.uid == studentUid
-        && exists(roomPath)
+        && exists(roomPath) && get(roomPath).data.active == true
         && data.keys().hasOnly(['name','schoolId','year','grade',
           'classNum','status','personalUid','createdAt'])
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 40
@@ -209,8 +209,13 @@ service cloud.firestore {
     match /classGroups/{groupId}/rooms/{roomUid} {
       allow get, list: if true;
       allow create: if validRoom(roomUid,groupId,'CLASS');
-      allow update: if resource.data.ownerUid == request.auth.uid
-        && validRoom(roomUid,groupId,'CLASS');
+      allow update: if (resource.data.ownerUid == request.auth.uid
+        && validRoom(roomUid,groupId,'CLASS')) ||
+        (verifiedTeacher() && resource.data.ownerUid == request.auth.uid
+          && request.auth.uid == roomUid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active','updatedAt'])
+          && request.resource.data.active == false
+          && request.resource.data.updatedAt == request.time);
       allow delete: if false;
       match /students/{studentUid} {
         function parentRoom() {
@@ -221,14 +226,19 @@ service cloud.firestore {
         allow list: if roomOwner(parentRoom(),roomUid);
         allow create: if validRoomStudent(parentRoom(),studentUid,'CLASS');
         allow update: if updateRoomStudent(roomUid,studentUid);
-        allow delete: if false;
+        allow delete: if roomOwner(parentRoom(),roomUid);
       }
     }
     match /gradeGroups/{groupId}/rooms/{roomUid} {
       allow get, list: if true;
       allow create: if validRoom(roomUid,groupId,'GRADE');
-      allow update: if resource.data.ownerUid == request.auth.uid
-        && validRoom(roomUid,groupId,'GRADE');
+      allow update: if (resource.data.ownerUid == request.auth.uid
+        && validRoom(roomUid,groupId,'GRADE')) ||
+        (verifiedTeacher() && resource.data.ownerUid == request.auth.uid
+          && request.auth.uid == roomUid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active','updatedAt'])
+          && request.resource.data.active == false
+          && request.resource.data.updatedAt == request.time);
       allow delete: if false;
       match /students/{studentUid} {
         function parentRoom() {
@@ -239,7 +249,7 @@ service cloud.firestore {
         allow list: if roomOwner(parentRoom(),roomUid);
         allow create: if validRoomStudent(parentRoom(),studentUid,'GRADE');
         allow update: if updateRoomStudent(roomUid,studentUid);
-        allow delete: if false;
+        allow delete: if roomOwner(parentRoom(),roomUid);
       }
     }
 
