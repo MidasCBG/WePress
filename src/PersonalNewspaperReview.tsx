@@ -12,6 +12,7 @@ import {listTeacherArticleCharts} from './lib/personalArticleCharts';
 import {listTeacherImagePositions,type ArticleImagePosition} from './lib/articleImagePositions';
 import PersonalPageCanvas from './PersonalPageCanvas';
 import NewspaperEditToolbar from './NewspaperEditToolbar';
+import ArticleInlineFormattingPanel from './ArticleInlineFormattingPanel';
 import NewspaperObjectInspector from './NewspaperObjectInspector';
 import {useEditorialHistory} from './lib/useEditorialHistory';
 import {designForPlacedArticles} from './lib/editorLayoutDesign';
@@ -871,6 +872,15 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
             selectedTitle={data.articles.find(a=>a.id===selectedArticle)?.title}
             formatting={selectedArticle?design?.articleStyles?.[selectedArticle]:undefined}
             onFormat={changeArticleStyle}/>
+          <ArticleInlineFormattingPanel
+            article={data.articles.find(a=>a.id===selectedArticle)||null}
+            marks={selectedArticle?design?.inlineMarks?.[selectedArticle]:undefined}
+            disabled={!editable}
+            onChange={marks=>{
+              if(!selectedArticle)return;
+              setDesign(previous=>previous?{...previous,
+                inlineMarks:{...(previous.inlineMarks||{}),[selectedArticle]:marks}}:previous);
+            }}/>
           <NewspaperObjectInspector selected={selectedArticle} selectedTitle={data.articles.find(a=>a.id===selectedArticle)?.title}
             slots={slots} design={design||defaultDesign(data.title)} disabled={!editable}
             onSlotsChange={setSlotPlacement} onDesignChange={setDesign}/>

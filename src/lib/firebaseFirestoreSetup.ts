@@ -10,7 +10,7 @@ export function ownerPinnedRules(uid: string): string {
   if (!/^[A-Za-z0-9:_-]{1,128}$/.test(uid)) throw Error('잘못된 Firebase 사용자 식별자입니다.');
   return `rules_version = '2';
 // WEPRESS_OWNER_UID:${uid}
-// WEPRESS_RULES_V10: classroom paper exit and teacher ejection with approved-member preservation
+// WEPRESS_RULES_V11: validated article inline formatting with previous classroom safeguards
 service cloud.firestore {
   match /databases/{database}/documents {
     function teacher() {
@@ -387,7 +387,7 @@ service cloud.firestore {
             && request.resource.data.slots.size() > 0
             && request.resource.data.slots.size() <= 36
             && request.resource.data.design is map
-            && request.resource.data.design.keys().hasOnly(['masthead','fonts','media','faces','ink','proofs','articleStyles'])
+            && request.resource.data.design.keys().hasOnly(['masthead','fonts','media','faces','ink','proofs','articleStyles','inlineMarks'])
             && request.resource.data.design.keys().hasAll(['masthead','fonts'])
             && request.resource.data.design.fonts is map
             && request.resource.data.design.fonts.size() <= 36
@@ -401,6 +401,8 @@ service cloud.firestore {
             && request.resource.data.design.get('proofs',{}).size() <= 36
             && request.resource.data.design.get('articleStyles',{}) is map
             && request.resource.data.design.get('articleStyles',{}).size() <= 36
+            && request.resource.data.design.get('inlineMarks',{}) is map
+            && request.resource.data.design.get('inlineMarks',{}).size() <= 36
             && request.resource.data.design.masthead is map
             && request.resource.data.design.masthead.keys().hasOnly(['paperTitle','date','publishers','kicker','tagline','accent','background','align','titleSize','logoDataUrl'])
             && request.resource.data.design.masthead.paperTitle is string

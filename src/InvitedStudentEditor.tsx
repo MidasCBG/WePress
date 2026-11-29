@@ -16,6 +16,7 @@ import {
 } from './lib/personalEditorWorkspace';
 import PersonalPageCanvas from './PersonalPageCanvas';
 import NewspaperEditToolbar from './NewspaperEditToolbar';
+import ArticleInlineFormattingPanel from './ArticleInlineFormattingPanel';
 import NewspaperObjectInspector from './NewspaperObjectInspector';
 import {useEditorialHistory} from './lib/useEditorialHistory';
 import type {ArticleFormatting} from './lib/personalDesign';
@@ -70,11 +71,11 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
     if(!current){setSlots([]);setDesign(null);return;}
     setSlots((current.slots||[]).map(slot=>({...slot,reservedArticleId:null})));
     setDesign({masthead:current.masthead,fonts:current.fonts,media:current.media||{},
-      faces:current.faces||{},ink:current.ink||{},proofs:current.proofs||{},articleStyles:current.articleStyles||{}});
+      faces:current.faces||{},ink:current.ink||{},proofs:current.proofs||{},articleStyles:current.articleStyles||{},inlineMarks:current.inlineMarks||{}});
     history.reset({slots:(current.slots||[]).map(slot=>({...slot,reservedArticleId:null})),
       design:{masthead:current.masthead,fonts:current.fonts,media:current.media||{},
         faces:current.faces||{},ink:current.ink||{},proofs:current.proofs||{},
-        articleStyles:current.articleStyles||{}}});
+        articleStyles:current.articleStyles||{},inlineMarks:current.inlineMarks||{}}});
     setDirty(false);
     const cached=readEditorDraft(draftIdentity,baseVersion,committedRevision);
     setRecoverable(cached.draft);
@@ -413,6 +414,16 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
           canUndo={history.canUndo} canRedo={history.canRedo} disabled={!canEdit}
           selectedTitle={articles.find(a=>a.id===selected)?.title}
           formatting={selected?design.articleStyles?.[selected]:undefined} onFormat={changeArticleStyle}/>
+        <ArticleInlineFormattingPanel
+          article={articles.find(a=>a.id===selected)||null}
+          marks={selected?design.inlineMarks?.[selected]:undefined}
+          disabled={!canEdit}
+          onChange={marks=>{
+            if(!selected)return;
+            setDesign(previous=>previous?{...previous,
+              inlineMarks:{...(previous.inlineMarks||{}),[selected]:marks}}:previous);
+            setDirty(true);
+          }}/>
         <NewspaperObjectInspector selected={selected} selectedTitle={articles.find(a=>a.id===selected)?.title}
           slots={slots} design={design} disabled={!canEdit}
           onSlotsChange={changeSlots} onDesignChange={next=>{setDesign(next);setDirty(true);}}/>

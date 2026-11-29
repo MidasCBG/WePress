@@ -1,0 +1,38 @@
+name: WePress roadmap phase 3 document checks
+
+on:
+  push:
+    branches:
+      - feature/roadmap-phase3-document-model
+  pull_request:
+    branches:
+      - feature/firebase-classroom-lobby
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  document-model:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Test phase 3 structured inline text and rendering
+        run: node --import tsx --test tests/roadmapPhase3.test.ts
+      - name: Verify identical rendering and HTML escaping
+        run: node --import tsx --test tests/roadmapPhase3.render.test.tsx
+      - name: Check editor, preview and print wiring
+        run: node --test tests/roadmapPhase3.ui.test.mjs
+      - name: Preserve roadmap phase 2 behavior
+        run: |
+          node --import tsx --test tests/roadmapPhase2.test.ts
+          node --test tests/roadmapPhase2.ui.test.mjs
+      - name: Build Firebase-only test site
+        env:
+          VITE_WEPRESS_API_BASE_URL: ''
+        run: npx vite build --base /WePress/test/

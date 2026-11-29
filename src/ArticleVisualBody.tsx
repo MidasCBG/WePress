@@ -3,10 +3,11 @@ import {
   defaultImagePosition,paragraphs,type ArticleImagePosition,type ArticleImagePositionMap
 } from './lib/articleImagePositions';
 import type {MediaPlacement} from './lib/personalDesign';
+import {articleTextRuns,type ArticleInlineMark} from './lib/articleInlineFormatting';
 
 export type ArticleVisual={key:string;src:string;title:string};
 export type ArticleVisualsProps={
-  body:string;visuals:ArticleVisual[];
+  body:string;visuals:ArticleVisual[];inlineMarks?:ArticleInlineMark[];
   positions?:ArticleImagePositionMap;
   widthStyles?:Record<string,MediaPlacement>;
   editable?:boolean;
@@ -22,15 +23,22 @@ export type ArticleVisualsProps={
  * No automatic image rearrangement is performed when the article box resizes.
  */
 export default function ArticleVisualBody({
-  body,visuals,positions={},widthStyles={},editable=false,allowWidthEdit=false,onPositionChange,onWidthChange,compact=false,printMode=false,printMaxHeight='18mm'
+  body,visuals,inlineMarks=[],positions={},widthStyles={},editable=false,allowWidthEdit=false,onPositionChange,onWidthChange,compact=false,printMode=false,printMaxHeight='18mm'
 }:ArticleVisualsProps){
+  const renderText=(from:number,to:number)=>articleTextRuns(body,inlineMarks,from,to).map(run=>
+    run.style?<span key={run.start} style={{
+      fontWeight:run.style.bold?'bold':undefined,
+      fontStyle:run.style.italic?'italic':undefined,
+      textDecoration:run.style.underline?'underline':undefined
+    }}>{run.text}</span>:<React.Fragment key={run.start}>{run.text}</React.Fragment>
+  );
   const [dragged,setDragged]=React.useState<string|null>(null);
   const [cutKey,setCutKey]=React.useState<string|null>(null);
   // Plain-text articles should keep the original one-paragraph print model.
   // Wrapping every line in extra block elements can cause false clipping in
   // short newspaper slots despite the contents being unchanged.
   if(!visuals.length&&!editable){
-    return <p className={printMode?'wepress-print-copy':'whitespace-pre-wrap break-words'}>{body}</p>;
+    return <p className={printMode?'wepress-print-copy':'whitespace-pre-wrap break-words'}>{renderText(0,body.length)}</p>;
   }
   const parts=paragraphs(body);
   const positioned=visuals.map((item,index)=>{
@@ -135,7 +143,7 @@ export default function ArticleVisualBody({
           }}>여기에 붙여넣기</button>}
       </div>}
       {images.map(imageCard)}
-      {at<parts.length&&<p className="whitespace-pre-wrap break-words min-h-[1em]">{parts[at]||'\u00a0'}</p>}
+      {at<parts.length&&<p className="whitespace-pre-wrap break-words min-h-[1em]">{parts[at]?renderText(parts.slice(0,at).reduce((sum,p)=>sum+p.length+1,0),parts.slice(0,at).reduce((sum,p)=>sum+p.length+1,0)+parts[at].length):'\u00a0'}</p>}
     </React.Fragment>;
   };
   return <div className="flow-root min-w-0" aria-label="본문 및 기자가 지정한 이미지 위치">
