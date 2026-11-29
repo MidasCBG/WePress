@@ -22,6 +22,8 @@ jobs:
       - run: npm install --no-audit --no-fund
       - name: Verify Cloud Monitoring usage calculations
         run: node --import tsx --test tests/firestoreUsage.test.ts
+      - name: Confirm retired D1 never makes a network call
+        run: node --import tsx --test tests/noD1Regression.test.ts
       - name: Verify teacher recent-class routines
         run: npm run test:teacher-profiles
       - name: Compile WePress without a D1 API URL
