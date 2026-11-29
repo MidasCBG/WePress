@@ -1693,9 +1693,8 @@ function UserGuideModal({ onClose, showToast }) {
               onClick={()=>{
                 // Bookmarkable help route works on both /WePress/ and /WePress/test/.
                 // No account information or student work is shared with this page.
-                const url=new URL(window.location.href);
+                const url=new URL(window.location.pathname,window.location.origin);
                 url.searchParams.set('guide','1');
-                url.hash='';
                 window.open(url.toString(),'_blank','noopener,noreferrer,width=980,height=800');
               }}
               className="inline-flex items-center gap-1.5 rounded-xl border border-stone-600 bg-stone-800 px-2.5 sm:px-3.5 py-2 text-xs font-bold text-white hover:bg-stone-700 transition-colors"
