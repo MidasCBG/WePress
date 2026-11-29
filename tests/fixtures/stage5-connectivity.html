@@ -9,7 +9,7 @@ const el=React.createElement;
 let count=0;
 createRoot(document.getElementById('root')).render(el('main',{},
   el('h1',{},'연결 상태 검증'),
-  el(ClassroomConnectivityBanner,{label:'테스트 신문사',
+  el(ClassroomConnectivityBanner,{label:'테스트 신문사',issue:'테스트 권한 확인 실패',
     onRetry:()=>{count++;document.getElementById('retry-count').textContent=String(count)}}),
   el('output',{id:'retry-count'},'0')
 ));
