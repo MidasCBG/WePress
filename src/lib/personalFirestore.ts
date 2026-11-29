@@ -1,5 +1,5 @@
 /**
- * Teacher-owned Firestore adapter. This is opt-in, separate from legacy D1.
+ * Teacher-owned Firestore adapter used by the active Firebase classroom workflow.
  * Do not send students directly to this client: see firestore.rules.
  */
 import { initializeApp, getApp, getApps, type FirebaseApp } from 'firebase/app';
