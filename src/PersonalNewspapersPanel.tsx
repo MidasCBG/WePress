@@ -316,7 +316,7 @@ export default function PersonalNewspapersPanel({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h4 className="font-bold text-sm text-slate-900">전체 학급 보관함 관리</h4>
-            <p className="text-xs text-slate-600">과거 학년도·다른 학교의 테스트 보관함도 여기에서 확인합니다.</p>
+            <p className="text-xs text-slate-600">저장된 학급 보관함과 기존 학생용 연결을 확인할 수 있습니다. 보관함 선택은 현재 학교에서만 가능합니다.</p>
           </div>
           <label className="flex items-center gap-2 text-xs text-slate-700 font-bold">
             학년도
