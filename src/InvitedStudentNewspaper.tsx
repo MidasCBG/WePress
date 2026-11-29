@@ -76,11 +76,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   const [photoBusy,setPhotoBusy]=useState(false);
   const [myCharts,setMyCharts]=useState<ArticleChart[]>([]);
   const [imagePositions,setImagePositions]=useState<ArticleImagePosition[]>([]);
-  const articleInputRef=useRef<HTMLTextAreaElement|null>(null);
   const cursorParagraphRef=useRef<number|null>(null);
-  const rememberCursor=(element:HTMLTextAreaElement)=>{
-    cursorParagraphRef.current=element.value.slice(0,element.selectionStart).split('\n').length-1;
-  };
   const positionImageAtCursor=async(key:string)=>{
     if(!ctx||reporterLocked||published||publicationRequested||revoked)return;
     const anchor=cursorParagraphRef.current;
@@ -756,40 +752,31 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             </div>
             <p className="text-xs text-indigo-700">선택한 스타일은 기사 저장 시 함께 기록됩니다. 첫 사용에는 개인 Firebase의 최신 보안 규칙이 필요할 수 있습니다.</p>
           </section>
-          <div className="space-y-4">
-            <div className="min-w-0">
-              <label className="block text-sm font-bold text-slate-800">기사 본문
-            <textarea ref={articleInputRef} value={content} disabled={published||publicationRequested||reporterLocked||revoked||busy}
-              onClick={e=>rememberCursor(e.currentTarget)} onKeyUp={e=>rememberCursor(e.currentTarget)}
-              onSelect={e=>rememberCursor(e.currentTarget)}
-              onChange={e=>{setContent(e.target.value);rememberCursor(e.currentTarget);markDirty();}} rows={20}
-              className="mt-1 block w-full rounded-xl border border-slate-300 p-3 text-sm leading-relaxed min-h-[28rem]"
-              placeholder="자신의 기사를 작성하세요"/>
-          </label>
-              <p className="mt-2 text-xs text-slate-600">본문에서 원하는 위치를 클릭한 뒤 왼쪽의 [기사 사진]에서 이미지를 첨부하면 그 문단 아래에 들어갑니다. 이미 첨부한 이미지는 아래 [커서 위치에 배치]로 옮길 수 있습니다.</p>
-              {!!articleVisuals.length&&<div className="mt-2 flex flex-wrap gap-2">
-                {articleVisuals.map(item=><button key={item.key} type="button"
-                  disabled={reporterLocked||published||publicationRequested||imagePositionBusy}
-                  onClick={()=>void positionImageAtCursor(item.key)}
-                  className="rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-900 disabled:opacity-40">
-                  {item.title} · 커서 위치에 배치
-                </button>)}
-              </div>}
+          <section className="rounded-xl border border-amber-200 bg-[#f5eedb] p-3 sm:p-5 space-y-3 min-w-0" aria-label="기사 본문 직접 편집">
+            <div>
+              <h3 className="font-bold text-sm text-stone-900">기사 본문 · 실제 지면에서 바로 작성</h3>
+              <p className="text-xs text-stone-700 mt-1">본문을 클릭해 작성하세요. 왼쪽에서 사진을 첨부하면 마지막으로 선택한 문단 아래에 나타납니다. 사진은 끌어 이동하거나 오른쪽 아래 ↘ 손잡이로 크기를 조절할 수 있습니다.</p>
             </div>
-          <section className="rounded-xl border border-amber-200 bg-[#f5eedb] p-4 space-y-2 max-h-[75vh] overflow-y-auto" aria-label="기사 이미지 배치 미리보기">
-            <h3 className="font-bold text-sm text-stone-900">작성 중인 기사 · 실제 글과 이미지 배치</h3>
-            <p className="text-xs text-stone-700">본문에 이미지를 넣을 위치를 지정하고, 이미지 오른쪽 아래 손잡이(↘)를 끌어 크기를 조절하세요.
-              사진 크기는 신문 지면의 기사 칸 폭에 맞춰 비율로 유지되며, 편집장은 기사 이미지의 문단 위치를 임의로 바꾸지 않습니다.</p>
-            <div className="bg-white/80 rounded-lg border p-3 text-sm leading-relaxed" style={articleAppearanceStyle(appearance)}>
+            <div className="bg-white rounded-xl border border-stone-300 p-4 sm:p-6 min-h-[34rem] text-[16px] leading-relaxed shadow-sm"
+              style={articleAppearanceStyle(appearance)}>
               <h4 className="font-extrabold mb-1">{title||'기사 제목'}</h4>
-              {subtitle.trim()&&<p className="font-semibold text-slate-700 mb-3 whitespace-pre-wrap">{subtitle}</p>}
+              {subtitle.trim()&&<p className="font-semibold mb-4 whitespace-pre-wrap">{subtitle}</p>}
               <ArticleVisualBody body={content} visuals={articleVisuals}
                 positions={mapPositions(imagePositions)}
                 editable={!published&&!publicationRequested&&!reporterLocked&&!revoked&&!busy&&!imagePositionBusy}
+                onBodyChange={value=>{setContent(value);markDirty();}}
+                onCaretParagraph={index=>{cursorParagraphRef.current=index;}}
                 onPositionChange={position=>void updateImagePosition(position)}/>
             </div>
+            {!!articleVisuals.length&&<div className="flex flex-wrap gap-2">
+              {articleVisuals.map(item=><button key={item.key} type="button"
+                disabled={reporterLocked||published||publicationRequested||imagePositionBusy}
+                onClick={()=>void positionImageAtCursor(item.key)}
+                className="rounded-lg border border-indigo-300 bg-white px-3 py-2 text-xs font-bold text-indigo-900 disabled:opacity-40">
+                {item.title} · 선택 문단에 배치
+              </button>)}
+            </div>}
           </section>
-          </div>
             </section>
           </div>
           <div style={{display:workspaceMode==='EDITOR'?'block':'none'}}>
