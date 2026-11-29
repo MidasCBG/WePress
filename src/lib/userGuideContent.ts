@@ -71,6 +71,15 @@ export const USER_GUIDE_SECTIONS:readonly UserGuideSection[]=[
   }
 ] as const;
 
+/** Short, readable diagrams instead of tiny static captions that become outdated. */
+export const GUIDE_FLOW_STEPS={
+  PART1:['학교·역할 선택','교사는 준비 / 학생은 대기','승인 후 4자리 코드'],
+  PART2:['기사 쓰기·사진 첨부','저장하고 제출','검토·설문 결과 활용'],
+  PART3:['편집장 정하기','기사·지면 꾸미기','저장 및 공유'],
+  PART4:['교사 원고 검토','최종 발간','PDF 저장·Drive 백업'],
+  PART5:['내 저장 공간 열기','안내대로 첫 설정','학급·신문사 만들기']
+} as const;
+
 export const QUICK_START={
   teacher:'학교 찾기 → 교사로 시작·Google 로그인 → 교사 화면 [내 저장 공간]에서 설정',
   student:'학교·학년·반·이름 입력 → 선생님 선택 → 교사 승인 → 신문사 4자리 코드'
