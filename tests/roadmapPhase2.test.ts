@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {EditorialHistory} from '../src/lib/editorHistory';
 import {defaultDesign,validateDesign} from '../src/lib/personalDesign';
-import {createNewspaperSlots,assignArticle} from '../src/lib/personalSlots';
+import {createNewspaperSlots,assignArticle,setSlotRectangle} from '../src/lib/personalSlots';
 
 const base=()=>{
   const slots=assignArticle(createNewspaperSlots(2),'reporter1','slot-1');
@@ -43,4 +43,15 @@ test('phase 2: article-level style validation preserves approved formatting',()=
   assert.deepEqual(parsed.articleStyles?.reporter1,design.articleStyles.reporter1);
   assert.throws(()=>validateDesign({...design,articleStyles:{stranger:design.articleStyles.reporter1}},new Set(['reporter1'])));
   assert.throws(()=>validateDesign({...design,articleStyles:{reporter1:{lineHeight:3}}},new Set(['reporter1'])));
+});
+
+test('phase 2: numeric slot geometry is validated against overlaps and bounds',()=>{
+  const baseline=createNewspaperSlots(2);
+  const narrower=setSlotRectangle(baseline,'slot-1',{width:40});
+  assert.equal(narrower[0].width,40);
+  const moved=setSlotRectangle(narrower,'slot-1',{x:10});
+  assert.equal(moved[0].x,10);
+  assert.throws(()=>setSlotRectangle(baseline,'slot-1',{width:65}),/겹칩니다/);
+  assert.throws(()=>setSlotRectangle(baseline,'slot-1',{x:-1}),/페이지 밖/);
+  assert.throws(()=>setSlotRectangle(baseline,'slot-1',{width:Number.NaN}),/숫자/);
 });
