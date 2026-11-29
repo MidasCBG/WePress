@@ -18,6 +18,11 @@ on:
 permissions:
   contents: read
 
+# Prevent overlapping mutations to the shared school/student directory.
+concurrency:
+  group: wepress-shared-firebase-directory-rules
+  cancel-in-progress: false
+
 jobs:
   firebase-directory:
     runs-on: ubuntu-latest
@@ -52,6 +57,12 @@ jobs:
       - name: Test Firestore security rules before deployment
         run: |
           npx firebase emulators:exec --project demo-wepress-directory-verify --only firestore "npm run test:firestore"
+      - name: Confirm narrowly scoped cleanup permissions
+        run: |
+          grep -F -q "allow delete: if roomOwner(parentRoom(),roomUid)" firebase-directory.rules
+          grep -F -q "get(parentRoom()).data.active == false;" firebase-directory.rules
+          grep -F -q "allow delete: if false;" firebase-directory.rules
+          echo "::notice::Roster deletion remains limited to a verified room owner after room deactivation."
       - name: Deploy shared classroom directory rules only
         env:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/wepress-firebase-credentials.json
@@ -61,6 +72,7 @@ jobs:
           chmod 600 "$GOOGLE_APPLICATION_CREDENTIALS"
           npx firebase deploy --config firebase.directory.json --only firestore:rules --project wepress-515805 --non-interactive
           rm -f "$GOOGLE_APPLICATION_CREDENTIALS"
+          echo "::notice::WePress shared Firebase directory rules deployed to wepress-515805."
       - name: Deploy NEIS search function (opt-in only)
         if: ${{ inputs.deploy_functions }}
         env:
