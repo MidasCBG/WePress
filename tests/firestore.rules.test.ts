@@ -5,7 +5,7 @@ import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebas
 import { collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, Timestamp, serverTimestamp } from 'firebase/firestore';
 import { ownerPinnedRules, isDefaultDenyRules, isPollableGoogleOperation, makeReleasePatchRequest } from '../src/lib/firebaseFirestoreSetup';
 import { assertNewspaperCount, createPersonalNewspapers, verifyPersonalNewspaperJoin, savePersonalArticle, listPersonalArticles, savePersonalLayout, validateClassFolder, schoolClassFolderId } from '../src/lib/personalFirestore';
-import {initialLayout,loadEditorialSnapshot,saveEditorialLayout,publishEditorial,validateLayout,correctEditorialArticle,requestArticleRevision,duplicateEditorialArticle} from '../src/lib/personalEditorial';
+import {initialLayout,loadEditorialSnapshot,saveEditorialLayout,publishEditorial,validateLayout,correctEditorialArticle,requestArticleRevision,duplicateEditorialArticle,deleteDuplicatedEditorialArticle} from '../src/lib/personalEditorial';
 import {adjustPageItem,applyPageAdjustment,hitTestOverlap} from '../src/lib/personalPageGeometry';
 import {snapLayout,placeArticle,removeArticle,resizeBoundary,fontSizeForArticle,estimateOverflow} from '../src/lib/personalMagneticLayout';
 import {defaultDesign,validateDesign} from '../src/lib/personalDesign';
@@ -1748,4 +1748,12 @@ test('phase 3: teacher duplicates submitted article without modifying student or
   });
   await assertFails(updateDoc(doc(studentDb,'teachers','teacher-uid-a',
     'newspapers',paper.id,'articles',result.articleId),{content:'학생이 복제본 변경 시도'}));
+  await assert.rejects(()=>deleteDuplicatedEditorialArticle(ctx,paper.id,
+    'copy-reporter',after.version,origin!.updatedAtToken),/원본 기사/);
+  const deletedVersion=await deleteDuplicatedEditorialArticle(ctx,paper.id,
+    result.articleId,after.version,copy!.updatedAtToken);
+  assert.equal(deletedVersion,after.version+1);
+  assert.equal((await getDoc(doc(teacher,'teachers','teacher-uid-a',
+    'newspapers',paper.id,'articles',result.articleId))).exists(),false);
+  assert.equal((await getDoc(originRef)).data()?.content,origin!.content);
 });
