@@ -12,8 +12,11 @@ const refFor=(ctx:StudentPersonalContext,uid:string)=>
 
 export async function sendEditorRevisionRequest(ctx:StudentPersonalContext,articleUid:string,message:string){
   if(!/^[A-Za-z0-9_-]{1,128}$/.test(articleUid))throw Error('기사 번호가 올바르지 않습니다.');
-  const text=message.trim();
-  if(text.length>2000)throw Error('수정 요청 사유는 최대 2,000자까지 입력할 수 있습니다.');
+  const trimmed=message.trim();
+  if(trimmed.length>2000)throw Error('수정 요청 사유는 최대 2,000자까지 입력할 수 있습니다.');
+  // Existing teacher-owned Spark rules require a non-empty message.
+  // An omitted optional reason is recorded as a neutral request summary.
+  const text=trimmed||'기사 수정을 요청합니다.';
   if(articleUid===ctx.uid)throw Error('자신이 작성한 기사에는 수정 요청을 보낼 수 없습니다.');
   const target=refFor(ctx,articleUid),previous=await getDoc(target);
   if(previous.exists()&&previous.data().status==='OPEN')
