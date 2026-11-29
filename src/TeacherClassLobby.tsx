@@ -116,7 +116,8 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
   // An existing room may belong to an old test Firebase project. Show the
   // exact teacher-owned roster before any destructive action.
   useEffect(()=>{
-    if(!problem.includes('기존 연결 정보가 현재 보관함과 다릅니다')){
+    if(!problem.includes('기존 연결 정보가 현재 보관함과 다릅니다') &&
+       !problem.startsWith('테스트 대기실 정리 실패:')){
       setResetInfo(null);setResetWords('');return;
     }
     let cancelled=false;
