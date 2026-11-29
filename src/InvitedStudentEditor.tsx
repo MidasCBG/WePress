@@ -16,6 +16,7 @@ import {
 } from './lib/personalEditorWorkspace';
 import PersonalPageCanvas from './PersonalPageCanvas';
 import NewspaperEditToolbar from './NewspaperEditToolbar';
+import NewspaperObjectInspector from './NewspaperObjectInspector';
 import {useEditorialHistory} from './lib/useEditorialHistory';
 import type {ArticleFormatting} from './lib/personalDesign';
 import {readEditorDraft,writeEditorDraft,clearEditorDraft,type EditorDraft} from './lib/personalEditorDraft';
@@ -410,6 +411,9 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
           canUndo={history.canUndo} canRedo={history.canRedo} disabled={!canEdit}
           selectedTitle={articles.find(a=>a.id===selected)?.title}
           formatting={selected?design.articleStyles?.[selected]:undefined} onFormat={changeArticleStyle}/>
+        <NewspaperObjectInspector selected={selected} selectedTitle={articles.find(a=>a.id===selected)?.title}
+          slots={slots} design={design} disabled={!canEdit}
+          onSlotsChange={changeSlots} onDesignChange={next=>{setDesign(next);setDirty(true);}}/>
         <div className="max-h-[75vh] overflow-auto rounded-lg border border-slate-200 bg-slate-100 p-2"
           aria-label="편집장 신문 지면 확대 보기">
           <div style={{zoom:zoom/100}}>
