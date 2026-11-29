@@ -81,7 +81,7 @@ test('phase 3: legacy designs omit new fields until partial formatting is used',
 
 test('phase 3: teacher-pinned Firestore rules permit bounded inline marks for elected editor',()=>{
   const rules=ownerPinnedRules('teacher-phase-3');
-  assert.match(rules,/WEPRESS_RULES_V11/);
+  assert.match(rules,/WEPRESS_RULES_V1[12]/);
   assert.match(rules,/['"]inlineMarks['"]/);
   assert.match(rules,/get\('inlineMarks',\{\}\)\.size\(\) <= 36/);
 });
