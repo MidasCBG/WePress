@@ -46,6 +46,7 @@ jobs:
       # Safety: avoid rebind until all former student records are deleted.
       # Show saved newspaper titles/status alongside per-class totals.
       # UI: plain-language teacher storage guide and confirmation popup for student entry cleanup.
+      # Help: refresh the shared in-app, separate-window and offline usage guide for all v1.4.4 changes.
       - name: Check out classroom entry test version
         uses: actions/checkout@v4
         with:
