@@ -15,6 +15,9 @@ import {
   type EditorCommittedDesign
 } from './lib/personalEditorWorkspace';
 import PersonalPageCanvas from './PersonalPageCanvas';
+import NewspaperEditToolbar from './NewspaperEditToolbar';
+import {useEditorialHistory} from './lib/useEditorialHistory';
+import type {ArticleFormatting} from './lib/personalDesign';
 import {readEditorDraft,writeEditorDraft,clearEditorDraft,type EditorDraft} from './lib/personalEditorDraft';
 
 export default function InvitedStudentEditor({ctx,preview,committed,disabled,charts={},photos={},imagePositions={},publicationRequested=false}:{
@@ -26,6 +29,7 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
   const [design,setDesign]=useState<NewspaperDesign|null>(null);
   const [selected,setSelected]=useState<string|null>(null);
   const [currentPage,setCurrentPage]=useState(1);
+  const [zoom,setZoom]=useState(100);
   const [proofText,setProofText]=useState('');
   const [requestTarget,setRequestTarget]=useState<string|null>(null);
   const [requestMessage,setRequestMessage]=useState('');
@@ -35,6 +39,22 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
   const [dirty,setDirty]=useState(false);
   const [recoverable,setRecoverable]=useState<EditorDraft|null>(null);
   const [draftWarning,setDraftWarning]=useState('');
+  const canEdit=started&&!busy&&!disabled&&!publicationRequested;
+  const history=useEditorialHistory(design?{slots,design}:null,canEdit);
+  const undoLocal=()=>{
+    const copy=history.undo();
+    if(copy){setSlots(copy.slots);setDesign(copy.design);setDirty(true);}
+  };
+  const redoLocal=()=>{
+    const copy=history.redo();
+    if(copy){setSlots(copy.slots);setDesign(copy.design);setDirty(true);}
+  };
+  const changeArticleStyle=(patch:Partial<ArticleFormatting>)=>{
+    if(!selected||!canEdit)return;
+    setDesign(previous=>previous?{...previous,articleStyles:{...(previous.articleStyles||{}),
+      [selected]:{...(previous.articleStyles?.[selected]||{}),...patch}}}:previous);
+    setDirty(true);
+  };
   const current=preview?normalizeSharedView(preview,committed):null;
   const baseVersion=preview?.baseVersion||0;
   const committedRevision=committed?.baseVersion===baseVersion?committed.revision:0;
@@ -47,7 +67,11 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
     if(!current){setSlots([]);setDesign(null);return;}
     setSlots((current.slots||[]).map(slot=>({...slot,reservedArticleId:null})));
     setDesign({masthead:current.masthead,fonts:current.fonts,media:current.media||{},
-      faces:current.faces||{},ink:current.ink||{},proofs:current.proofs||{}});
+      faces:current.faces||{},ink:current.ink||{},proofs:current.proofs||{},articleStyles:current.articleStyles||{}});
+    history.reset({slots:(current.slots||[]).map(slot=>({...slot,reservedArticleId:null})),
+      design:{masthead:current.masthead,fonts:current.fonts,media:current.media||{},
+        faces:current.faces||{},ink:current.ink||{},proofs:current.proofs||{},
+        articleStyles:current.articleStyles||{}}});
     setDirty(false);
     const cached=readEditorDraft(draftIdentity,baseVersion,committedRevision);
     setRecoverable(cached.draft);
@@ -85,6 +109,7 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
     try{
       const checked=cleanCommittedDesign(preview,recoverable.slots,recoverable.design);
       setSlots(checked.slots);setDesign(checked.design);setDirty(true);
+      history.reset({slots:checked.slots,design:checked.design});
       setRecoverable(null);setDraftWarning('');
       setNotice('이 기기에 보관된 지면 작업본을 복원했습니다. [저장 및 공유] 전에는 친구들에게 보이지 않습니다.');
     }catch(e:any){setError(e?.message||'이 작업본을 복원할 수 없습니다.');}
@@ -177,6 +202,7 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
       const revision=committed?.baseVersion===preview.baseVersion?committed.revision:0;
       await commitEditorDesign(ctx,preview,slots,design,preview.baseVersion||1,revision);
       setStarted(false);setDirty(false);
+      history.reset({slots,design});
       clearEditorDraft(draftIdentity);setRecoverable(null);setDraftWarning('');
       setNotice('신문 지면 전체를 저장하고 친구들에게 공유했습니다.');
     }catch(e:any){setError(e?.message||'신문 디자인을 저장하지 못했습니다. 변경 내용을 유지한 채 다시 확인해 주세요.');}
@@ -372,9 +398,18 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
             + 지면 추가
           </button>}
         </div>
+        <NewspaperEditToolbar zoom={zoom} onZoom={setZoom} onUndo={undoLocal} onRedo={redoLocal}
+          canUndo={history.canUndo} canRedo={history.canRedo} disabled={!canEdit}
+          selectedTitle={articles.find(a=>a.id===selected)?.title}
+          formatting={selected?design.articleStyles?.[selected]:undefined} onFormat={changeArticleStyle}/>
+        <div className="max-h-[75vh] overflow-auto rounded-lg border border-slate-200 bg-slate-100 p-2"
+          aria-label="편집장 신문 지면 확대 보기">
+          <div style={{zoom:zoom/100}}>
         <PersonalPageCanvas articles={articles} slots={slots} photos={photos} charts={charts} imagePositions={imagePositions} design={design} page={currentPage} onMediaChange={changeMedia}
           selected={selected} onSelect={setSelected} onChange={changeSlots}
           disabled={!started||busy||disabled}/>
+          </div>
+        </div>
       </div>
       <aside className="bg-white border rounded-xl p-3 space-y-3">
         <h3 className="text-xs font-extrabold">오른쪽 · 제출 기사</h3>
