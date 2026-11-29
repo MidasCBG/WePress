@@ -1,12 +1,5 @@
-import { APP_VERSION } from './version';
-import React, { useState, useEffect, useRef } from 'react';
 import {
-  Newspaper, BookOpen, LayoutGrid, Users, Search, CheckCircle2,
-  Send, MessageSquarePlus, Sparkles, Download, UserCheck, ShieldAlert,
-  FileText, BarChart3, Image as ImageIcon, Plus, Trash2, ArrowRightLeft,
-  Check, X, Edit3, Eye, Lock, Unlock, RefreshCw, School, GraduationCap,
-  ChevronRight, Bell, Move, Maximize2, StickyNote, FolderDown, LogOut,
-  HelpCircle, Layers, CheckSquare
+  useEffect, BookOpen, LayoutGrid, Search, CheckCircle2, Sparkles, Download, X, School, GraduationCap, Bell, LogOut, HelpCircle, Layers
 } from 'lucide-react';
 import {getFirebaseConnection, saveFirebaseConnection, startTeacherFirebaseSetup, connectExistingTeacherFirebase} from './lib/firebaseProvisioning';
 import {storeConnectionInDrive, restoreConnectionFromDrive} from './lib/firebaseConnectionDrive';
