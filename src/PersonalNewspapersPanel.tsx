@@ -164,28 +164,35 @@ export default function PersonalNewspapersPanel({
   const archivedPapers=papers.filter(p=>p.classFolderId===selectedFolder&&!isActivePersonalNewspaper(p));
   const create=async()=>{
     if(busy)return;
-    const desired=Number(count);
-    if(!count.trim()||!Number.isInteger(desired)||desired<1||desired>20){
-      showToast('운영할 신문사(모둠) 수를 1~20 사이에서 입력해 주세요.','error');return;
+    const amount=Number(count);
+    const adding=selectedPapers.length>0;
+    if(!count.trim()||!Number.isInteger(amount)||amount<1||amount>20){
+      showToast((adding?'추가할':'운영할')+' 신문사 수를 1~20 사이의 숫자로 입력해 주세요.','error');return;
     }
-    if(!selectedFolder){showToast('학급 연결을 확인해 주세요.','error');return;}
+    if(!selectedFolder){showToast('학급을 먼저 선택해 주세요.','error');return;}
     setBusy(true);
     try {
       const ctx=await connect();
       const folder=folders.find(item=>item.id===selectedFolder);
       if(!folder)throw Error('선택한 학급 정보를 찾을 수 없습니다.');
-      // Always read the current server count, not a potentially stale UI count.
+      // Use the server count: multiple teacher sessions may have changed it.
       const live=(await listPersonalNewspapers(ctx))
         .filter(p=>p.schoolId===session.schoolId&&p.classFolderId===selectedFolder&&isActivePersonalNewspaper(p));
+      const desired=adding?live.length+amount:amount;
       const remaining=desired-live.length;
-      if(remaining<=0){
-        pendingRef.current=null;
-        showToast(remaining===0?'이미 '+desired+'개 신문사(모둠)가 만들어져 있습니다.':
-          '현재 '+live.length+'개 신문사가 있습니다. 기존 신문사를 자동 삭제하지 않습니다.','info');
+      if(desired>20){
+        showToast('한 학급에서 운영하는 신문사는 최대 20개입니다. 현재 '+live.length+'개가 있어 '+Math.max(0,20-live.length)+'개까지 추가할 수 있습니다.','error');
         await refresh();
         return;
       }
-      if(!window.confirm('현재 신문사 '+live.length+'개 · 목표 '+desired+'개입니다. 부족한 '+remaining+'개만 생성할까요?'))return;
+      if(remaining<=0){
+        pendingRef.current=null;
+        showToast('현재 '+live.length+'개 신문사가 있습니다. 기존 신문사는 그대로 유지됩니다.','info');
+        await refresh();
+        return;
+      }
+      // A receipt makes retries idempotent if the first submission succeeded
+      // but its response was lost. No extra confirmation is required.
       const requestId=pendingRef.current||crypto.randomUUID();
       pendingRef.current=requestId;
       const created=await createPersonalNewspapers(ctx,{
@@ -199,10 +206,11 @@ export default function PersonalNewspapersPanel({
       })));
       if(created.length!==remaining)throw Error('생성 확인 결과가 요청 수량과 다릅니다.');
       pendingRef.current=null;
+      setCount('');
       await refresh();
-      showToast('총 '+desired+'개 신문사(모둠) 운영 준비 완료','success');
+      showToast('신문사 '+remaining+'개 '+(adding?'추가':'생성')+' 완료 · 총 '+desired+'개 운영','success');
     }catch(e:any){
-      showToast('신문사 수 설정 실패: '+e.message+' · 작업 결과를 확인한 뒤 다시 시도해 주세요.','error');
+      showToast('신문사 '+(adding?'추가':'설정')+' 실패: '+e.message+' · 목록을 확인한 뒤 다시 시도해 주세요.','error');
     }finally{setBusy(false);}
   };
   const manage=async(paper:PersonalNewspaper,action:'ARCHIVE'|'DELETE')=>{
@@ -229,7 +237,7 @@ export default function PersonalNewspapersPanel({
         <span className="text-[10px] bg-amber-100 text-amber-900 px-2 py-1 rounded-full">교사 전용</span>
       </div>
       <p className="text-xs text-slate-600 leading-relaxed">
-        교사가 입장한 학급은 자동으로 준비됩니다. 학생은 학교·학년·반과 이름으로 바로 입장하고, 생성된 신문사의 4자리 코드를 입력하면 해당 모둠으로 이동합니다. 신문사는 처음에는 0개이며, 운영할 전체 모둠 수를 입력하면 부족한 개수만 생성합니다. 같은 학급에서 다음 호를 만들 때는 기존 신문을 발간한 뒤 [보관]하고, 같은 학급 보관함에서 새 모둠 수를 지정하세요. 보관된 신문은 [지난 신문 보기]에서 교사만 확인할 수 있고 학생의 기존 입장 코드는 무효화됩니다.
+        처음에는 운영할 신문사(모둠)의 총수를 입력하세요. 이미 신문사가 있다면 추가할 개수만 입력하면 기존 신문사를 유지한 채 새 신문사가 만들어집니다. 학생은 교사 승인 후 해당 신문사의 4자리 코드로 입장합니다.
       </p>
       <div className="flex flex-wrap gap-2 items-center">
         <button type="button" disabled={busy} onClick={refresh}
@@ -238,22 +246,42 @@ export default function PersonalNewspapersPanel({
         </button>
         <label className="text-xs text-slate-700 font-bold">학년도·학급
           <select className="ml-2 border border-slate-300 rounded-lg px-2 py-2"
-            value={selectedFolder} disabled={busy} onChange={e=>{setSelectedFolder(e.target.value);pendingRef.current=null;}}>
+            value={selectedFolder} disabled={busy} onChange={e=>{setSelectedFolder(e.target.value);setCount('');pendingRef.current=null;}}>
             {!folders.length && <option value="">먼저 학급 보관함 생성</option>}
             {folders.map(f=><option key={f.id} value={f.id}>{f.label}</option>)}
           </select>
         </label>
-        <label className="text-xs text-slate-700 font-bold">
-          운영할 신문사(모둠) 수
-          <input type="number" min="1" max="20" placeholder="모둠 수" value={count} disabled={busy}
-            onChange={e=>{setCount(e.target.value);pendingRef.current=null;}}
-            className="ml-2 w-16 border border-slate-300 rounded-lg px-2 py-2"/>
-        </label>
-        <button type="button" disabled={busy} onClick={create}
-          className="inline-flex gap-1 items-center rounded-lg bg-indigo-800 text-white px-3 py-2 text-xs font-bold disabled:opacity-40">
-          <Plus className="w-4 h-4"/> 신문사 수 설정
-        </button>
       </div>
+      <form onSubmit={event=>{event.preventDefault();void create();}}
+        className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-3 sm:p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="font-bold text-sm text-slate-900">
+            {selectedPapers.length?'신문사 추가':'신문사 처음 만들기'}
+          </div>
+          <span className="text-xs font-bold text-indigo-900 bg-white border border-indigo-200 rounded-full px-3 py-1">
+            현재 신문사 {selectedPapers.length}개
+          </span>
+        </div>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="flex flex-col gap-1.5 min-w-[136px] text-xs text-slate-700 font-bold">
+            <span>{selectedPapers.length?'추가할 신문사 수':'운영할 신문사 총수'}</span>
+            <input type="number" min="1" max={Math.max(1,20-selectedPapers.length)}
+              step="1" inputMode="numeric" placeholder="예: 4" value={count}
+              disabled={busy||!selectedFolder} required
+              onChange={e=>{setCount(e.target.value);pendingRef.current=null;}}
+              className="w-32 min-w-0 border border-slate-300 bg-white rounded-lg px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-500"/>
+          </label>
+          <button type="submit" disabled={busy||!selectedFolder||!count.trim()||!Number.isInteger(Number(count))||Number(count)<1||Number(count)>20-selectedPapers.length}
+            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg bg-indigo-800 text-white px-5 py-2.5 text-sm font-bold disabled:opacity-40">
+            {selectedPapers.length?<><Plus className="w-4 h-4"/> 신문사 추가</>:'확인'}
+          </button>
+        </div>
+        <p className="text-xs text-slate-600 leading-relaxed" aria-live="polite">
+          {count.trim()&&Number.isInteger(Number(count))&&Number(count)>0&&Number(count)<=20-selectedPapers.length
+            ? <>현재 <strong>{selectedPapers.length}개</strong> + 새로 <strong>{selectedPapers.length?Number(count):Number(count)}개</strong> = 총 <strong>{selectedPapers.length+Number(count)}개</strong> 운영 · 기존 신문사는 유지됩니다.</>
+            : selectedPapers.length?'기존 신문사는 그대로 두고 입력한 수만큼 추가합니다. (최대 20개 운영)':'처음 만들 신문사의 전체 개수를 입력하세요. (최대 20개)'}
+        </p>
+      </form>
       {folders.some(folder=>folder.id===selectedFolder)&&<TeacherClassLobby key={selectedFolder} session={session} folder={folders.find(folder=>folder.id===selectedFolder)!} papers={selectedPapers} refreshPapers={refresh} showToast={showToast}/>} 
       {reviewPaper && <PersonalNewspaperReview
         session={session} paper={reviewPaper} showToast={showToast}
