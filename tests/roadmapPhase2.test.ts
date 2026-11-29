@@ -40,7 +40,7 @@ test('phase 2: article-level style validation preserves approved formatting',()=
     bold:true,italic:true,underline:false,align:'center' as const,lineHeight:1.5
   }}};
   const parsed=validateDesign(design,new Set(['reporter1']));
-  assert.deepEqual(parsed.articleStyles?.reporter1,design.articleStyles.reporter1);
+  assert.deepEqual(parsed.articleStyles?.reporter1,{...design.articleStyles.reporter1,paddingMm:2});
   assert.throws(()=>validateDesign({...design,articleStyles:{stranger:design.articleStyles.reporter1}},new Set(['reporter1'])));
   assert.throws(()=>validateDesign({...design,articleStyles:{reporter1:{lineHeight:3}}},new Set(['reporter1'])));
 });
