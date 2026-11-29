@@ -360,6 +360,35 @@ export async function addClassFolder(
 }
 
 /**
+ * Empty-folder deletion is intentionally strict: no active/archived papers,
+ * student waiting records, access grants, survey records or unknown nested data.
+ * The public student directory has a separate ownership scope and must also be
+ * checked before calling this method.
+ */
+export async function inspectClassFolder(ctx:TeacherFirestore,folder:ClassFolder){
+  const root=['teachers',ctx.uid] as const;
+  const [allPapers,lobby,access]=await Promise.all([
+    listPersonalNewspapers(ctx),
+    getDocs(collection(ctx.db,...root,'classLobbies',folder.id,'students')),
+    getDocs(collection(ctx.db,...root,'studentAccess'))
+  ]);
+  const papers=allPapers.filter(p=>p.classFolderId===folder.id);
+  const grants=access.docs.filter(d=>d.data().classFolderId===folder.id).length;
+  return {papers:papers.length,students:lobby.size,grants};
+}
+export async function deleteEmptyClassFolder(ctx:TeacherFirestore,folder:ClassFolder){
+  const state=await inspectClassFolder(ctx,folder);
+  if(state.papers||state.students||state.grants)
+    throw Error('신문사·학생·접속 정보가 있는 보관함은 삭제할 수 없습니다.');
+  const ref=doc(ctx.db,'teachers',ctx.uid,'classrooms',folder.id);
+  const snapshot=await getDocFromServer(ref);
+  if(!snapshot.exists())throw Error('이미 삭제되었거나 존재하지 않는 학급 보관함입니다.');
+  if(snapshot.data().id!==folder.id||snapshot.data().schoolId!==folder.schoolId)
+    throw Error('학급 보관함 정보가 변경되었습니다. 목록을 새로고침하세요.');
+  await deleteDoc(ref);
+}
+
+/**
  * Real-project smoke test for teacher writes. Does not touch newspapers or
  * student records, uses a randomized document and removes it afterwards.
  */
