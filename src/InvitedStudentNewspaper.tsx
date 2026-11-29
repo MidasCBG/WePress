@@ -762,6 +762,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
               <h4 className="font-extrabold mb-1">{title||'기사 제목'}</h4>
               {subtitle.trim()&&<p className="font-semibold mb-4 whitespace-pre-wrap">{subtitle}</p>}
               <ArticleVisualBody body={content} visuals={articleVisuals}
+                simpleEditingControls
                 positions={mapPositions(imagePositions)}
                 editable={!published&&!publicationRequested&&!reporterLocked&&!revoked&&!busy&&!imagePositionBusy}
                 onBodyChange={value=>{setContent(value);markDirty();}}
