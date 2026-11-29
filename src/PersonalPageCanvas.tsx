@@ -3,6 +3,7 @@ import type {EditorialArticle} from './lib/personalEditorial';
 import type {ArticleChart} from './lib/personalArticleCharts';
 import type {NewspaperDesign,MediaPlacement} from './lib/personalDesign';
 import ArticleVisualBody from './ArticleVisualBody';
+import {normalizeArticleAppearance} from './lib/articleAppearance';
 import {displayTypoPatches} from './lib/editorProofs';
 import {mapPositions,type ArticleImagePosition} from './lib/articleImagePositions';
 import {estimateOverflow,fontSizeForArticle} from './lib/personalMagneticLayout';
@@ -130,13 +131,13 @@ export default function PersonalPageCanvas({articles,slots,photos,charts={},imag
               {slot.reservedArticleId?'수정 중인 기사 자리 · 재제출 대기':'빈 기사 영역 '+slot.slotId.replace('slot-','')}
             </div>}
             {item.articleId&&<div className="p-2 overflow-hidden"
-              style={{fontSize:font+'px',padding:(design.articleStyles?.[item.articleId]?.paddingMm??2)+'mm',
-                color:design.ink?.[item.articleId]||'#111827',
-                fontFamily:design.faces?.[item.articleId]||'sans-serif',
+              style={{fontSize:font*normalizeArticleAppearance(article?.appearance).fontSizePct/100+'px',padding:(design.articleStyles?.[item.articleId]?.paddingMm??2)+'mm',
+                color:normalizeArticleAppearance(article?.appearance).color,
+                fontFamily:normalizeArticleAppearance(article?.appearance).fontFamily,
                 fontWeight:design.articleStyles?.[item.articleId]?.bold?'bold':undefined,
                 fontStyle:design.articleStyles?.[item.articleId]?.italic?'italic':undefined,
                 textDecoration:design.articleStyles?.[item.articleId]?.underline?'underline':undefined,
-                textAlign:design.articleStyles?.[item.articleId]?.align||'left',
+                textAlign:normalizeArticleAppearance(article?.appearance).textAlign,
                 lineHeight:design.articleStyles?.[item.articleId]?.lineHeight||1.35}}>
               {article?.subtitle&&<p className="font-semibold italic mb-1">{article.subtitle}</p>}
               <ArticleVisualBody body={article?displayTypoPatches(article.content,design.proofs?.[article.id]):''}
