@@ -67,7 +67,7 @@ export async function compressArticleImage(file: Blob): Promise<string> {
 export function downloadStudentDraft(draft: any) {
   const payload = {format:'wepress-student-backup-v1', savedAt:new Date().toISOString(),
     schoolId:draft.schoolId,newspaperId:draft.newspaperId,
-    title:draft.title||'',subtitle:draft.subtitle||'',content:draft.content||'',
+    title:draft.title||'',subtitle:draft.subtitle||'',content:draft.content||'',appearance:draft.appearance||null,
     imageData:draft.imageData||null,chartAttachment:draft.chartAttachment||null};
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
   const link=document.createElement('a');
