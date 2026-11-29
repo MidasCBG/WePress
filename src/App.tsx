@@ -20,6 +20,7 @@ import ClassNumberSelect,{isValidClassNumber} from './ClassNumberSelect';
 import {currentSchoolYear,readTeacherRecentClasses,rememberTeacherRecentClass,forgetTeacherRecentClass,recentIdentity} from './lib/teacherRecentClasses';
 import {draftKey, loadStudentDraft, saveStudentDraft, clearStudentDraft, approximateRequestLength, compressArticleImage, downloadStudentDraft, parseStudentBackup, ARTICLE_REQUEST_MAX_CHARS} from './lib/studentDraft';
 import {searchSchoolsCloudflare} from './lib/schoolLookupFirebase';
+import FirebaseUsageMonitor from './FirebaseUsageMonitor';
 
 // ============================================================================
 // 1. 초기 모의 데이터 및 디자인 상수 (요구사항 명세서 기반)
@@ -661,6 +662,8 @@ export default function App({onClassroomJoin}:{onClassroomJoin?:(entry:{schoolId
           />
         )}
       </main>
+
+      {session?.role === 'TEACHER' && <FirebaseUsageMonitor ownerSub={session.userId} clientId={GOOGLE_CLIENT_ID} />}
 
       {/* 학생 대상 하단 설문 요청 알림 바 (요구사항 4장: 하단 메시지와 응답) */}
       {session?.role === 'STUDENT' && pendingSurveysForStudent.length > 0 && (
