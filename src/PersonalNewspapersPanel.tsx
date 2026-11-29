@@ -278,7 +278,9 @@ export default function PersonalNewspapersPanel({
         </div>
         <p className="text-xs text-slate-600 leading-relaxed" aria-live="polite">
           {count.trim()&&Number.isInteger(Number(count))&&Number(count)>0&&Number(count)<=20-selectedPapers.length
-            ? <>현재 <strong>{selectedPapers.length}개</strong> + 새로 <strong>{selectedPapers.length?Number(count):Number(count)}개</strong> = 총 <strong>{selectedPapers.length+Number(count)}개</strong> 운영 · 기존 신문사는 유지됩니다.</>
+            ? (selectedPapers.length
+              ? <>기존 <strong>{selectedPapers.length}개</strong> + 추가 <strong>{Number(count)}개</strong> → 총 <strong>{selectedPapers.length+Number(count)}개</strong> 운영</>
+              : <>처음 <strong>{Number(count)}개</strong> 만들기 → 총 <strong>{Number(count)}개</strong> 운영</>)
             : selectedPapers.length?'기존 신문사는 그대로 두고 입력한 수만큼 추가합니다. (최대 20개 운영)':'처음 만들 신문사의 전체 개수를 입력하세요. (최대 20개)'}
         </p>
       </form>
