@@ -6,6 +6,7 @@ import {
 } from '../src/lib/articleInlineFormatting';
 import {defaultDesign,validateDesign} from '../src/lib/personalDesign';
 import {designForPlacedArticles} from '../src/lib/editorLayoutDesign';
+import {ownerPinnedRules} from '../src/lib/firebaseFirestoreSetup';
 import {buildSharedPreview} from '../src/lib/personalSharedPreview';
 
 test('phase 3: only the exact selected phrase becomes bold; text remains unchanged',()=>{
@@ -70,6 +71,19 @@ test('phase 3: unsafe spans, overlap, excessive count and markup are rejected sa
   assert.throws(()=>validateArticleInlineMarks([{...mark,anchor:'다른 글자'}]),/확인/);
   assert.throws(()=>validateArticleInlineMarks(Array.from({length:25},()=>mark)),/24개/);
   assert.throws(()=>validateArticleInlineMarks([{...mark,anchor:'<b>'}]),/확인/);
+});
+
+test('phase 3: legacy designs omit new fields until partial formatting is used',()=>{
+  const design=validateDesign(defaultDesign('예전 신문'),new Set(['a']));
+  assert.equal(Object.prototype.hasOwnProperty.call(design,'inlineMarks'),false);
+  assert.equal(Object.prototype.hasOwnProperty.call(designForPlacedArticles(design,[]),'inlineMarks'),false);
+});
+
+test('phase 3: teacher-pinned Firestore rules permit bounded inline marks for elected editor',()=>{
+  const rules=ownerPinnedRules('teacher-phase-3');
+  assert.match(rules,/WEPRESS_RULES_V11/);
+  assert.match(rules,/['"]inlineMarks['"]/);
+  assert.match(rules,/get\('inlineMarks',\{\}\)\.size\(\) <= 36/);
 });
 
 test('phase 3: inline formatting is validated, filtered by placed article, and shared for print',()=>{
