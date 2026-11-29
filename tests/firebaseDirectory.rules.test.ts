@@ -2,7 +2,7 @@ import {after,before,test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {initializeTestEnvironment,assertFails,assertSucceeds} from '@firebase/rules-unit-testing';
-import {doc,getDoc,getDocs,collection,setDoc,updateDoc,serverTimestamp,writeBatch} from 'firebase/firestore';
+import {doc,getDoc,getDocs,collection,setDoc,updateDoc,deleteDoc,serverTimestamp,writeBatch} from 'firebase/firestore';
 import {canRestoreStudent} from '../src/lib/studentSessionGuards';
 import {conflictsWithExistingStudent,visibleRoomMembers} from '../src/lib/roomStudentIdentity';
 
@@ -206,6 +206,35 @@ test('subject teacher grade-wide room accepts different homeroom classes, but on
     name:'3반학생',schoolId:'B40001',year:2027,grade:6,classNum:3,
     status:'WAITING',personalUid:null,createdAt:serverTimestamp()
   }));
+});
+
+test('teacher can remove only their own room members after disabling the room',async()=>{
+  const key='B60001-g6-c3-y2026';
+  const teacher=env.authenticatedContext('cleanup-owner',{firebase:{sign_in_provider:'google.com'},email_verified:true});
+  const stranger=env.authenticatedContext('cleanup-stranger',{firebase:{sign_in_provider:'google.com'},email_verified:true});
+  const student=env.authenticatedContext('cleanup-student',{firebase:{sign_in_provider:'anonymous'}});
+  const room=doc(teacher.firestore(),'classGroups',key,'rooms','cleanup-owner');
+  const record={ownerUid:'cleanup-owner',teacherName:'담임교사',teacherType:'HOMEROOM',scope:'CLASS',
+    route:{...route,schoolId:'B60001',grade:6,classNum:3,year:2026,
+      folderId:'B60001-2026-g6-c3',teacherUid:'personal-cleanup-owner'},
+    active:true,updatedAt:serverTimestamp()};
+  await assertSucceeds(setDoc(room,record));
+  const studentPath=['classGroups',key,'rooms','cleanup-owner','students','cleanup-student'];
+  const member=doc(student.firestore(),...studentPath);
+  await assertSucceeds(setDoc(member,{name:'가학생',schoolId:'B60001',year:2026,grade:6,classNum:3,
+    status:'WAITING',personalUid:null,createdAt:serverTimestamp()}));
+  await assertFails(deleteDoc(doc(teacher.firestore(),...studentPath)));
+  await assertFails(updateDoc(doc(stranger.firestore(),'classGroups',key,'rooms','cleanup-owner'),{
+    active:false,updatedAt:serverTimestamp()}));
+  await assertSucceeds(updateDoc(room,{active:false,updatedAt:serverTimestamp()}));
+  await assertFails(deleteDoc(doc(stranger.firestore(),...studentPath)));
+  await assertFails(deleteDoc(member));
+  await assertFails(setDoc(doc(student.firestore(),'classGroups',key,'rooms','cleanup-owner','students','another-student'),{
+    name:'나학생',schoolId:'B60001',year:2026,grade:6,classNum:3,
+    status:'WAITING',personalUid:null,createdAt:serverTimestamp()}));
+  await assertSucceeds(deleteDoc(doc(teacher.firestore(),...studentPath)));
+  assert.equal((await assertSucceeds(getDocs(collection(teacher.firestore(),
+    'classGroups',key,'rooms','cleanup-owner','students')))).empty,true);
 });
 
 test('same name in same class from a different anonymous UID is a collision, not a recoverable identity',()=>{
