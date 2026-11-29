@@ -22,6 +22,7 @@ import type {ArticleImagePosition} from './lib/articleImagePositions';
 import {loadMyImagePositions,saveMyImagePositions,mapPositions,
   defaultImagePosition} from './lib/articleImagePositions';
 import ArticleVisualBody from './ArticleVisualBody';
+import {articleFonts,articleColors,articleSizes,articleAlignments,defaultArticleAppearance,normalizeArticleAppearance,articleAppearanceStyle,type ArticleAppearance} from './lib/articleAppearance';
 import ClassroomConnectivityBanner from './ClassroomConnectivityBanner';
 import {watchMyEditorRevision,resolveMyEditorRevision,type EditorRevisionRequest} from './lib/editorRevisionRequests';
 import {watchMyArticleUnlock,watchArticleUnlockRequests,requestArticleUnlock,approveArticleUnlock,type ArticleUnlockRequest} from './lib/articleUnlockRequests';
@@ -30,6 +31,8 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   const [ctx,setCtx]=useState<StudentPersonalContext|null>(null);
   const [title,setTitle]=useState('');
   const [subtitle,setSubtitle]=useState('');
+  const [appearance,setAppearance]=useState<ArticleAppearance>({...defaultArticleAppearance});
+  const [appearanceCustomized,setAppearanceCustomized]=useState(false);
   const [content,setContent]=useState('');
   const [submitted,setSubmitted]=useState(false);
   const [hasSubmittedOnce,setHasSubmittedOnce]=useState(false);
@@ -207,6 +210,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
         void listMyArticleCharts(result).then(value=>{if(!disposed)setMyCharts(value);}).catch(()=>{});
         setTitle(article?.title||'');
         setSubtitle(article?.subtitle||'');
+        setAppearance(normalizeArticleAppearance(article?.appearance));setAppearanceCustomized(!!article?.appearance);
         setContent(article?.content||'');
         setSubmitted(article?.submitted||false);
         setTeacherFeedback(article?.teacherFeedback||'');
@@ -278,6 +282,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
       }
       setTitle(typeof data?.title==='string'?data.title:'');
       setSubtitle(typeof data?.subtitle==='string'?data.subtitle:'');
+      setAppearance(normalizeArticleAppearance(data?.appearance));setAppearanceCustomized(!!data?.appearance);
       setContent(typeof data?.content==='string'?data.content:'');
       setSubmitted(data?.submitted===true);
       setRevision(remoteRevision);revisionRef.current=remoteRevision;
@@ -342,6 +347,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
     }catch(e:any){setEditorError(e?.message||'요청 응답에 실패했습니다.');}
     finally{setEditorBusy(false);}
   };
+  const changeAppearance=(patch:Partial<ArticleAppearance>)=>{setAppearance(p=>({...p,...patch}));setAppearanceCustomized(true);markDirty();};
   const markDirty=()=>{
     dirtyRef.current=true;
     setDirty(true);
@@ -356,6 +362,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
     try{
       const latest=await getMyPersonalArticle(ctx);
       setTitle(latest?.title||'');setSubtitle(latest?.subtitle||'');setContent(latest?.content||'');
+      setAppearance(normalizeArticleAppearance(latest?.appearance));setAppearanceCustomized(!!latest?.appearance);
       setSubmitted(latest?.submitted||false);
       setTeacherFeedback(latest?.teacherFeedback||'');setRevision(latest?.revisionToken||null);
       dirtyRef.current=false;recoveryRef.current=false;revisionRef.current=latest?.revisionToken||null;
@@ -501,7 +508,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
     }
     busyRef.current=true;setBusy(true);setError('');
     try{
-      const savedRevision=await saveMyPersonalArticle(ctx,{title,subtitle,content,submitted:final},revision);
+      const savedRevision=await saveMyPersonalArticle(ctx,{title,subtitle,content,submitted:final,...(appearanceCustomized?{appearance}:{})},revision);
       revisionRef.current=savedRevision;
       dirtyRef.current=false;recoveryRef.current=false;
       setRevision(savedRevision);
@@ -711,6 +718,41 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             <p className="whitespace-pre-wrap text-xs text-amber-950">{editorRevision.message}</p>
             <p className="text-xs text-stone-700">원고를 수정하거나 이미지 위치를 조정하고 기사를 다시 제출하면 요청이 완료로 표시됩니다.</p>
           </div>}
+          <section aria-label="기사 글꼴과 문단 모양" className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 space-y-2">
+            <h3 className="text-sm font-bold text-indigo-950">내 기사 글꼴·정렬</h3>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <label className="text-xs font-bold text-indigo-900">글꼴
+                <select value={appearance.fontFamily} disabled={reporterLocked||busy||published||revoked}
+                  onChange={e=>changeAppearance({fontFamily:e.target.value as ArticleAppearance['fontFamily']})}
+                  className="mt-1 block w-full rounded-lg border border-indigo-200 bg-white p-2">
+                  {articleFonts.map(f=><option key={f} value={f}>{f==='serif'?'명조체':f==='sans-serif'?'고딕체':'고정폭'}</option>)}
+                </select>
+              </label>
+              <label className="text-xs font-bold text-indigo-900">글자 크기
+                <select value={appearance.fontSizePct} disabled={reporterLocked||busy||published||revoked}
+                  onChange={e=>changeAppearance({fontSizePct:Number(e.target.value) as ArticleAppearance['fontSizePct']})}
+                  className="mt-1 block w-full rounded-lg border border-indigo-200 bg-white p-2">
+                  {articleSizes.map(size=><option key={size} value={size}>{size}%</option>)}
+                </select>
+              </label>
+              <label className="text-xs font-bold text-indigo-900">글자 색
+                <select value={appearance.color} disabled={reporterLocked||busy||published||revoked}
+                  onChange={e=>changeAppearance({color:e.target.value as ArticleAppearance['color']})}
+                  className="mt-1 block w-full rounded-lg border border-indigo-200 bg-white p-2">
+                  {articleColors.map((color,i)=><option key={color} value={color}>{['검정','회색','파랑','진빨강','초록'][i]}</option>)}
+                </select>
+              </label>
+              <label className="text-xs font-bold text-indigo-900">문단 정렬
+                <select value={appearance.textAlign} disabled={reporterLocked||busy||published||revoked}
+                  onChange={e=>changeAppearance({textAlign:e.target.value as ArticleAppearance['textAlign']})}
+                  className="mt-1 block w-full rounded-lg border border-indigo-200 bg-white p-2">
+                  {articleAlignments.map(align=><option key={align} value={align}>
+                    {align==='left'?'왼쪽':align==='center'?'가운데':align==='right'?'오른쪽':'양쪽 균등'}</option>)}
+                </select>
+              </label>
+            </div>
+            <p className="text-xs text-indigo-700">선택한 스타일은 기사 저장 시 함께 기록됩니다. 첫 사용에는 개인 Firebase의 최신 보안 규칙이 필요할 수 있습니다.</p>
+          </section>
           <div className="space-y-4">
             <div className="min-w-0">
               <label className="block text-sm font-bold text-slate-800">기사 본문
@@ -735,7 +777,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             <h3 className="font-bold text-sm text-stone-900">작성 중인 기사 · 실제 글과 이미지 배치</h3>
             <p className="text-xs text-stone-700">본문에 이미지를 넣을 위치를 지정하고, 이미지 오른쪽 아래 손잡이(↘)를 끌어 크기를 조절하세요.
               사진 크기는 신문 지면의 기사 칸 폭에 맞춰 비율로 유지되며, 편집장은 기사 이미지의 문단 위치를 임의로 바꾸지 않습니다.</p>
-            <div className="bg-white/80 rounded-lg border p-3 text-sm leading-relaxed">
+            <div className="bg-white/80 rounded-lg border p-3 text-sm leading-relaxed" style={articleAppearanceStyle(appearance)}>
               <h4 className="font-extrabold mb-1">{title||'기사 제목'}</h4>
               {subtitle.trim()&&<p className="font-semibold text-slate-700 mb-3 whitespace-pre-wrap">{subtitle}</p>}
               <ArticleVisualBody body={content} visuals={articleVisuals}
