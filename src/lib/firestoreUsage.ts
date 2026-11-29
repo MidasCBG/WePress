@@ -95,6 +95,24 @@ async function fetchMetric(projectId:string,key:UsageMetricKey,token:string,star
   }
   throw Error('측정항목이 너무 많아 안전하게 전체 집계를 할 수 없습니다. Firebase 콘솔에서 확인해 주세요.');
 }
+/** Free-tier quota day starts around midnight in Los Angeles (PST/PDT).
+ * The offset is sampled at 07:00 UTC, before the 02:00 local DST switch.
+ */
+export function pacificQuotaDayStart(now:Date):Date {
+  const parts=Intl.DateTimeFormat('en-US',{
+    timeZone:'America/Los_Angeles',year:'numeric',month:'2-digit',day:'2-digit'
+  }).formatToParts(now);
+  const get=(type:string)=>Number(parts.find(p=>p.type===type)?.value);
+  const y=get('year'),m=get('month'),d=get('day');
+  const probe=new Date(Date.UTC(y,m-1,d,7));
+  const zone=Intl.DateTimeFormat('en-US',{
+    timeZone:'America/Los_Angeles',timeZoneName:'shortOffset'
+  }).formatToParts(probe).find(p=>p.type==='timeZoneName')?.value||'';
+  const match=zone.match(/^GMT([+-])(\\d{1,2})(?::(\\d{2}))?$/);
+  if(!match)throw Error('태평양 시간대의 날짜를 계산할 수 없습니다.');
+  const signed=(match[1]==='-'?-1:1)*(Number(match[2])*60+Number(match[3]||0));
+  return new Date(Date.UTC(y,m-1,d)-signed*60000);
+}
 export async function loadFirestoreUsage(args:{
   projectId:string;ownerSub:string;clientId:string
 }):Promise<FirestoreUsage>{
@@ -103,7 +121,7 @@ export async function loadFirestoreUsage(args:{
     throw Error('유효한 교사 Firebase 프로젝트 연결 정보를 찾지 못했습니다.');
   const token=await requireMonitoringToken(clientId,ownerSub);
   const end=new Date();
-  const start=new Date(end.getTime()-24*60*60*1000);
+  const start=pacificQuotaDayStart(end);
   const [storage,reads,writes,deletes]=await Promise.all(
     (['storage','reads','writes','deletes'] as UsageMetricKey[])
       .map(key=>fetchMetric(projectId,key,token,start.toISOString(),end.toISOString()))
