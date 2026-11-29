@@ -219,7 +219,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
         dirtyRef.current=false;busyRef.current=false;
         const key=draftKey(result.link.projectId,result.paperId,result.uid);
         const local=loadStudentDraft(key);
-        if(local && (local.title!==article?.title || local.subtitle!==article?.subtitle || local.content!==article?.content)){
+        if(local && (local.title!==article?.title || local.subtitle!==article?.subtitle || local.content!==article?.content || JSON.stringify(local.appearance||null)!==JSON.stringify(article?.appearance||null))){
           recoveryRef.current=true;
           setLocalRecovery(local);
         }else recoveryRef.current=false;
@@ -305,9 +305,9 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   },[]);
   useEffect(()=>{
     if(!hydrated||!ctx||!dirty)return;
-    const draft={schoolId:ctx.link.projectId,newspaperId:ctx.paperId,title,subtitle,content};
+    const draft={schoolId:ctx.link.projectId,newspaperId:ctx.paperId,title,subtitle,content,appearance:appearanceCustomized?appearance:null};
     if(!saveStudentDraft(localKey,draft))setSaveMessage('기기에 임시 보관할 수 없습니다. 작업본 파일을 내려받아 주세요.');
-  },[title,subtitle,content,dirty,hydrated,ctx,localKey]);
+  },[title,subtitle,content,appearance,appearanceCustomized,dirty,hydrated,ctx,localKey]);
   useEffect(()=>{
     const timer=window.setInterval(()=>setCurrentTime(Date.now()),30_000);
     return ()=>window.clearInterval(timer);
@@ -373,7 +373,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   };
   const exportDraft=()=>{
     if(!ctx)return;
-    downloadStudentDraft({schoolId:ctx.link.projectId,newspaperId:ctx.paperId,title,subtitle,content});
+    downloadStudentDraft({schoolId:ctx.link.projectId,newspaperId:ctx.paperId,title,subtitle,content,appearance:appearanceCustomized?appearance:null});
   };
   const importDraft=async(file:File|null)=>{
     if(!ctx||!file||reporterLocked)return;
@@ -382,6 +382,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
       if(parsed.newspaperId!==ctx.paperId)throw Error('다른 신문사의 원고 작업본입니다.');
       if(!window.confirm('현재 편집 중인 내용을 파일 작업본으로 바꾸시겠습니까?'))return;
       setTitle(parsed.title);setSubtitle(parsed.subtitle||'');setContent(parsed.content);
+      setAppearance(normalizeArticleAppearance(parsed.appearance));setAppearanceCustomized(!!parsed.appearance);
       dirtyRef.current=true;recoveryRef.current=false;
       setDirty(true);setLocalRecovery(null);setAutoRetryPaused(false);setSaveMessage('작업본을 불러왔습니다. 자동저장합니다.');
     }catch(e:any){setError(e?.message||'작업본을 불러오지 못했습니다.');}
@@ -603,6 +604,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             <p className="text-xs font-semibold text-indigo-950">이 기기에 저장된 미완료 작업본이 있습니다.</p>
             <div className="flex gap-2"><button type="button" onClick={()=>{
               setTitle(localRecovery.title||'');setSubtitle(localRecovery.subtitle||'');setContent(localRecovery.content||'');
+              setAppearance(normalizeArticleAppearance(localRecovery.appearance));setAppearanceCustomized(!!localRecovery.appearance);
               dirtyRef.current=true;recoveryRef.current=false;
               setDirty(true);setSubmitted(false);setLocalRecovery(null);
             }} className="rounded-lg bg-indigo-900 text-white px-3 py-2 text-xs">기기 작업본 복원</button>
