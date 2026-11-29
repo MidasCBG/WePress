@@ -50,11 +50,11 @@ export default function GuideStandalone(){
         </p>
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="rounded-xl border border-indigo-100 bg-indigo-50 p-4 space-y-2">
-            <h3 className="flex items-center gap-2 font-extrabold text-indigo-950"><School size={17}/> 선생님</h3>
+            <h3 className="flex items-center gap-2 font-extrabold text-indigo-950"><School size={17}/> 선생님은 이렇게 시작하세요</h3>
             <p className="text-sm text-indigo-950">{QUICK_START.teacher}</p>
           </div>
           <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-4 space-y-2">
-            <h3 className="flex items-center gap-2 font-extrabold text-emerald-950"><GraduationCap size={17}/> 학생</h3>
+            <h3 className="flex items-center gap-2 font-extrabold text-emerald-950"><GraduationCap size={17}/> 학생은 이렇게 들어오세요</h3>
             <p className="text-sm text-emerald-950">{QUICK_START.student}</p>
           </div>
         </div>
