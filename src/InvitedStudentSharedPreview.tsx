@@ -50,7 +50,8 @@ export default function InvitedStudentSharedPreview({preview,charts={},photos={}
                 fontFamily:preview.faces?.[item.articleId||'']||'serif',
                 color:preview.ink?.[item.articleId||'']||'#111827'}}>
               {article?.subtitle&&<p className="italic font-bold">{article.subtitle}</p>}
-              <ArticleVisualBody body={article?displayTypoPatches(article.content,preview.proofs?.[article.id]):''} compact
+              <ArticleVisualBody body={article?displayTypoPatches(article.content,preview.proofs?.[article.id]):''}
+                inlineMarks={preview.inlineMarks?.[item.articleId||'']} compact
                 visuals={[
                   ...(photos[item.articleId||'']?[{key:'photo',src:photos[item.articleId||''],title:'기사 사진'}]:[]),
                   ...(charts[item.articleId||'']||[]).map(chart=>({key:chart.id,src:chart.imageData,title:chart.title}))
