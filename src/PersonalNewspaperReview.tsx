@@ -12,6 +12,7 @@ import {listTeacherArticleCharts} from './lib/personalArticleCharts';
 import {listTeacherImagePositions,type ArticleImagePosition} from './lib/articleImagePositions';
 import PersonalPageCanvas from './PersonalPageCanvas';
 import NewspaperEditToolbar from './NewspaperEditToolbar';
+import NewspaperObjectInspector from './NewspaperObjectInspector';
 import {useEditorialHistory} from './lib/useEditorialHistory';
 import type {ArticleFormatting} from './lib/personalDesign';
 import PersonalPrintablePage,{personalPrintableCss,PAPER_DIMENSIONS,PAPER_EXPORT_DPI,type NewspaperPaperSize} from './PersonalPrintablePage';
@@ -864,6 +865,9 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
             selectedTitle={data.articles.find(a=>a.id===selectedArticle)?.title}
             formatting={selectedArticle?design?.articleStyles?.[selectedArticle]:undefined}
             onFormat={changeArticleStyle}/>
+          <NewspaperObjectInspector selected={selectedArticle} selectedTitle={data.articles.find(a=>a.id===selectedArticle)?.title}
+            slots={slots} design={design||defaultDesign(data.title)} disabled={!editable}
+            onSlotsChange={setSlotPlacement} onDesignChange={setDesign}/>
           <div className="overflow-auto max-h-[75vh] rounded-lg border border-slate-200 bg-slate-100 p-2"
             aria-label="신문 편집 지면 확대 보기">
             <div style={{zoom:zoom/100}}>
