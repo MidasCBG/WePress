@@ -42,13 +42,13 @@ export default function PersonalPrintablePage({data,photos,charts={},imagePositi
         className="wepress-print-tile"
         style={{left:story.x+'%',top:story.y+'%',
           width:story.width+'%',height:story.height+'%',
-          fontSize:story.fontSize*normalizeArticleAppearance(story.appearance).fontSizePct/100+'pt',padding:(data.design.articleStyles?.[story.id]?.paddingMm??2)+'mm',
-          color:normalizeArticleAppearance(story.appearance).color,
-          fontFamily:normalizeArticleAppearance(story.appearance).fontFamily,
+          fontSize:story.fontSize*(story.appearance?normalizeArticleAppearance(story.appearance).fontSizePct/100:1)+'pt',padding:(data.design.articleStyles?.[story.id]?.paddingMm??2)+'mm',
+          color:story.appearance?normalizeArticleAppearance(story.appearance).color:(data.design.ink?.[story.id]||'#111827'),
+          fontFamily:story.appearance?normalizeArticleAppearance(story.appearance).fontFamily:(data.design.faces?.[story.id]||'serif'),
           fontWeight:data.design.articleStyles?.[story.id]?.bold?'bold':undefined,
           fontStyle:data.design.articleStyles?.[story.id]?.italic?'italic':undefined,
           textDecoration:data.design.articleStyles?.[story.id]?.underline?'underline':undefined,
-          textAlign:normalizeArticleAppearance(story.appearance).textAlign,
+          textAlign:story.appearance?normalizeArticleAppearance(story.appearance).textAlign:(data.design.articleStyles?.[story.id]?.align||'left'),
           lineHeight:data.design.articleStyles?.[story.id]?.lineHeight||1.32}}>
         <h2>{story.title}</h2>
         {story.subtitle&&<p className="wepress-print-subtitle">{story.subtitle}</p>}
