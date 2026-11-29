@@ -1,18 +1,14 @@
 import React,{useEffect,useState} from 'react';
-import {BarChart3,Database,ExternalLink,X,Info,ChevronDown,ChevronUp,CheckCircle2,AlertCircle} from 'lucide-react';
+import {BarChart3,Database,ExternalLink,X} from 'lucide-react';
 import {getFirebaseConnection} from './lib/firebaseProvisioning';
 
-/** Show the teacher's personal Firestore usage without Cloud Monitoring API/billing. */
+/** Link to the teacher's own Firebase project quota overview, without paid APIs. */
 export default function FirebaseUsageMonitor({ownerSub}:{ownerSub:string;clientId:string}){
   const [open,setOpen]=useState(false);
   const [projectId,setProjectId]=useState('');
-  const [setupHelp,setSetupHelp]=useState(false);
-  const [detailsOpen,setDetailsOpen]=useState(false);
   const show=()=>{
     const connection=getFirebaseConnection(ownerSub);
     setProjectId(connection?.ownerSub===ownerSub?connection.projectId:'');
-    setSetupHelp(false);
-    setDetailsOpen(false);
     setOpen(true);
   };
   useEffect(()=>{
@@ -23,74 +19,38 @@ export default function FirebaseUsageMonitor({ownerSub}:{ownerSub:string;clientI
   },[open]);
   const usageUrl=projectId?'https://console.firebase.google.com/project/'+encodeURIComponent(projectId)+'/usage':'';
   return <>
-    <button type="button" onClick={show} aria-label="내 Firebase 사용량 확인"
+    <button type="button" onClick={show} aria-label="Firebase 사용량 및 잔여 한도"
       className="fixed print:hidden z-[130] bottom-4 right-4 rounded-full bg-indigo-900 hover:bg-indigo-800 text-white shadow-xl px-4 py-3 flex items-center gap-2 text-xs sm:text-sm font-bold border border-indigo-700">
-      <BarChart3 className="w-4 h-4"/> Firebase 사용량
+      <BarChart3 className="w-4 h-4"/> Firebase 사용량 및 잔여 한도
     </button>
     {open&&<div role="dialog" aria-modal="true" aria-labelledby="firebase-usage-title"
       className="fixed print:hidden inset-0 z-[140] bg-slate-950/60 flex items-center justify-center p-3 sm:p-6">
-      <div className="w-full max-w-xl bg-slate-50 rounded-2xl shadow-2xl max-h-[92vh] flex flex-col overflow-hidden">
-        <div className="p-4 sm:p-5 border-b border-slate-200 bg-white flex items-start justify-between gap-4">
+      <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl overflow-hidden">
+        <div className="p-4 sm:p-5 border-b border-slate-200 flex items-start justify-between gap-4">
           <div>
             <h2 id="firebase-usage-title" className="font-extrabold text-lg text-stone-900 flex items-center gap-2">
-              <Database className="w-5 h-5 text-indigo-800"/> 내 Firebase 사용량
+              <Database className="w-5 h-5 text-indigo-800"/> Firebase 사용량 및 잔여 한도
             </h2>
             <p className="text-xs text-slate-600 mt-1 break-all">
-              {projectId?'교사 개인 프로젝트: '+projectId:'연결된 개인 Firebase 프로젝트가 없습니다.'}
+              {projectId?'연결된 교사 프로젝트: '+projectId:'연결된 개인 Firebase 프로젝트가 없습니다.'}
             </p>
           </div>
-          <button type="button" onClick={()=>setOpen(false)} className="p-2 rounded-lg hover:bg-slate-100"
-            aria-label="닫기"><X className="w-5 h-5"/></button>
+          <button type="button" onClick={()=>setOpen(false)}
+            className="p-2 rounded-lg hover:bg-slate-100" aria-label="닫기"><X className="w-5 h-5"/></button>
         </div>
-        <div className="p-4 sm:p-5 overflow-y-auto space-y-4 text-sm">
-          <div className="rounded-xl border border-indigo-100 bg-indigo-50 p-3 text-indigo-950 space-y-1">
-            <strong className="flex items-center gap-2"><CheckCircle2 className="w-4 h-4"/> Spark 무료 요금제 그대로</strong>
-            <p className="text-xs leading-relaxed">별도 결제나 유료 요금제 전환 없이 Firebase 공식 화면에서 실제 사용량을 확인합니다. WePress 안에서는 수치를 임의로 계산하거나 0으로 표시하지 않습니다.</p>
-          </div>
-          {!projectId&&<p role="alert" className="rounded-lg bg-amber-50 border border-amber-300 p-3 text-sm text-amber-950">
-            먼저 교사 설정에서 Firebase 프로젝트를 연결해 주세요.
+        <div className="p-4 sm:p-5 space-y-3">
+          {projectId?<>
+            <p className="text-sm text-slate-700 leading-relaxed">
+              Firebase의 <strong>사용량 및 결제 → 프로젝트 할당량</strong>에서 읽기·쓰기·삭제 사용량과 잔여 한도를 확인합니다.
+            </p>
+            <a href={usageUrl} target="_blank" rel="noopener noreferrer"
+              className="w-full rounded-lg bg-indigo-900 hover:bg-indigo-800 text-white py-3 px-4 font-bold text-sm flex items-center justify-center gap-2">
+              <ExternalLink className="w-4 h-4"/> Firebase 사용량 및 잔여 한도 확인
+            </a>
+            <p className="text-xs text-slate-500">현재 프로젝트의 요금제는 변경하지 않으며, 별도의 결제 설정도 요청하지 않습니다.</p>
+          </>:<p role="alert" className="rounded-lg bg-amber-50 border border-amber-300 p-3 text-sm text-amber-950">
+            개인 Firebase 설정을 완료한 후 사용할 수 있습니다. 교사 설정에서 프로젝트 연결 상태를 확인해 주세요.
           </p>}
-          <section aria-label="실제 사용량 확인 안내" className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
-            <h3 className="font-extrabold text-slate-900">무료 사용량과 잔여 한도 확인 방법</h3>
-            <ol className="list-decimal pl-5 space-y-2 text-slate-700 leading-relaxed">
-              <li>아래 <strong>무료 사용량 및 잔여 한도 확인</strong> 버튼을 누릅니다. 새 창에서 연결된 교사 계정으로 로그인하세요.</li>
-              <li>연결된 프로젝트에서 <strong>사용량 및 결제 → 개요</strong> 화면이 열리는지 확인합니다. 다른 화면으로 이동했다면 프로젝트 설정의 <strong>사용량 및 결제</strong>를 선택하세요.</li>
-              <li><strong>프로젝트 할당량 → Cloud Firestore → (default)</strong>에서 읽기·쓰기·삭제 사용량과 무료 한도 대비 비율을 확인합니다. 상단에서 조회 월도 선택할 수 있습니다.</li>
-            </ol>
-            {projectId&&<a href={usageUrl} target="_blank" rel="noopener noreferrer"
-              className="w-full rounded-lg bg-indigo-900 hover:bg-indigo-800 text-white py-3 px-4 font-bold flex items-center justify-center gap-2">
-              <ExternalLink className="w-4 h-4"/> Firebase 사용량 화면 열기
-            </a>}
-            <button type="button" aria-expanded={setupHelp} onClick={()=>setSetupHelp(value=>!value)}
-              className="w-full flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 p-3 text-left text-amber-950 font-bold">
-              <span className="flex items-center gap-2"><AlertCircle className="w-4 h-4"/> 이전 Firestore 사용량 화면이 나온다면?</span>
-              {setupHelp?<ChevronUp className="w-4 h-4 shrink-0"/>:<ChevronDown className="w-4 h-4 shrink-0"/>}
-            </button>
-            {setupHelp&&<div className="rounded-lg bg-amber-50 border border-amber-200 p-3 text-xs text-amber-950 space-y-2 leading-relaxed">
-              <p><strong>현재 기본 연결은 프로젝트 전체의 사용량 및 결제 화면입니다.</strong> Firestore 그래프 화면과 혼동하지 마세요.</p>
-              <p>① 화면 상단의 프로젝트 이름이 WePress에 연결된 프로젝트 ID와 일치하는지 확인하세요.</p>
-              <p>② 이 화면은 <strong>Firestore → 사용량</strong>으로 이동한 상태입니다. 위의 버튼을 다시 눌러 <strong>사용량 및 결제 → 개요</strong>로 이동하세요.</p>
-              <p>③ 프로젝트 할당량에 Firestore가 표시되지 않으면 WePress 개인 Firebase 설정의 <strong>보안 규칙·저장 확인</strong> 단계가 완료됐는지 먼저 살펴보세요. 집계가 반영되기까지 시간이 걸릴 수 있습니다.</p>
-              <p className="font-bold">주의: 사용량 확인을 위해 Firebase 데이터베이스를 새로 만들거나 Blaze로 업그레이드할 필요가 없습니다.</p>
-            </div>}
-          </section>
-          <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
-            <button type="button" onClick={()=>setDetailsOpen(value=>!value)} aria-expanded={detailsOpen}
-              className="w-full flex items-center justify-between text-left font-extrabold text-slate-900">
-              <span className="flex items-center gap-2"><Info className="w-4 h-4"/> Firestore 무료 제공 기준 (Standard)</span>
-              {detailsOpen?<ChevronUp className="w-4 h-4"/>:<ChevronDown className="w-4 h-4"/>}
-            </button>
-            {detailsOpen&&<>
-              <div className="grid grid-cols-2 gap-2 text-xs text-slate-800">
-                <div className="bg-slate-50 rounded-lg p-3">저장량 <strong className="block">1 GiB</strong></div>
-                <div className="bg-slate-50 rounded-lg p-3">읽기 <strong className="block">50,000회/일</strong></div>
-                <div className="bg-slate-50 rounded-lg p-3">쓰기 <strong className="block">20,000회/일</strong></div>
-                <div className="bg-slate-50 rounded-lg p-3">삭제 <strong className="block">20,000회/일</strong></div>
-              </div>
-              <p className="text-xs text-slate-600 leading-relaxed">위 수치는 사용량이나 잔여량이 아닌 무료 제공 기준입니다. 일일 한도는 미국 태평양 시간 기준으로 재설정되며 다른 Firebase 제품의 무료 제공량은 별도입니다.</p>
-            </>}
-          </div>
-          <p className="text-xs text-slate-600 leading-relaxed">이 버튼은 <strong>사용량 및 결제 → 개요</strong>로 이동합니다. 실제 문서 자료 관리는 Firebase의 별도 <strong>Firestore → 데이터</strong> 화면에서 하세요. 중요한 자료를 백업하기 전에는 삭제하지 마세요.</p>
         </div>
       </div>
     </div>}
