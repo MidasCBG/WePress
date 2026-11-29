@@ -38,6 +38,7 @@ jobs:
         run: |
           node --test tests/roadmapPhase1.test.mjs
           node --import tsx --test tests/roadmapPhase2.test.ts
+          node --test tests/roadmapPhase2.ui.test.mjs
       - name: Install headless Chromium
         run: npx playwright install --with-deps chromium
       - name: Real browser A4 PDF rendering tests
