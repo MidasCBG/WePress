@@ -1256,7 +1256,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
                     </div>
                     <div className="rounded-xl border-2 border-emerald-200 bg-white p-3 space-y-2">
                       <p className="font-extrabold text-sm text-emerald-950">내 Google Drive <span className="text-[11px] font-bold text-emerald-700">(선택)</span></p>
-                      <p className="text-xs leading-relaxed text-slate-700">최종 신문 PDF·PNG · 재편집용 JSON 보관</p>
+                      <p className="text-xs leading-relaxed text-slate-700">최종 신문 PNG · 재편집용 JSON 보관 (PDF는 컴퓨터 저장)</p>
                       <p className="rounded-lg bg-emerald-50 p-2 text-xs font-bold text-emerald-950">완성본과 편집본을 백업하는 공간</p>
                     </div>
                   </div>
