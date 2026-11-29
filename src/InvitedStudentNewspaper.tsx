@@ -22,6 +22,7 @@ import type {ArticleImagePosition} from './lib/articleImagePositions';
 import {loadMyImagePositions,saveMyImagePositions,mapPositions,
   defaultImagePosition} from './lib/articleImagePositions';
 import ArticleVisualBody from './ArticleVisualBody';
+import ClassroomConnectivityBanner from './ClassroomConnectivityBanner';
 import {watchMyEditorRevision,resolveMyEditorRevision,type EditorRevisionRequest} from './lib/editorRevisionRequests';
 import {watchMyArticleUnlock,watchArticleUnlockRequests,requestArticleUnlock,approveArticleUnlock,type ArticleUnlockRequest} from './lib/articleUnlockRequests';
 
@@ -46,7 +47,15 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   const [codeFailures,setCodeFailures]=useState(0);
   const [published,setPublished]=useState(false);
   const [publicationRequested,setPublicationRequested]=useState(false);
-  const [revoked,setRevoked]=useState(false);
+  // Confirmed revocation and missing paper are separate from network errors.
+  const [accessRevoked,setAccessRevoked]=useState(false);
+  const [paperMissing,setPaperMissing]=useState(false);
+  const revoked=accessRevoked||paperMissing;
+  const [accessSyncError,setAccessSyncError]=useState('');
+  const [paperSyncError,setPaperSyncError]=useState('');
+  const [connectionEpoch,setConnectionEpoch]=useState(0);
+  const [deviceOnline,setDeviceOnline]=useState(()=>typeof navigator==='undefined'||navigator.onLine);
+  const connectionIssue=accessSyncError||paperSyncError;
   const [accessReady,setAccessReady]=useState(false);
   const [accessExpiresAt,setAccessExpiresAt]=useState<number|null>(null);
   const [revision,setRevision]=useState<string|null>(null);
@@ -174,7 +183,9 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
         setCtx(result);
         setCodeVerified(Boolean(classroomSession));setEnteredCode('');
         setEnteredGrade('');setEnteredClass('');setSchoolConfirmed(false);
-        setAccessReady(false);setAccessExpiresAt(null);setRevoked(false);
+        setAccessReady(false);setAccessExpiresAt(null);
+        setAccessRevoked(false);setPaperMissing(false);
+        setAccessSyncError('');setPaperSyncError('');
         setPhoto(photoUrl);
         setImagePositions(placements);
         void listMyArticleCharts(result).then(value=>{if(!disposed)setMyCharts(value);}).catch(()=>{});
@@ -210,19 +221,34 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
       setPublicationRequested(snapshot.exists());
     },e=>setEditorError('발간 요청 확인 실패: '+e.message));
     const unsubscribePaper=onSnapshot(paperRef,snapshot=>{
-      if(!snapshot.exists()){setRevoked(true);return;}
+      // Cached empty snapshots on a disconnected Chromebook do not prove deletion.
+      if(snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites)return;
+      setPaperSyncError('');
+      if(!snapshot.exists()){setPaperMissing(true);return;}
+      setPaperMissing(false);
       setPublished(snapshot.data().status==='PUBLISHED');
-      setSharedPreview(snapshot.data().sharePreview===true ? (snapshot.data().editorPreview||null) as SharedPreview : null);
-    },()=>setRevoked(true));
+      setSharedPreview(snapshot.data().sharePreview===true
+        ?(snapshot.data().editorPreview||null) as SharedPreview:null);
+    },e=>{
+      setPaperSyncError('신문 정보를 서버에서 확인하지 못했습니다. 연결을 점검한 뒤 다시 확인하세요. '+(e?.message||''));
+    });
     const unsubscribeAccess=onSnapshot(accessRef,snapshot=>{
+      if(snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites)return;
+      setAccessSyncError('');
       const record=snapshot.data();
       const expiresAt=record?.expiresAt?.toMillis?.();
-      if(!snapshot.exists() || record?.active!==true || record?.newspaperId!==ctx.paperId ||
-        !Number.isFinite(expiresAt) || expiresAt<=Date.now()){
-        setRevoked(true);setAccessReady(false);return;
+      if(!snapshot.exists()||record?.active!==true||record?.newspaperId!==ctx.paperId||
+        !Number.isFinite(expiresAt)||expiresAt<=Date.now()){
+        setAccessRevoked(true);setAccessReady(false);return;
       }
+      setAccessRevoked(false);
       setAccessExpiresAt(expiresAt);setAccessReady(true);
-    },()=>{setRevoked(true);setAccessReady(false);});
+    },e=>{
+      // A subscription error is not a confirmed teacher ejection.
+      // Freeze writes and allow explicit reconnection verification.
+      setAccessReady(false);
+      setAccessSyncError('학생 접속 권한을 서버에서 확인하지 못했습니다. 연결 복원 후 다시 확인하세요. '+(e?.message||''));
+    });
     const unsubscribeArticle=onSnapshot(articleRef,snapshot=>{
       // Never replace a server-confirmed article with an older local cache snapshot.
       if(snapshot.metadata.hasPendingWrites||snapshot.metadata.fromCache)return;
@@ -248,7 +274,14 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
       setCommittedView(snapshot.exists()?snapshot.data() as EditorCommittedDesign:null);
     },()=>setCommittedView(null));
     return ()=>{unsubscribePublication();unsubscribePaper();unsubscribeAccess();unsubscribeArticle();unsubscribeAssignment();unsubscribeView();};
-  },[ctx]);
+  },[ctx,connectionEpoch]);
+  useEffect(()=>{
+    const offline=()=>setDeviceOnline(false);
+    const online=()=>{setDeviceOnline(true);setConnectionEpoch(value=>value+1);};
+    window.addEventListener('offline',offline);
+    window.addEventListener('online',online);
+    return()=>{window.removeEventListener('offline',offline);window.removeEventListener('online',online);};
+  },[]);
   useEffect(()=>{
     if(!hydrated||!ctx||!dirty)return;
     const draft={schoolId:ctx.link.projectId,newspaperId:ctx.paperId,title,subtitle,content};
@@ -412,6 +445,10 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   };
   const save=async(final:boolean)=>{
     if(!ctx||!accessReady||busy||busyRef.current||published||accessBlocked)return;
+    if(!deviceOnline||connectionIssue){
+      setSaveMessage('서버 연결을 확인할 수 없어 원고를 기기에만 임시 보관합니다. 연결 복원 후 직접 저장해 주세요.');
+      return;
+    }
     if(reporterLocked)return;
     if(submitted&&!final){
       setSaveMessage('이미 제출한 기사의 수정본은 현재 기기에 저장됩니다. [기사 다시 제출]로 확정해 주세요.');
@@ -439,13 +476,13 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
     finally{busyRef.current=false;setBusy(false);}
   };
   useEffect(()=>{
-    if(!ctx||!hydrated||!codeVerified||!accessReady||accessBlocked||published||
+    if(!ctx||!hydrated||!codeVerified||!accessReady||!deviceOnline||connectionIssue||accessBlocked||published||
       busy||submitted||autoRetryPaused||!dirty||!title.trim()||title.trim().length>200||
       subtitle.trim().length>250||content.length>100000||localRecovery||remoteNotice)return;
     const timer=window.setTimeout(()=>{void save(false);},5000);
     return ()=>window.clearTimeout(timer);
   },[ctx,hydrated,codeVerified,accessReady,accessBlocked,published,busy,dirty,
-    title,subtitle,content,revision,localRecovery,remoteNotice,autoRetryPaused]);
+    title,subtitle,content,revision,localRecovery,remoteNotice,autoRetryPaused,deviceOnline,connectionIssue]);
   return <main className="wp-workspace wp-student min-h-screen p-4 sm:p-8">
     <div className="mx-auto max-w-[1480px] rounded-3xl bg-white shadow-lg border border-stone-200 overflow-hidden">
       <header className="bg-stone-900 text-white p-6 flex items-center gap-3">
@@ -458,6 +495,11 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
       <div className="p-6 space-y-4">
         {loading && <p role="status" className="text-slate-600">초대 확인 및 자료 불러오는 중…</p>}
         {error && <p role="alert" className="rounded-lg bg-rose-50 text-rose-800 p-3 text-sm">{error}</p>}
+        <ClassroomConnectivityBanner label="학생 신문사 연결" issue={connectionIssue}
+          onRetry={()=>setConnectionEpoch(value=>value+1)} busy={loading}/>
+        {!deviceOnline&&dirty&&<p role="status" className="rounded-lg bg-amber-50 border border-amber-200 p-2 text-xs text-amber-900">
+          인터넷이 끊겨도 원고는 이 기기에 임시 저장됩니다. 서버 제출은 연결 복구 후 다시 눌러 주세요.
+        </p>
         {ctx && accessReady && !codeVerified && !accessBlocked && <form className="rounded-xl border-2 border-indigo-200 bg-indigo-50 p-5 space-y-3"
           onSubmit={e=>{e.preventDefault();void verifyCode();}}>
           <h2 className="text-base font-extrabold text-indigo-950">학교·학급 및 신문사 코드 확인</h2>
@@ -784,7 +826,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
           {!revoked&&<InvitedStudentSharedPreview preview={sharingView} charts={allCharts} photos={allPhotos} imagePositions={allImagePositions} published={published}/>}
           {ctx&&isEditor&&submitted&&!revoked&&
             <InvitedStudentEditor ctx={ctx} preview={sharedPreview} committed={committedView} charts={allCharts} photos={allPhotos} imagePositions={allImagePositions} publicationRequested={publicationRequested}
-              disabled={busy||reporterLocked||published||publicationRequested||revoked}/>}
+              disabled={busy||reporterLocked||published||publicationRequested||revoked||!deviceOnline||!!connectionIssue}/>}
 
             </section>
           </div>
