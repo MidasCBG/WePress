@@ -131,13 +131,13 @@ export default function PersonalPageCanvas({articles,slots,photos,charts={},imag
               {slot.reservedArticleId?'수정 중인 기사 자리 · 재제출 대기':'빈 기사 영역 '+slot.slotId.replace('slot-','')}
             </div>}
             {item.articleId&&<div className="p-2 overflow-hidden"
-              style={{fontSize:font*normalizeArticleAppearance(article?.appearance).fontSizePct/100+'px',padding:(design.articleStyles?.[item.articleId]?.paddingMm??2)+'mm',
-                color:normalizeArticleAppearance(article?.appearance).color,
-                fontFamily:normalizeArticleAppearance(article?.appearance).fontFamily,
+              style={{fontSize:font*(article?.appearance?normalizeArticleAppearance(article.appearance).fontSizePct/100:1)+'px',padding:(design.articleStyles?.[item.articleId]?.paddingMm??2)+'mm',
+                color:article?.appearance?normalizeArticleAppearance(article.appearance).color:(design.ink?.[item.articleId]||'#111827'),
+                fontFamily:article?.appearance?normalizeArticleAppearance(article.appearance).fontFamily:(design.faces?.[item.articleId]||'sans-serif'),
                 fontWeight:design.articleStyles?.[item.articleId]?.bold?'bold':undefined,
                 fontStyle:design.articleStyles?.[item.articleId]?.italic?'italic':undefined,
                 textDecoration:design.articleStyles?.[item.articleId]?.underline?'underline':undefined,
-                textAlign:normalizeArticleAppearance(article?.appearance).textAlign,
+                textAlign:article?.appearance?normalizeArticleAppearance(article.appearance).textAlign:(design.articleStyles?.[item.articleId]?.align||'left'),
                 lineHeight:design.articleStyles?.[item.articleId]?.lineHeight||1.35}}>
               {article?.subtitle&&<p className="font-semibold italic mb-1">{article.subtitle}</p>}
               <ArticleVisualBody body={article?displayTypoPatches(article.content,design.proofs?.[article.id]):''}
