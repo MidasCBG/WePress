@@ -3,12 +3,14 @@ import { FolderKanban, RefreshCw, Plus, ShieldCheck } from 'lucide-react';
 import {
   connectTeacherFirestore, listPersonalNewspapers, createPersonalNewspapers, listClassFolders, addClassFolder,
   verifyPersonalNewspaperJoin, isActivePersonalNewspaper, managePersonalNewspaper, schoolClassFolderId,
+  inspectClassFolder, deleteEmptyClassFolder,
   type PersonalNewspaper, type ClassFolder,
 } from './lib/personalFirestore';
 import { getFirebaseConnection } from './lib/firebaseProvisioning';
 import {createStudentInvitation,makeInvitationLink} from './lib/personalInvitations';
 import PersonalNewspaperReview from './PersonalNewspaperReview';
 import TeacherClassLobby from './TeacherClassLobby';
+import {inspectOwnTeacherRoom} from './lib/teacherRoomDirectory';
 import {currentSchoolYear} from './lib/teacherRecentClasses';
 
 /**
@@ -31,6 +33,9 @@ export default function PersonalNewspapersPanel({
   const [ready,setReady]=useState(false);
   const [papers,setPapers]=useState<PersonalNewspaper[]>([]);
   const [folders,setFolders]=useState<ClassFolder[]>([]);
+  const [folderYearFilter,setFolderYearFilter]=useState('all');
+  const [folderActionBusy,setFolderActionBusy]=useState<string|null>(null);
+  const [folderDiagnostic,setFolderDiagnostic]=useState<Record<string,string>>({});
   const selectedYear=session.year||currentSchoolYear();
   const folderSelectionKey=['wepress-teacher-folder-v2',session.userId,session.schoolId,selectedYear,session.teacherType,session.grade,session.classNum].join(':');
   const [selectedFolder,setSelectedFolder]=useState(()=>{
@@ -112,8 +117,11 @@ export default function PersonalNewspapersPanel({
       }
       if(seq!==refreshSeqRef.current)return;
       setPapers(allPapers.filter(x=>x.schoolId===session.schoolId));
-      const schoolFolders=allFolders.filter(f=>f.schoolId===session.schoolId&&f.year===selectedYear);
-      setFolders(schoolFolders);
+      // Show ALL teacher-owned folders in the management list, including older
+      // school years and legacy test records. The working selector is restricted
+      // to the current school to protect student routing.
+      const schoolFolders=allFolders.filter(f=>f.schoolId===session.schoolId);
+      setFolders(allFolders);
       setSelectedFolder(previous=>schoolFolders.some(x=>x.id===previous)?previous:
         (schoolFolders.some(x=>x.id===entranceFolderId)?entranceFolderId:schoolFolders[0]?.id||''));
       setReady(true);
@@ -213,6 +221,54 @@ export default function PersonalNewspapersPanel({
       showToast('신문사 '+(adding?'추가':'설정')+' 실패: '+e.message+' · 목록을 확인한 뒤 다시 시도해 주세요.','error');
     }finally{setBusy(false);}
   };
+  const checkFolderLink=async(folder:ClassFolder)=>{
+    if(folderActionBusy)return;
+    setFolderActionBusy(folder.id);
+    try{
+      const route={schoolId:folder.schoolId||'',year:folder.year,grade:folder.grade,classNum:folder.classNum};
+      if(!route.schoolId){setFolderDiagnostic(x=>({...x,[folder.id]:'이전 형식의 보관함입니다. 학급 연결 정보가 없어 자동 연결을 변경하지 않습니다.'}));return;}
+      const scope=session.teacherType==='SUBJECT'?'GRADE':'CLASS';
+      const state=await inspectOwnTeacherRoom(session.googleCredential||'',route,scope);
+      const text=state.room
+        ? '학생용 연결: '+String(state.room.route.projectId||'프로젝트 확인 필요')+
+          ' / '+String(state.room.route.folderId||'보관함 확인 필요')+
+          ' · 등록 학생 '+state.studentCount+'명'+
+          (state.room.route.folderId===folder.id?' · 이 보관함과 일치':' · 현재 보관함과 불일치')
+        : '해당 학교·학년도·학급에 이 교사 명의의 학생용 연결이 없습니다.';
+      setFolderDiagnostic(x=>({...x,[folder.id]:text}));
+    }catch(e:any){setFolderDiagnostic(x=>({...x,[folder.id]:'연결 정보 조회 실패: '+e.message}));}
+    finally{setFolderActionBusy(null);}
+  };
+  const removeFolder=async(folder:ClassFolder)=>{
+    if(folderActionBusy||busy)return;
+    setFolderActionBusy(folder.id);
+    try{
+      const ctx=await connect();
+      const state=await inspectClassFolder(ctx,folder);
+      if(state.papers||state.students||state.surveys||state.grants)
+        throw Error('신문사 '+state.papers+'개, 학생 '+state.students+'명, 설문 '+state.surveys+'개, 접근 기록 '+state.grants+'건이 있어 삭제할 수 없습니다.');
+      // Never delete the storage backing an existing student directory route,
+      // even if its currently visible waiting-room roster is empty.
+      if(folder.schoolId){
+        const route={schoolId:folder.schoolId,year:folder.year,grade:folder.grade,classNum:folder.classNum};
+        const [classLink,gradeLink]=await Promise.all([
+          inspectOwnTeacherRoom(session.googleCredential||'',route,'CLASS'),
+          inspectOwnTeacherRoom(session.googleCredential||'',route,'GRADE')
+        ]);
+        if((classLink.room?.route.folderId===folder.id)||(gradeLink.room?.route.folderId===folder.id))
+          throw Error('학생용 대기실에 연결된 보관함입니다. 학생 연결을 안전하게 해제하기 전에는 삭제할 수 없습니다.');
+      }
+      if(!window.confirm(folder.label+' 보관함을 삭제할까요? 신문사·학생·설문 자료가 없는 빈 보관함만 삭제됩니다.'))return;
+      await deleteEmptyClassFolder(ctx,folder);
+      if(selectedFolder===folder.id)setSelectedFolder('');
+      setFolderDiagnostic(x=>{const next={...x};delete next[folder.id];return next;});
+      await refresh();
+      showToast('빈 학급 보관함을 삭제했습니다.','success');
+    }catch(e:any){
+      setFolderDiagnostic(x=>({...x,[folder.id]:'삭제할 수 없음: '+e.message}));
+      showToast('학급 보관함 삭제 중단: '+e.message,'error');
+    }finally{setFolderActionBusy(null);}
+  };
   const manage=async(paper:PersonalNewspaper,action:'ARCHIVE'|'DELETE')=>{
     if(managementBusy||busy)return;
     const question=action==='ARCHIVE'
@@ -248,10 +304,60 @@ export default function PersonalNewspapersPanel({
           <select className="ml-2 border border-slate-300 rounded-lg px-2 py-2"
             value={selectedFolder} disabled={busy} onChange={e=>{setSelectedFolder(e.target.value);setCount('');pendingRef.current=null;}}>
             {!folders.length && <option value="">먼저 학급 보관함 생성</option>}
-            {folders.map(f=><option key={f.id} value={f.id}>{f.label}</option>)}
+            {folders.filter(f=>f.schoolId===session.schoolId).map(f=><option key={f.id} value={f.id}>{f.label}</option>)}
           </select>
         </label>
       </div>
+      <section aria-label="전체 학급 보관함 관리" className="rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h4 className="font-bold text-sm text-slate-900">전체 학급 보관함 관리</h4>
+            <p className="text-xs text-slate-600">과거 학년도·다른 학교의 테스트 보관함도 여기에서 확인합니다.</p>
+          </div>
+          <label className="flex items-center gap-2 text-xs text-slate-700 font-bold">
+            학년도
+            <select value={folderYearFilter} onChange={e=>setFolderYearFilter(e.target.value)}
+              className="min-w-[130px] rounded-lg border border-slate-300 bg-white px-2 py-2">
+              <option value="all">전체 학년도</option>
+              {[...new Set(folders.map(f=>f.year))].sort((a,b)=>b-a).map(year=>
+                <option key={year} value={String(year)}>{year}학년도</option>)}
+            </select>
+          </label>
+        </div>
+        <div className="space-y-2 max-h-80 overflow-y-auto">
+          {folders.filter(f=>folderYearFilter==='all'||String(f.year)===folderYearFilter).map(folder=>
+            <div key={folder.id} className="rounded-lg bg-white border border-slate-200 p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-bold text-xs text-slate-900 break-words">{folder.label}</p>
+                  <p className="text-[11px] text-slate-500">
+                    {folder.schoolId===session.schoolId?'현재 학교':'다른 학교·이전 형식'} ·
+                    신문사 {papers.filter(p=>p.classFolderId===folder.id).length}개(보관 포함)
+                    {selectedFolder===folder.id?' · 사용 중':''}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button type="button" disabled={busy||!!folderActionBusy||folder.schoolId!==session.schoolId}
+                    onClick={()=>{setSelectedFolder(folder.id);setCount('');pendingRef.current=null;}}
+                    className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold text-indigo-900 disabled:opacity-40">
+                    {selectedFolder===folder.id?'선택됨':'선택'}
+                  </button>
+                  <button type="button" disabled={busy||!!folderActionBusy} onClick={()=>void checkFolderLink(folder)}
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold disabled:opacity-40">
+                    연결 확인
+                  </button>
+                  <button type="button" disabled={busy||!!folderActionBusy} onClick={()=>void removeFolder(folder)}
+                    className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-800 disabled:opacity-40">
+                    빈 보관함 삭제
+                  </button>
+                </div>
+              </div>
+              {folderDiagnostic[folder.id]&&<p role="status" className="text-xs text-slate-700 break-all bg-slate-50 p-2 rounded-lg">{folderDiagnostic[folder.id]}</p>}
+            </div>)}
+          {!folders.length&&<p className="text-xs text-slate-600">등록된 보관함이 없습니다.</p>}
+        </div>
+        <p className="text-xs text-slate-600">다른 학교 보관함은 현재 학교 화면에서 선택할 수 없습니다. 학교를 변경해 접속하세요. 신문사·학생 기록 또는 학생용 연결이 있는 보관함은 삭제가 차단됩니다.</p>
+      </section>
       <form onSubmit={event=>{event.preventDefault();void create();}}
         className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-3 sm:p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
