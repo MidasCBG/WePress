@@ -499,7 +499,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
           onRetry={()=>setConnectionEpoch(value=>value+1)} busy={loading}/>
         {!deviceOnline&&dirty&&<p role="status" className="rounded-lg bg-amber-50 border border-amber-200 p-2 text-xs text-amber-900">
           인터넷이 끊겨도 원고는 이 기기에 임시 저장됩니다. 서버 제출은 연결 복구 후 다시 눌러 주세요.
-        </p>
+        </p>}
         {ctx && accessReady && !codeVerified && !accessBlocked && <form className="rounded-xl border-2 border-indigo-200 bg-indigo-50 p-5 space-y-3"
           onSubmit={e=>{e.preventDefault();void verifyCode();}}>
           <h2 className="text-base font-extrabold text-indigo-950">학교·학급 및 신문사 코드 확인</h2>
