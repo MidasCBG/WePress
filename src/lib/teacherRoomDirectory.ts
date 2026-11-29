@@ -88,6 +88,10 @@ export async function publishTeacherRoom(googleToken:string,route:ClassroomRoute
     // that could strand approved students in a previous Firestore path.
     if(prior.exists()&&
        (prior.data().route?.classNum!==route.classNum||
+        prior.data().route?.grade!==route.grade||
+        prior.data().route?.year!==route.year||
+        prior.data().route?.schoolId!==route.schoolId||
+        prior.data().route?.folderId!==route.folderId||
         prior.data().route?.projectId!==route.projectId||
         prior.data().route?.teacherUid!==route.teacherUid))
       throw Error('이 선생님 대기실의 기존 연결 정보가 현재 보관함과 다릅니다. 기존 프로젝트: '+
