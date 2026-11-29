@@ -31,7 +31,6 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
   const [resetInfo,setResetInfo]=useState<{
     projectId:string;folderId:string;students:number;scope:'CLASS'|'GRADE';
   }|null>(null);
-  const [resetWords,setResetWords]=useState('');
   const [resetBusy,setResetBusy]=useState(false);
   const [retryRegistration,setRetryRegistration]=useState(0);
   const connection=getFirebaseConnection(session.userId);
@@ -118,7 +117,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
   useEffect(()=>{
     if(!problem.includes('기존 연결 정보가 현재 보관함과 다릅니다') &&
        !problem.startsWith('이전 대기실 정리 실패:')){
-      setResetInfo(null);setResetWords('');return;
+      setResetInfo(null);return;
     }
     let cancelled=false;
     const scope=session.teacherType==='SUBJECT'?'GRADE':'CLASS';
@@ -135,8 +134,8 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
     return ()=>{cancelled=true;};
   },[problem,session.googleCredential,session.schoolId,session.teacherType,folder.year,folder.grade,folder.classNum]);
   const resetTestRoom=async()=>{
-    if(resetBusy||!resetInfo||resetWords!=='연결 기록 삭제')return;
-    if(!window.confirm('이 교사 대기실에 연결된 '+resetInfo.students+'명의 입장·승인 기록을 삭제합니다. 기존 신문사·기사 및 개인 Firebase 자료는 삭제되지 않습니다. 이 학생들의 기존 승인 상태는 복구할 수 없습니다. 계속할까요?'))return;
+    if(resetBusy||!resetInfo)return;
+    if(!window.confirm('학생 입장·승인 기록 삭제 확인\n\n대상: '+folder.label+'\n연결 프로젝트: '+resetInfo.projectId+'\n삭제할 기록: '+resetInfo.students+'건\n\n삭제하면 기존 승인 상태는 복구할 수 없습니다. 신문·기사·편집본과 다른 교사·학급 자료는 삭제되지 않습니다.\n\n정말 삭제하시겠습니까?'))return;
     setResetBusy(true);
     try{
       const removed=await clearOwnTestTeacherRoom({
@@ -145,7 +144,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
         expectedProjectId:resetInfo.projectId,expectedFolderId:resetInfo.folderId,
         expectedStudents:resetInfo.students
       });
-      setResetWords('');setResetInfo(null);setProblem('');
+      setResetInfo(null);setProblem('');
       showToast('이전 대기실의 학생 입장·승인 기록 '+removed+'건을 정리했습니다. 현재 연결을 다시 확인합니다.','success');
       setRetryRegistration(v=>v+1);
     }catch(error:any){
@@ -491,28 +490,28 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
     </div>
     {problem&&<p role="alert" className="text-xs text-rose-800">{problem}</p>}
     {resetInfo&&<div className="rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-3" aria-label="기존 교사 대기실 연결 관리">
-      <h5 className="text-sm font-extrabold text-amber-950">이전 대기실 연결 관리</h5>
+      <h5 className="text-sm font-extrabold text-amber-950">이전 학급의 학생 입장 기록이 남아 있습니다</h5>
+      <p className="text-xs text-amber-950 leading-relaxed">
+        <strong>학생 입장 기록</strong>은 학생이 선생님 학급에 들어와 승인을 받은 내역입니다.
+        <strong> 학급 자료 보관함</strong>은 신문·기사·편집본을 저장하는 공간으로, 서로 다른 자료입니다.
+        현재 연결을 변경하려면 이전 입장 기록을 먼저 정리해야 합니다.
+      </p>
       <p className="text-xs leading-relaxed text-amber-950">
-        이전 Firebase 프로젝트 <strong className="break-all">{resetInfo.projectId}</strong>,
-        보관함 <strong className="break-all">{resetInfo.folderId||'정보 없음'}</strong>에
-        등록된 대기실 학생 <strong>{resetInfo.students}명</strong>의 기록이 남아 있습니다.
+        이전 연결 프로젝트 <strong className="break-all">{resetInfo.projectId}</strong> ·
+        이전 학급 자료 보관함 <strong className="break-all">{resetInfo.folderId||'정보 없음'}</strong> ·
+        학생 입장·승인 기록 <strong>{resetInfo.students}건</strong>
       </p>
       <p className="text-xs text-amber-900 leading-relaxed">
         여기서 삭제하면 <strong>현재 교사 대기실의 학생 연결 기록만</strong> 삭제됩니다.
         다른 교사·다른 학급 및 개인 Firebase의 신문 원고는 삭제되지 않습니다.
         공용 학교·학급의 학생 기본 신원 기록은 별도로 보존됩니다.
       </p>
-      <label className="block text-xs font-bold text-amber-950">
-        대기실 학생 입장·승인 기록을 영구 삭제하려면 ‘연결 기록 삭제’를 입력하세요.
-        <input type="text" value={resetWords} onChange={e=>setResetWords(e.target.value)}
-          placeholder="연결 기록 삭제" autoComplete="off" disabled={resetBusy}
-          className="block mt-2 w-full max-w-xs rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm"/>
-      </label>
       <button type="button" onClick={()=>void resetTestRoom()}
-        disabled={resetBusy||resetWords!=='연결 기록 삭제'}
+        disabled={resetBusy}
         className="rounded-lg bg-rose-800 text-white font-bold px-4 py-2.5 text-sm disabled:opacity-40">
-        {resetBusy?'대기실 연결 기록 정리 중…':'이전 대기실 연결 기록 '+resetInfo.students+'건 삭제 후 다시 연결'}
+        {resetBusy?'학생 입장 기록 정리 중…':'이전 학생 입장 기록 '+resetInfo.students+'건 삭제'}
       </button>
+      <p className="text-xs text-amber-900">삭제 버튼을 누르면 삭제 대상과 영향을 다시 확인하는 팝업이 나타납니다.</p>
     </div>}
     <div className="space-y-4" aria-live="polite">
       <div className="rounded-xl border-2 border-indigo-200 bg-white p-3 space-y-2">
