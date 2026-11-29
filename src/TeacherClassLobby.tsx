@@ -117,7 +117,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
   // exact teacher-owned roster before any destructive action.
   useEffect(()=>{
     if(!problem.includes('기존 연결 정보가 현재 보관함과 다릅니다') &&
-       !problem.startsWith('테스트 대기실 정리 실패:')){
+       !problem.startsWith('이전 대기실 정리 실패:')){
       setResetInfo(null);setResetWords('');return;
     }
     let cancelled=false;
@@ -135,8 +135,8 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
     return ()=>{cancelled=true;};
   },[problem,session.googleCredential,session.schoolId,session.teacherType,folder.year,folder.grade,folder.classNum]);
   const resetTestRoom=async()=>{
-    if(resetBusy||!resetInfo||resetWords!=='테스트 삭제')return;
-    if(!window.confirm('이 대기실에 등록된 학생 '+resetInfo.students+'명의 연결 기록을 삭제합니다. 복구할 수 없습니다. 계속할까요?'))return;
+    if(resetBusy||!resetInfo||resetWords!=='연결 기록 삭제')return;
+    if(!window.confirm('이 교사 대기실에 연결된 '+resetInfo.students+'명의 입장·승인 기록을 삭제합니다. 기존 신문사·기사 및 개인 Firebase 자료는 삭제되지 않습니다. 이 학생들의 기존 승인 상태는 복구할 수 없습니다. 계속할까요?'))return;
     setResetBusy(true);
     try{
       const removed=await clearOwnTestTeacherRoom({
@@ -146,10 +146,10 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
         expectedStudents:resetInfo.students
       });
       setResetWords('');setResetInfo(null);setProblem('');
-      showToast('이 교사 대기실의 테스트 학생 '+removed+'명 연결 기록을 삭제했습니다. 새 Firebase 연결을 다시 확인합니다.','success');
+      showToast('이전 대기실의 학생 입장·승인 기록 '+removed+'건을 정리했습니다. 현재 연결을 다시 확인합니다.','success');
       setRetryRegistration(v=>v+1);
     }catch(error:any){
-      setProblem('테스트 대기실 정리 실패: '+(error?.message||String(error)));
+      setProblem('이전 대기실 정리 실패: '+(error?.message||String(error)));
     }finally{setResetBusy(false);}
   };
   // The central Spark waiting room is visible only to the teacher who owns
@@ -490,8 +490,8 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
       <span className="text-xs text-slate-600">입장 {presentStudents.length}명</span>
     </div>
     {problem&&<p role="alert" className="text-xs text-rose-800">{problem}</p>}
-    {resetInfo&&<div className="rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-3" aria-label="기존 테스트 대기실 정리">
-      <h5 className="text-sm font-extrabold text-amber-950">이전 테스트 대기실 정리</h5>
+    {resetInfo&&<div className="rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-3" aria-label="기존 교사 대기실 연결 관리">
+      <h5 className="text-sm font-extrabold text-amber-950">이전 대기실 연결 관리</h5>
       <p className="text-xs leading-relaxed text-amber-950">
         이전 Firebase 프로젝트 <strong className="break-all">{resetInfo.projectId}</strong>,
         보관함 <strong className="break-all">{resetInfo.folderId||'정보 없음'}</strong>에
@@ -503,15 +503,15 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
         공용 학교·학급의 학생 기본 신원 기록은 별도로 보존됩니다.
       </p>
       <label className="block text-xs font-bold text-amber-950">
-        삭제하려면 아래에 ‘테스트 삭제’를 입력하세요.
+        대기실 학생 입장·승인 기록을 영구 삭제하려면 ‘연결 기록 삭제’를 입력하세요.
         <input type="text" value={resetWords} onChange={e=>setResetWords(e.target.value)}
-          placeholder="테스트 삭제" autoComplete="off" disabled={resetBusy}
+          placeholder="연결 기록 삭제" autoComplete="off" disabled={resetBusy}
           className="block mt-2 w-full max-w-xs rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm"/>
       </label>
       <button type="button" onClick={()=>void resetTestRoom()}
-        disabled={resetBusy||resetWords!=='테스트 삭제'}
+        disabled={resetBusy||resetWords!=='연결 기록 삭제'}
         className="rounded-lg bg-rose-800 text-white font-bold px-4 py-2.5 text-sm disabled:opacity-40">
-        {resetBusy?'테스트 학생 정리 중…':'기존 테스트 학생 '+resetInfo.students+'명 정리 및 연결 다시 확인'}
+        {resetBusy?'대기실 연결 기록 정리 중…':'이전 대기실 연결 기록 '+resetInfo.students+'건 삭제 후 다시 연결'}
       </button>
     </div>}
     <div className="space-y-4" aria-live="polite">
