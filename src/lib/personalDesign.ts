@@ -17,6 +17,7 @@ export type NewspaperDesign={
   masthead:{
     paperTitle:string;date:string;publishers:string;kicker:string;tagline:string;
     accent:string;background:string;align:'left'|'center'|'right';titleSize:number;
+    headerHeightPct?:number;
     logoDataUrl?:string;
   };
   fonts:Record<string,number>;
@@ -30,7 +31,7 @@ export function defaultDesign(title:string):NewspaperDesign{
   return {masthead:{
     paperTitle:clean(title,80)||'우리 반 신문',date:new Date().toISOString().slice(0,10),
     publishers:'',kicker:'',tagline:'',accent:'#1c1917',background:'#f8f3e8',
-    align:'center',titleSize:42,logoDataUrl:''
+    align:'center',titleSize:42,headerHeightPct:24,logoDataUrl:''
   },fonts:{},media:{},faces:{},ink:{},proofs:{}};
 }
 export const MAX_MASTHEAD_LOGO_CHARS=35000;
@@ -73,7 +74,8 @@ export function validateDesign(raw:NewspaperDesign,allowedIds:Set<string>):Newsp
     clean(h.tagline,140)!==h.tagline||
     !colors.has(h.accent)||!backgrounds.has(h.background)||
     !['left','center','right'].includes(h.align)||
-    !Number.isInteger(h.titleSize)||h.titleSize<18||h.titleSize>52)
+    !Number.isInteger(h.titleSize)||h.titleSize<18||h.titleSize>52||
+    (h.headerHeightPct!==undefined&&(!Number.isInteger(h.headerHeightPct)||h.headerHeightPct<15||h.headerHeightPct>40)))
     throw Error('신문 헤드 디자인의 길이·색상·크기를 확인해 주세요.');
   const logoDataUrl=validateMastheadLogo(h.logoDataUrl);
   const fonts:Record<string,number>={};
@@ -163,7 +165,8 @@ export function validateDesign(raw:NewspaperDesign,allowedIds:Set<string>):Newsp
   }
   return {masthead:{paperTitle:title,date:h.date,publishers:h.publishers,
     kicker:h.kicker,tagline:h.tagline,accent:h.accent,
-    background:h.background,align:h.align,titleSize:h.titleSize,logoDataUrl},fonts,media,faces,ink,proofs,
+    background:h.background,align:h.align,titleSize:h.titleSize,
+    headerHeightPct:h.headerHeightPct??24,logoDataUrl},fonts,media,faces,ink,proofs,
     ...(Object.keys(inlineMarks).length?{inlineMarks}:{}),
     ...(Object.keys(articleStyles).length?{articleStyles}:{})};
 }
