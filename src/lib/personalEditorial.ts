@@ -228,6 +228,36 @@ export async function duplicateEditorialArticle(
   });
 }
 
+/** Only an unplaced teacher-created duplicate can be deleted here.
+ * Reporter originals, placed article slots and published issues are protected.
+ */
+export async function deleteDuplicatedEditorialArticle(
+  ctx:TeacherFirestore,paperId:string,copyId:string,
+  expectedVersion:number,expectedArticleUpdatedAt:string|null
+):Promise<number>{
+  if(!/^[a-zA-Z0-9_-]{1,128}$/.test(copyId))
+    throw Error('복제본 식별자가 잘못되었습니다.');
+  const paperRef=newspaperRef(ctx,paperId);
+  const copyRef=doc(ctx.db,'teachers',ctx.uid,'newspapers',paperId,'articles',copyId);
+  return runTransaction(ctx.db,async tx=>{
+    const [paper,copy]=await Promise.all([tx.get(paperRef),tx.get(copyRef)]);
+    if(!paper.exists()||!copy.exists())throw Error('신문사 또는 복제본을 찾지 못했습니다.');
+    const state=paper.data(),version=Number(state.version||1);
+    if(version!==expectedVersion)throw Error('신문이 변경되었습니다. 최신 지면을 다시 확인해 주세요.');
+    if(state.status==='PUBLISHED')throw Error('발간 후에는 복제본을 삭제할 수 없습니다.');
+    if(copy.data().teacherCopy!==true)throw Error('학생의 원본 기사는 이 기능으로 삭제할 수 없습니다.');
+    if(articleTimestampToken(copy.data().updatedAt)!==expectedArticleUpdatedAt)
+      throw Error('복제본이 변경되었습니다. 최신 자료를 다시 확인해 주세요.');
+    if((Array.isArray(state.layoutItems)&&state.layoutItems.some((item:PaperLayoutItem)=>item.articleId===copyId))||
+      (isSlotModel(state.slotLayouts)&&state.slotLayouts.some((slot:NewspaperSlot)=>
+        slot.articleId===copyId||slot.reservedArticleId===copyId)))
+      throw Error('지면에 배치된 복제본은 먼저 배치를 해제하고 저장해야 삭제할 수 있습니다.');
+    tx.delete(copyRef);
+    tx.update(paperRef,{version:version+1,updatedAt:serverTimestamp()});
+    return version+1;
+  });
+}
+
 /**
  * Teacher correction of a student's submitted story.
  * The caller must supply the version it reviewed. Editing a story invalidates
