@@ -206,7 +206,7 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
       history.reset({slots,design});
       clearEditorDraft(draftIdentity);setRecoverable(null);setDraftWarning('');
       setNotice('신문 지면 전체를 저장하고 친구들에게 공유했습니다.');
-    }catch(e:any){setError(e?.message||'신문 디자인을 저장하지 못했습니다. 변경 내용을 유지한 채 다시 확인해 주세요.');}
+    }catch(e:any){setError(e?.code==='permission-denied'||/permission/i.test(e?.message||'')?'서식 저장 권한을 확인할 수 없습니다. 선생님께 개인 Firebase 설정의 학생 승인 보안 규칙을 V6으로 업데이트해 달라고 요청하세요. 작업본은 이 기기에 유지됩니다.':e?.message||'신문 디자인을 저장하지 못했습니다. 변경 내용을 유지한 채 다시 확인해 주세요.');}
     finally{setBusy(false);}
   };
   const requestPublish=async()=>{
