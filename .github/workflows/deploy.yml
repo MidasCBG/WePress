@@ -3,6 +3,11 @@ name: Deploy WePress and isolated test build to GitHub Pages
 on:
   push:
     branches: [main]
+  # A merged PR is a second, authenticated release trigger if an API push
+  # does not create a GitHub Actions run. Closed-but-unmerged PRs are skipped.
+  pull_request:
+    types: [closed]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -16,6 +21,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
