@@ -488,6 +488,37 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     }
   };
 
+  const saveAllPagesPdf=async()=>{
+    if(!data||busy||changed||remoteUpdate||printBusy||!printModel?.stories.length)return;
+    setPrintBusy(true);setError('');
+    try{
+      flushSync(()=>{
+        setPrintMode('page');
+        setMeasuringPrint(true);
+        setExportingImage(true);
+        setPrintReport(null);
+      });
+      if(document.fonts?.ready)await document.fonts.ready;
+      const root=document.getElementById('wepress-personal-print');
+      if(!root)throw Error('신문 인쇄 지면을 찾지 못했습니다.');
+      await Promise.all(Array.from(root.querySelectorAll('img')).map(image=>
+        image.decode?.().catch(()=>{})||Promise.resolve()
+      ));
+      await new Promise<void>(resolve=>requestAnimationFrame(()=>
+        requestAnimationFrame(()=>resolve())));
+      const report=inspectRenderedNewspaper(root);
+      setPrintReport(report);
+      if((report.mastheadOverflow||report.articleIds.length)&&
+        !window.confirm(printOverflowMessage(report)+
+          '\n\nPDF에서도 같은 위치에 글자·사진이 잘릴 수 있습니다. 그래도 모든 면을 저장하시겠습니까?'))return;
+      const {exportNewspaperSheetsPdf}=await import('./lib/personalMultiPagePdf');
+      const count=await exportNewspaperSheetsPdf(root,paperSize,
+        data.design.masthead.paperTitle||data.title||paper.title);
+      showToast(count+'면을 하나의 '+paperSize+' PDF 파일로 저장했습니다.','success');
+    }catch(e:any){setError('전체 PDF 저장 실패: '+(e?.message||String(e)));}
+    finally{setExportingImage(false);setMeasuringPrint(false);setPrintBusy(false);}
+  };
+
   const archiveIdentity=()=>{
     const connection=getFirebaseConnection(session.userId);
     if(!connection||connection.status!=='READY')throw Error('개인 Firebase 연결이 준비되지 않았습니다.');
@@ -683,6 +714,11 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
           onClick={()=>void requestPrint('page')}
           className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold flex items-center gap-1 disabled:opacity-40">
           <Printer className="w-4 h-4"/> 신문 지면 인쇄·PDF
+        </button>
+        <button type="button" disabled={!data||busy||changed||remoteUpdate||printBusy||!printModel?.stories.length}
+          onClick={()=>void saveAllPagesPdf()}
+          className="rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-900 disabled:opacity-40">
+          전체 {Math.max(1,...(data?.slots||[]).map(slot=>slot.page||1))}면 PDF 한 파일로 저장
         </button>
         <button type="button" disabled={!data||busy||changed||remoteUpdate||printBusy||!printModel?.stories.length}
           onClick={()=>void savePageImage('jpg')}
