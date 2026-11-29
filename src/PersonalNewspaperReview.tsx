@@ -31,7 +31,7 @@ import {type EditorAssignment,type EditorCommittedDesign,normalizeSharedView,edi
 import {listTeacherArticlePhotos} from './lib/personalPhotos';
 import {
   loadEditorialSnapshot,saveEditorialLayout,publishEditorial,initialLayout,correctEditorialArticle,requestArticleRevision,
-  duplicateEditorialArticle,
+  duplicateEditorialArticle,deleteDuplicatedEditorialArticle,
   type EditorialSnapshot,type PaperLayoutItem,
 } from './lib/personalEditorial';
 
@@ -357,6 +357,19 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       await refresh();
       showToast('편집용 기사 복제본을 만들었습니다. 별도 기사로 배치하거나 교정할 수 있습니다.','success');
     }catch(e:any){setError(e?.message||'기사 복제에 실패했습니다.');}
+    finally{setBusy(false);}
+  };
+  const removeUnplacedCopy=async(article:EditorialSnapshot['articles'][number])=>{
+    if(!data||!article.teacherCopy||busy||remoteUpdate||changed||data.status==='PUBLISHED')return;
+    if(!window.confirm('이 교사 편집용 복제본만 삭제하시겠습니까? 학생의 원본 기사는 보존됩니다.'))return;
+    setBusy(true);setError('');
+    try{
+      const ctx=await connect();
+      await deleteDuplicatedEditorialArticle(ctx,paper.id,article.id,
+        data.version,article.updatedAtToken);
+      await refresh();
+      showToast('배치되지 않은 복제본을 삭제했습니다. 학생 원본은 유지됩니다.','success');
+    }catch(e:any){setError(e?.message||'복제본을 삭제할 수 없습니다.');}
     finally{setBusy(false);}
   };
   const requestRevision=async()=>{
@@ -977,9 +990,15 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
                 setEditingId(article.id);setFeedbackId(null);
                 setEditTitle(article.title);setEditBody(article.content);
               }} className="rounded border px-2 py-1 text-[11px] disabled:opacity-40">교정</button>
-              <button type="button" disabled={busy||changed||remoteUpdate||submitted.length>=36}
+              <button type="button" disabled={busy||changed||remoteUpdate||data.articles.length>=36}
                 onClick={()=>void copySubmittedArticle(article)}
                 className="rounded border border-indigo-200 text-indigo-800 px-2 py-1 text-[11px] disabled:opacity-40">기사 복제</button>
+              {article.teacherCopy&&<button type="button" onClick={()=>void removeUnplacedCopy(article)}
+                disabled={busy||changed||remoteUpdate||
+                  slots.some(slot=>slot.articleId===article.id||slot.reservedArticleId===article.id)}
+                title="배치된 복제본은 지면에서 해제하고 먼저 저장해야 삭제할 수 있습니다."
+                className="rounded border border-rose-200 text-rose-800 px-2 py-1 text-[11px] disabled:opacity-40">
+                복제본 삭제</button>}
               {!article.teacherCopy&&<button type="button" disabled={busy||changed} onClick={()=>{
                 setFeedbackId(article.id);setEditingId(null);
                 setFeedbackText(article.teacherFeedback||'기사 내용을 지면 크기에 맞게 줄여 다시 제출해 주세요.');
