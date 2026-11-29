@@ -992,9 +992,9 @@ function OnboardingLanding({ onCompleteSession, showToast, onClassroomJoin }) {
 
 function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
   const [open,setOpen] = useState(false);
-  const [wizardStep,setWizardStep] = useState(0);
+  const [wizardStep,setWizardStep] = useState(-1);
   const [stepDirection,setStepDirection] = useState('next');
-  const steps=['프로젝트 연결','Drive·로그인 설정','보안 규칙·저장 확인','학급 보관함'];
+  const steps=['먼저 읽어보기','프로젝트 연결','Drive·로그인 설정','보안 규칙·저장 확인','학급 보관함'];
 
   const [mode,setMode] = useState('create');
   const [projectId,setProjectId] = useState(()=>'wepress-'+crypto.randomUUID().slice(0,12));
@@ -1025,7 +1025,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
   const [preparingFirestore,setPreparingFirestore] = useState(false);
   const isWorking=busy||driveBusy||preparingFirestore||providerChecking;
   const setStep=(next)=>{
-    if(next<0||next>3||isWorking)return;
+    if(next<-1||next>3||isWorking)return;
     if(next>=2&&!providerReady&&firestoreCheck!=='ready'){
       showToast('2단계에서 Firebase Google·익명 로그인 제공업체 설정을 확인해 주세요.','error');return;
     }
@@ -1185,15 +1185,19 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
         <div>
           <h3 className="font-extrabold text-sm text-indigo-950">내 저장 공간 <StorageTip topic="project"/></h3>
           <p className="text-xs text-indigo-800 mt-1">
-            교사 개인 Firebase 프로젝트 · 최초 설정 4단계
+            교사 개인 Firebase 프로젝트 · 시작 안내 + 설정 4단계
           </p>
           {connection&&<p className="mt-1 font-mono text-xs text-slate-700 break-all">
             {connection.projectId} · {connection.status==='READY'?'저장 공간 연결됨':'보안 설정 확인 필요'}
           </p>}
         </div>
-        <button type="button" onClick={()=>{setWizardStep(!connection?0:firestoreCheck==='ready'?3:1);setStepDirection('next');setOpen(true);}}
+        <button type="button" onClick={()=>{setWizardStep(!connection?-1:firestoreCheck==='ready'?3:1);setStepDirection('next');setOpen(true);}}
           className="rounded-xl px-4 py-2.5 bg-indigo-900 text-white font-bold text-xs">
           {connection?'개인 Firebase 설정 열기':'개인 Firebase 설정 시작'}
+        </button>
+        <button type="button" onClick={()=>{setWizardStep(-1);setStepDirection('previous');setOpen(true);}}
+          className="rounded-xl px-3 py-2.5 bg-white text-indigo-800 border border-indigo-300 text-xs font-bold">
+          저장 구조 다시 보기
         </button>
       </div>
       {open&&<div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/65 p-3 sm:p-6"
@@ -1204,34 +1208,70 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h2 id="wepress-firebase-wizard-title" className="font-extrabold text-base text-indigo-950">개인 Firebase 설정</h2>
-                <p className="text-xs text-slate-600">전체 {steps.length}단계 · 현재 {wizardStep+1}단계</p>
+                <p className="text-xs text-slate-600">전체 {steps.length}단계 · 현재 {wizardStep+2}단계</p>
               </div>
               <button type="button" aria-label="설정 창 닫기" disabled={isWorking}
                 onClick={closeWizard} className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-bold disabled:opacity-40">닫기 ×</button>
             </div>
-            <div className="grid grid-cols-4 gap-1.5 mt-4" role="list" aria-label="설정 진행 상황">
+            <div className="grid grid-cols-5 gap-1 mt-4" role="list" aria-label="설정 진행 상황">
               {steps.map((name,index)=>{
-                const complete=index===0?!!connection:index===1?savedOnDrive:index===2?firestoreCheck==='ready':false;
-                const allowed=index===0||(index===1&&!!connection)||(index===2&&!!connection&&(providerReady||firestoreCheck==='ready'))||(index===3&&firestoreCheck==='ready');
+                const target=index-1;
+                const complete=index===0?wizardStep>=0:index===1?!!connection:index===2?(providerReady||firestoreCheck==='ready'):index===3?firestoreCheck==='ready':false;
+                const allowed=index<=1||(index===2&&!!connection)||(index===3&&!!connection&&(providerReady||firestoreCheck==='ready'))||(index===4&&firestoreCheck==='ready');
                 return <button key={name} type="button" disabled={!allowed||isWorking}
-                  onClick={()=>setStep(index)} role="listitem"
-                  aria-current={wizardStep===index?'step':undefined}
-                  className={'rounded-lg border px-1.5 py-2 text-[10px] sm:text-xs font-bold min-w-0 disabled:opacity-50 '+
-                    (wizardStep===index?'bg-indigo-900 text-white border-indigo-900':
+                  onClick={()=>setStep(target)} role="listitem"
+                  aria-current={wizardStep===target?'step':undefined}
+                  className={'rounded-lg border px-1 py-2 text-[10px] sm:text-xs font-bold min-w-0 disabled:opacity-50 '+
+                    (wizardStep===target?'bg-indigo-900 text-white border-indigo-900':
                       complete?'bg-emerald-50 text-emerald-900 border-emerald-300':'bg-slate-50 text-slate-600 border-slate-200')}>
-                  <span className="block">{complete?'✓':index+1}</span>
+                  <span className="block">{complete?'✓':index===0?'안내':index}</span>
                   <span className="block break-keep">{name}</span>
                 </button>;
               })}
             </div>
             <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden mt-3">
               <div className="h-full bg-indigo-600 transition-all duration-300"
-                style={{width:((wizardStep+1)/steps.length*100)+'%'}}/>
+                style={{width:((wizardStep+2)/steps.length*100)+'%'}}/>
             </div>
           </div>
           <div className="relative flex-1 overflow-y-auto overflow-x-hidden px-4 sm:px-6 py-5" aria-live="polite">
             <div key={wizardStep}
               className={stepDirection==='next'?'wepress-wizard-next':'wepress-wizard-previous'}>
+              {wizardStep===-1&&<div className="space-y-4">
+                <div className="space-y-1">
+                  <h3 className="font-extrabold text-base text-indigo-950">먼저 읽어보기 · WePress 저장 구조</h3>
+                  <p className="text-sm text-slate-700">학생이 만든 신문은 선생님의 저장 공간에서 관리합니다.</p>
+                </div>
+                <div aria-label="WePress 자료 저장 구조" className="rounded-2xl border border-slate-200 bg-slate-50 p-3 sm:p-4 space-y-3">
+                  <div className="rounded-xl bg-white border border-slate-200 p-3 text-center">
+                    <span className="block font-extrabold text-sm text-slate-900">WePress 웹앱</span>
+                    <span className="text-xs text-slate-500">학생과 선생님이 함께 신문 제작</span>
+                  </div>
+                  <div className="flex justify-center text-slate-500 text-lg" aria-hidden="true">↓</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="rounded-xl border-2 border-indigo-200 bg-white p-3 space-y-2">
+                      <p className="font-extrabold text-sm text-indigo-950">교사별 Firebase <span className="text-[11px] font-bold text-indigo-700">(필수)</span></p>
+                      <p className="text-xs leading-relaxed text-slate-700">학생 승인 · 기사 작성 · 신문 편집 · 발간 상태</p>
+                      <p className="rounded-lg bg-indigo-50 p-2 text-xs font-bold text-indigo-950">수업 중 작업 내용을 저장하는 공간</p>
+                    </div>
+                    <div className="rounded-xl border-2 border-emerald-200 bg-white p-3 space-y-2">
+                      <p className="font-extrabold text-sm text-emerald-950">내 Google Drive <span className="text-[11px] font-bold text-emerald-700">(선택)</span></p>
+                      <p className="text-xs leading-relaxed text-slate-700">최종 신문 PDF·PNG · 재편집용 JSON 보관</p>
+                      <p className="rounded-lg bg-emerald-50 p-2 text-xs font-bold text-emerald-950">완성본과 편집본을 백업하는 공간</p>
+                    </div>
+                  </div>
+                </div>
+                <div className="rounded-xl bg-indigo-50 border border-indigo-200 p-3 space-y-1">
+                  <p className="font-extrabold text-sm text-indigo-950">왜 연결해야 하나요?</p>
+                  <p className="text-xs leading-relaxed text-indigo-950"><strong>Firebase:</strong> 학생들이 작성한 기사와 신문 지면을 안전하게 저장하고 다른 기기에서도 이어서 작업하기 위해 연결합니다.</p>
+                  <p className="text-xs leading-relaxed text-indigo-950"><strong>Google Drive:</strong> 발간본과 JSON 편집본을 별도로 보관할 때 선택해 연결합니다. 연결하지 않아도 Firebase에서 수업할 수 있습니다.</p>
+                </div>
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 space-y-1">
+                  <p className="font-extrabold text-sm text-emerald-950">학생 작업물은 누구의 공간에 저장되나요?</p>
+                  <p className="text-xs leading-relaxed text-emerald-950">학생의 기사·편집 데이터는 <strong>선생님의 Firebase</strong>에 저장되며, 개발자의 공용 작업물 저장소에 모아 보관하지 않습니다. Drive 백업도 선생님 본인 계정에 저장됩니다.</p>
+                  <p className="text-[11px] leading-relaxed text-emerald-900">※ 학교·학급 연결과 교사 선택·학생 승인에 필요한 최소 정보는 WePress의 공용 Firebase 연결 시스템에서 처리합니다. 따라서 모든 개인정보가 개발자 시스템을 전혀 거치지 않는다는 의미는 아닙니다.</p>
+                </div>
+              </div>}
               {wizardStep===0&&<div><div className="space-y-3">
             <h3 className="font-extrabold text-sm text-slate-900">1 · 내 저장 공간 준비 (최초 1회) <StorageTip topic="project"/></h3>
             {!connection && <div className="flex flex-wrap gap-2">
@@ -1442,7 +1482,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
             </div>
           </div>
           <div className="shrink-0 border-t border-slate-200 bg-slate-50 px-4 sm:px-6 py-3 flex justify-between items-center gap-2">
-            <button type="button" disabled={wizardStep===0||isWorking}
+            <button type="button" disabled={wizardStep===-1||isWorking}
               onClick={()=>setStep(wizardStep-1)}
               className="rounded-lg border border-slate-300 bg-white text-slate-700 px-4 py-2.5 text-xs font-bold disabled:opacity-40">
               ← 이전 단계
@@ -1455,7 +1495,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
               <button type="button" disabled={isWorking||(wizardStep===0&&!connection)||(wizardStep===1&&!providerReady&&firestoreCheck!=='ready')||(wizardStep===2&&firestoreCheck!=='ready')}
                 onClick={()=>setStep(wizardStep+1)}
                 className="rounded-lg bg-indigo-900 text-white px-4 py-2.5 text-xs font-bold disabled:opacity-40">
-                {wizardStep===1&&!savedOnDrive?'Drive 백업 없이 다음 →':
+                {wizardStep===-1?'확인하고 설정 시작하기 →':wizardStep===1&&!savedOnDrive?'Drive 백업 없이 다음 →':
                   wizardStep===2?'확인 완료 · 다음 →':'다음 단계 →'}
               </button>}
           </div>
