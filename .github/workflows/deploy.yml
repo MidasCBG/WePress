@@ -21,12 +21,12 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      # Deploy verified v1.3.2 source; preserve prior release branch.
+      # Publish verified v1.4.0 roadmap UX and document editor from the official release branch.
       # The previous production source remains on main for a reversible rollback.
       - name: Check out the classroom release for the official site
         uses: actions/checkout@v4
         with:
-          ref: e95bbf93cb22be06a4156a19ad74153933f71d10
+          ref: release/classroom-2026-11-27
           path: production-src
       # /WePress/test/ continues to be built from the classroom development branch.
       # Firebase holds class/student/newspaper data; the NEIS proxy handles school-name lookup only.
@@ -43,7 +43,7 @@ jobs:
       - name: Check out classroom entry test version
         uses: actions/checkout@v4
         with:
-          ref: feature/roadmap-phase1-ux
+          ref: feature/firebase-classroom-lobby
           path: stage-src
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -64,6 +64,9 @@ jobs:
         run: |
           npm run build
           node --import tsx --test tests/personalPublicationDrive.test.ts
+          node --test tests/roadmapPhase1.test.mjs
+          node --import tsx --test tests/roadmapPhase2.test.ts
+          node --test tests/roadmapPhase2.ui.test.mjs
           test -s dist/index.html
           grep -q '/WePress/assets/' dist/index.html
       - name: Install test version dependencies
@@ -80,17 +83,18 @@ jobs:
           VITE_WEPRESS_DIRECTORY_AUTH_DOMAIN: ${{ vars.WEPRESS_DIRECTORY_AUTH_DOMAIN }}
         run: |
           npx vite build --base /WePress/test/
-          node --test tests/studentAccess.test.mjs tests/roadmapPhase1.test.mjs
+          node --test tests/studentAccess.test.mjs tests/roadmapPhase1.test.mjs tests/roadmapPhase2.ui.test.mjs
+          node --import tsx --test tests/roadmapPhase2.test.ts
           npm run test:class-picker
           npm run test:teacher-profiles
           node --import tsx --test tests/personalPublicationDrive.test.ts
           grep -R -q 'wepress-neis-api\|VITE_WEPRESS_NEIS_API_BASE_URL' src/lib/schoolLookupFirebase.ts
-      - name: Verify both published release versions are v1.3.2
+      - name: Verify both published release versions are v1.4.0
         run: |
-          test "$(node -p "require('./production-src/package.json').version")" = "1.3.2"
-          test "$(node -p "require('./stage-src/package.json').version")" = "1.3.2"
-          grep -R -F -q '1.3.2' production-src/dist/assets/
-          grep -R -F -q '1.3.2' stage-src/dist/assets/
+          test "$(node -p "require('./production-src/package.json').version")" = "1.4.0"
+          test "$(node -p "require('./stage-src/package.json').version")" = "1.4.0"
+          grep -R -F -q '1.4.0' production-src/dist/assets/
+          grep -R -F -q '1.4.0' stage-src/dist/assets/
       - name: Attach separate test build while retaining official homepage
         run: |
           mkdir -p production-src/dist/test
@@ -112,7 +116,7 @@ jobs:
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
-      - name: Verify deployed GitHub Pages serves v1.3.2
+      - name: Verify deployed GitHub Pages serves v1.4.0
         shell: bash
         run: |
           set -euo pipefail
@@ -124,17 +128,17 @@ jobs:
               asset="$(printf '%s' "${html}" | grep -oE 'src="/WePress(/test)?/assets/[^"]+\.js"' | head -n 1 | cut -d '"' -f2 || true)"
               if [[ -n "${asset}" ]]; then
                 bundle="$(curl --retry 2 --fail --silent --show-error --location "https://midascbg.github.io${asset}?verify=${GITHUB_RUN_ID}-${attempt}")" || true
-                if [[ "${bundle}" == *"1.3.2"* ]]; then
-                  echo "Verified public deployment ${prefix} with version v1.3.2"
+                if [[ "${bundle}" == *"1.4.0"* ]]; then
+                  echo "Verified public deployment ${prefix} with version v1.4.0"
                   found=1
                   break
                 fi
               fi
-              echo "Public ${prefix} has not refreshed to v1.3.2 (attempt ${attempt})."
+              echo "Public ${prefix} has not refreshed to v1.4.0 (attempt ${attempt})."
               sleep 12
             done
             if [[ "${found}" -ne 1 ]]; then
-              echo "::error::Public ${prefix} did not serve verified v1.3.2 after deployment."
+              echo "::error::Public ${prefix} did not serve verified v1.4.0 after deployment."
               exit 1
             fi
           done
