@@ -319,8 +319,8 @@ export default function PersonalNewspapersPanel({
       <section aria-label="전체 학급 보관함 관리" className="rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h4 className="font-bold text-sm text-slate-900">전체 학급 보관함 관리</h4>
-            <p className="text-xs text-slate-600">이전에 만든 학급 보관함별 자료와 학생용 연결을 확인할 수 있습니다. 보관함 선택은 현재 학교에서만 가능합니다.</p>
+            <h4 className="font-bold text-sm text-slate-900">학급 자료 관리</h4>
+            <p className="text-xs text-slate-600">이전에 운영한 학급의 신문사와 학생 입장 기록을 살펴보고, 사용하지 않는 자료를 정리할 수 있습니다.</p>
           </div>
           <label className="flex items-center gap-2 text-xs text-slate-700 font-bold">
             학년도
@@ -331,6 +331,16 @@ export default function PersonalNewspapersPanel({
                 <option key={year} value={String(year)}>{year}학년도</option>)}
             </select>
           </label>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2 text-xs leading-relaxed">
+          <div className="rounded-lg border border-slate-200 bg-white p-3">
+            <p className="font-bold text-indigo-900">학급 자료 보관함</p>
+            <p className="text-slate-600 mt-1">신문사·기사·편집본 등 학급에서 만든 자료를 보관하는 곳입니다.</p>
+          </div>
+          <div className="rounded-lg border border-slate-200 bg-white p-3">
+            <p className="font-bold text-indigo-900">학생 입장·승인 기록</p>
+            <p className="text-slate-600 mt-1">학생이 선생님의 학급을 찾아 입장하고 승인을 받은 기록입니다. 신문 자료와 별도로 관리합니다.</p>
+          </div>
         </div>
         <div className="space-y-2 max-h-80 overflow-y-auto">
           {folders.filter(f=>folderYearFilter==='all'||String(f.year)===folderYearFilter).map(folder=>
@@ -380,7 +390,7 @@ export default function PersonalNewspapersPanel({
             </div>)}
           {!folders.length&&<p className="text-xs text-slate-600">등록된 보관함이 없습니다.</p>}
         </div>
-        <p className="text-xs text-slate-600">다른 학교 보관함은 해당 학교로 접속한 뒤 선택할 수 있습니다. [자료·연결 확인]에서 저장 자료를 살펴보세요. 신문사·학생 기록 또는 학생용 연결이 남은 보관함은 삭제되지 않으며, 자료는 먼저 각각 정리해야 합니다.</p>
+        <p className="text-xs text-slate-600">다른 학교의 학급은 해당 학교로 접속한 뒤 선택할 수 있습니다. [자료·연결 확인]에서 저장 자료를 살펴보세요. 신문·학생 기록이 남은 보관함은 바로 삭제되지 않으며, 자료를 먼저 확인하고 정리해야 합니다.</p>
       </section>
       <form onSubmit={event=>{event.preventDefault();void create();}}
         className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-3 sm:p-4 space-y-3">
