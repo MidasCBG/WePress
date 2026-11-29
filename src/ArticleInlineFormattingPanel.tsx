@@ -49,7 +49,7 @@ export default function ArticleInlineFormattingPanel({article,marks,disabled,onC
   if(!article)return <div className="rounded-lg border border-dashed p-3 text-xs text-slate-500" aria-label="부분 서식">기사 영역을 선택하면 본문의 구절에 서식을 적용할 수 있습니다.</div>;
   return <section className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 space-y-2" aria-label="기사 일부 구절 서식">
     <div>
-      <h4 className="text-xs font-extrabold text-indigo-950">3단계 · 기사 일부 꾸미기</h4>
+      <h4 className="text-xs font-extrabold text-indigo-950">기사 일부 꾸미기</h4>
       <p className="text-[11px] text-slate-600">원문은 바꾸지 않고 선택한 구절에만 글자 효과를 적용합니다.</p>
       <p className="text-[11px] font-semibold text-slate-800 truncate">{article.title||'제목 없음'}</p>
     </div>
@@ -76,6 +76,6 @@ export default function ArticleInlineFormattingPanel({article,marks,disabled,onC
       </button>)}
     </div>
     {notice&&<p role="status" className="text-[11px] text-indigo-900">{notice}</p>}
-    <p className="text-[11px] text-slate-500">기존 서식과 겹치는 구절은 먼저 해제해 주세요. 기사 본문이 변경되면 위치가 맞지 않는 서식은 안전하게 표시되지 않습니다.</p>
+    <p className="text-[11px] text-slate-500">기존 서식과 겹치는 구절은 먼저 해제해 주세요. 기사 본문이 변경되면 위치가 맞지 않는 서식은 안전하게 표시되지 않습니다. 최초 사용 시 선생님이 [내 저장 공간]에서 Firebase 보안 규칙·저장 확인을 다시 실행해야 새 서식이 저장될 수 있습니다.</p>
   </section>;
 }
