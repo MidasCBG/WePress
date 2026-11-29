@@ -17,7 +17,7 @@ export default function PersonalPrintablePage({data,photos,charts={},imagePositi
   const header=data.design.masthead;
   const maxPage=Math.max(1,...model.slots.map(slot=>slot.page||1));
   return <>{Array.from({length:maxPage},(_,index)=>index+1).map(page=>
-  <div key={page} className={'wepress-print-sheet wepress-print-'+paperSize.toLowerCase()+(header.background==='#f8f3e8'?' wepress-newsprint-sheet':'')}
+  <div key={page} data-sheet-page={page} className={'wepress-print-sheet wepress-print-'+paperSize.toLowerCase()+(header.background==='#f8f3e8'?' wepress-newsprint-sheet':'')}
     role="document" aria-label={model.title+' '+paperSize+' 저장된 신문 지면'}>
     <div className="wepress-print-content">
     <header className="wepress-print-masthead"
