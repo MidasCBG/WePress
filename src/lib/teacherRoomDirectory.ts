@@ -79,6 +79,13 @@ export async function publishTeacherRoom(googleToken:string,route:ClassroomRoute
   const record={ownerUid:user.uid,teacherName:teacherName.trim(),
     teacherType,scope,route,active:true,updatedAt:serverTimestamp()};
   const ref=roomRef(route,scope,user.uid,true);
+  const previouslyPublished=await getDocFromServer(ref);
+  if(previouslyPublished.exists()&&previouslyPublished.data().active===false){
+    // Inactive is not enough: aborted cleanup must not strand old student IDs.
+    const remaining=await getDocs(collection(getFirestore(app),...path(route,scope),'rooms',user.uid,'students'));
+    if(!remaining.empty)
+      throw Error('이전 학급의 학생 연결 기록 '+remaining.size+'건이 남아 있습니다. 삭제를 완료하기 전에는 새 프로젝트로 변경하지 않습니다.');
+  }
   await runTransaction(getFirestore(app),async tx=>{
     const prior=await tx.get(ref);
     if(prior.exists()&&prior.data().ownerUid!==user.uid)
