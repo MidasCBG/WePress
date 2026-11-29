@@ -45,6 +45,7 @@ export class EditorialHistory{
     this.current=clone(next);
     return clone(next);
   }
+  hasUncommitted(copy:EditorialWorkingCopy){return !!this.current&&serialize(this.current)!==serialize(copy);}
   get canUndo(){return this.past.length>0;}
   get canRedo(){return this.future.length>0;}
 }
