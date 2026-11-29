@@ -47,3 +47,14 @@ test('roadmap 2: keyboard undo redo is disabled when publishing or editing is lo
   assert.match(student,/const redoLocal=\(\)=>\{\s*if\(!canEdit\)return;/);
   assert.match(teacher,/designForPlacedArticles\(design\|\|data\.design,items\)/);
 });
+
+test('roadmap 2: article headers support keyboard movement with bounds and collision validation',()=>{
+  const canvas=read('src/PersonalPageCanvas.tsx');
+  assert.match(canvas,/setSlotRectangle\(slots,slot\.slotId/);
+  assert.match(canvas,/e\.key==='ArrowLeft'/);
+  assert.match(canvas,/e\.key==='ArrowRight'/);
+  assert.match(canvas,/e\.key==='ArrowUp'/);
+  assert.match(canvas,/e\.key==='ArrowDown'/);
+  assert.match(canvas,/e\.shiftKey\?2:0\.5/);
+  assert.match(canvas,/keyboardNotice/);
+});
