@@ -1,0 +1,39 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+
+const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
+test('roadmap 2: teacher and student editors both provide undo redo zoom and contextual inspector',()=>{
+  for(const path of ['src/PersonalNewspaperReview.tsx','src/InvitedStudentEditor.tsx']){
+    const file=read(path);
+    assert.match(file,/NewspaperEditToolbar/);
+    assert.match(file,/NewspaperObjectInspector/);
+    assert.match(file,/onUndo=\{undoLocal\}/);
+    assert.match(file,/onRedo=\{redoLocal\}/);
+    assert.match(file,/zoom:zoom\/100/);
+    assert.match(file,/Ctrl|event\.key\.toLowerCase/);
+  }
+});
+test('roadmap 2: every printed page has a stable number; local and Drive exports use it',()=>{
+  const print=read('src/PersonalPrintablePage.tsx');
+  const teacher=read('src/PersonalNewspaperReview.tsx');
+  const drive=read('src/lib/personalPublicationDrive.ts');
+  assert.match(print,/data-sheet-page=\{page\}/);
+  assert.match(teacher,/data-sheet-page.*currentPage/);
+  assert.match(teacher,/for\(const sheet of sheets\)/);
+  assert.match(teacher,/savePublishedImageToDrive\(token,backup,image,paperSize,page\)/);
+  assert.match(drive,/wepressPage:String\(page\)/);
+});
+test('roadmap 2: article styles are rendered in teacher, student and PDF consistently',()=>{
+  for(const path of [
+    'src/PersonalPageCanvas.tsx','src/PersonalPrintablePage.tsx',
+    'src/InvitedStudentSharedPreview.tsx'
+  ]){
+    const file=read(path);
+    assert.match(file,/articleStyles/);
+    assert.match(file,/paddingMm/);
+    assert.match(file,/textAlign/);
+  }
+  const shared=read('src/lib/personalSharedPreview.ts');
+  assert.match(shared,/articleStyles:safeDesign\.articleStyles/);
+});
