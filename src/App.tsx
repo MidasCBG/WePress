@@ -8,7 +8,7 @@ import {
   ChevronRight, Bell, Move, Maximize2, StickyNote, FolderDown, LogOut,
   HelpCircle, Layers, CheckSquare
 } from 'lucide-react';
-import {createBackup, validateBackup, mergeBackup, downloadEditable, downloadNewspaperImage, requestDriveToken, saveDriveBackup, listDriveBackups, loadDriveBackup} from './lib/wepressStorage';
+import {createBackup, validateBackup, mergeBackup, downloadEditable, downloadNewspaperImage, requestDriveToken, saveDriveBackup, listDriveBackups, loadDriveBackup, createNewspaperExportBlob, savePublishedFilesToDrive, downloadBlob} from './lib/wepressStorage';
 import {LIVE_API_ENABLED, requestWePress} from './lib/wepressApi';
 import {getFirebaseConnection, saveFirebaseConnection, startTeacherFirebaseSetup, connectExistingTeacherFirebase} from './lib/firebaseProvisioning';
 import {storeConnectionInDrive, restoreConnectionFromDrive} from './lib/firebaseConnectionDrive';
@@ -1900,7 +1900,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
               </button>
             </div>
           </div>
-                <p className="mt-3 text-xs text-slate-500">Drive 연결 정보 백업은 다른 기기에서 설정을 복원하기 위한 권장 단계입니다. 나중에 설정할 수 있습니다.</p>
+                <p className="mt-3 text-xs text-slate-500">Drive 연결 정보 백업은 다른 기기에서 설정을 복원하기 위한 선택 단계입니다. 백업을 건너뛰어도 되지만 Google·익명 로그인 검증은 통과해야 다음 단계로 진행할 수 있습니다.</p>
                 <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-3">
                   <h4 className="text-sm font-extrabold text-amber-950">필수 사전 확인 · Firebase Google·익명 로그인</h4>
                   <p className="text-xs text-amber-950">Firebase Authentication을 처음 이용한다면 [시작하기]를 누릅니다. 교사용 Google·학생용 익명 로그인을 준비하고 WePress의 Google OAuth 클라이언트 ID까지 허용해야 실제 로그인이 됩니다.</p>
@@ -1916,8 +1916,8 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
                     <li>
                       <strong>Google 로그인 설정</strong> — <strong>[로그인 방법]</strong> 탭에서 <strong>[Google]</strong>을 선택하여 아래 두 가지를 한 번에 완료합니다.
                       <div className="mt-2 space-y-2">
-                        <div><strong>3-1.</strong> <strong>[사용 설정]</strong>을 켜고 프로젝트 지원 이메일을 선택합니다.</div>
-                        <div><strong>3-2.</strong> 같은 Google 설정 화면의 <strong>[외부 프로젝트의 클라이언트 ID 허용 목록]</strong>(Safelist client IDs from external projects)을 펼쳐 아래 WePress OAuth 클라이언트 ID를 추가한 뒤 <strong>[저장]</strong>을 누릅니다. 이미 Google을 등록했다면 설정을 다시 열어 추가합니다.
+                        <div><strong>3-1.</strong> <strong>[사용 설정]</strong>을 켜고 프로젝트 지원 이메일을 선택한 다음, 화면 아래 <strong>[저장]</strong>을 누릅니다. 제공업체 목록으로 돌아오면 <strong>[Google]</strong>을 다시 클릭하여 설정 화면을 엽니다.</div>
+                        <div><strong>3-2.</strong> 다시 연 Google 설정 화면에서 <strong>[외부 프로젝트의 클라이언트 ID 허용 목록]</strong>(Safelist client IDs from external projects)을 펼쳐 아래 WePress OAuth 클라이언트 ID를 추가하고 <strong>[저장]</strong>을 누릅니다.
                           <div className="mt-2 rounded-lg bg-white border border-amber-300 p-2">
                             <p className="font-bold mb-1">추가할 WePress OAuth 클라이언트 ID</p>
                             <code className="block break-all select-all text-[11px]">{GOOGLE_CLIENT_ID}</code>
@@ -1935,7 +1935,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
                     className="rounded-lg bg-amber-800 px-4 py-2.5 text-white text-xs font-extrabold disabled:opacity-40">
                     {providerChecking?'Google·익명 로그인 확인 중…':'Google·익명 로그인 설정 확인'}
                   </button></div>
-                  {providerMessage&&<p role="status" className={'text-xs leading-relaxed break-words '+(providerReady?'text-emerald-800':'text-rose-800')}>{providerMessage}</p>}
+                  {providerMessage&&<div role="status" aria-live="polite" className={'rounded-lg border p-3 text-sm font-semibold leading-relaxed break-words '+(providerReady?'border-emerald-300 bg-emerald-50 text-emerald-900':'border-rose-300 bg-rose-50 text-rose-900')}><strong className="block mb-1">{providerReady?'✓ 로그인 설정 확인 완료':'⚠ 로그인 설정 확인 실패'}</strong>{providerMessage}</div>}
                   {!providerReady&&firestoreCheck!=='ready'&&<p className="text-xs font-semibold text-amber-950">Google·익명 로그인 확인 완료 후 다음 단계로 이동할 수 있습니다.</p>}
                 </div>
               </div>}
@@ -2011,7 +2011,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
               <button type="button" disabled={isWorking||(wizardStep===0&&!connection)||(wizardStep===1&&!providerReady&&firestoreCheck!=='ready')||(wizardStep===2&&firestoreCheck!=='ready')}
                 onClick={()=>setStep(wizardStep+1)}
                 className="rounded-lg bg-indigo-900 text-white px-4 py-2.5 text-xs font-bold disabled:opacity-40">
-                {wizardStep===1&&!savedOnDrive?'나중에 연결하고 다음 →':
+                {wizardStep===1&&!savedOnDrive?'Drive 백업 없이 다음 →':
                   wizardStep===2?'확인 완료 · 다음 →':'다음 단계 →'}
               </button>}
           </div>
@@ -2450,6 +2450,10 @@ function TeacherNewspaperReviewView({ newspaper, session, db, setDb, onBack, sho
   const [driveFiles, setDriveFiles] = useState([]);
   const [driveToken, setDriveToken] = useState('');
   const [showDriveList, setShowDriveList] = useState(false);
+  const [showPublicationSave, setShowPublicationSave] = useState(false);
+  const [publicationFormats, setPublicationFormats] = useState(['pdf','json']);
+  const [publicationLocation, setPublicationLocation] = useState('drive');
+  const [savingPublication, setSavingPublication] = useState(false);
   const [selectedArticleId, setSelectedArticleId] = useState(null);
   const reviewArticles = db.articles.filter((a) => a.newspaperId === newspaper.id);
 
@@ -2495,6 +2499,50 @@ function TeacherNewspaperReviewView({ newspaper, session, db, setDb, onBack, sho
       await saveDriveBackup(createBackup(newspaper, db), token);
       showToast('Google Drive에 편집 가능한 프로젝트 파일을 실제 저장했습니다.', 'success');
     } catch(e) { showToast('Google Drive 저장 실패: ' + e.message, 'error'); }
+  };
+  const savePublishedEdition = async () => {
+    if(savingPublication||!publicationFormats.length)return;
+    if(newspaper.status!=='PUBLISHED'){showToast('최종 발간을 확정한 뒤 저장할 수 있습니다.','error');return;}
+    setSavingPublication(true);
+    const savedLocal=[];
+    const savedDrive=[];
+    const failed=[];
+    const wantsLocal=publicationLocation==='local'||publicationLocation==='both';
+    const wantsDrive=publicationLocation==='drive'||publicationLocation==='both';
+    const prefix='WePress_'+newspaper.title.replace(/[\\/:*?"<>|]/g,'_');
+    const files=[];
+    try{
+      for(const format of publicationFormats){
+        try{
+          const blob=format==='json'
+            ? new Blob([JSON.stringify(createBackup(newspaper,db),null,2)],{type:'application/json'})
+            : await createNewspaperExportBlob(canvasRef.current,format);
+          files.push({name:prefix+(format==='json'?'_편집본.json':'.'+format),blob});
+        }catch(e){failed.push(format+' 파일 생성 실패: '+(e.message||String(e)));}
+      }
+      if(wantsDrive&&files.length){
+        try{
+          const token=await requestDriveToken();
+          const year=String(newspaper.academicYear||session.academicYear||new Date().getFullYear())+'학년도';
+          const grades=newspaper.targetScope?.grades||session.grades||[];
+          const grade=grades.length===1?grades[0]:session.grade;
+          const classNum=newspaper.targetScope?.classNum||session.classNum;
+          const classFolder=grade ? (String(grade)+'학년'+(classNum?' '+classNum+'반':'')) : '공동 학급';
+          const names=await savePublishedFilesToDrive(files,['WePress',year,classFolder,newspaper.title],token);
+          savedDrive.push(...names);
+        }catch(e){failed.push('Google Drive 저장 실패: '+(e.message||String(e)));}
+      }
+      if(wantsLocal)for(const file of files){
+        try{downloadBlob(file.blob,file.name);savedLocal.push(file.name);}
+        catch(e){failed.push(file.name+' 다운로드 실패: '+(e.message||String(e)));}
+      }
+      if(failed.length){
+        showToast('저장 결과: 컴퓨터 '+savedLocal.length+'개, Drive '+savedDrive.length+'개. '+failed.join(' / '),'error');
+      }else if(savedLocal.length||savedDrive.length){
+        showToast('발간본 저장 완료: 컴퓨터 '+savedLocal.length+'개, Google Drive '+savedDrive.length+'개','success');
+        setShowPublicationSave(false);
+      }else showToast('저장할 파일을 생성하지 못했습니다.','error');
+    }finally{setSavingPublication(false);}
   };
   const openDriveFiles = async () => {
     try {
@@ -2545,7 +2593,8 @@ function TeacherNewspaperReviewView({ newspaper, session, db, setDb, onBack, sho
     setDb((prev)=>({...prev,newspapers:prev.newspapers.map((n)=>n.id === newspaper.id?{
       ...n,status:'PUBLISHED',publishedAt:new Date().toISOString()
     }:n)}));
-    showToast('교사 최종 발간 처리를 완료했습니다. 공유 서버가 연결되면 학생에게도 발간 상태가 전달됩니다.','success');
+    showToast('교사 최종 발간 확정 완료. 발간본을 저장할 위치와 형식을 선택해 주세요.','success');
+    setShowPublicationSave(true);
   };
 
   // 기사 작성 단계에서는 교사에게 원고 열람 제한 (요구사항 2장 5항, 5장 표)
@@ -2678,9 +2727,43 @@ function TeacherNewspaperReviewView({ newspaper, session, db, setDb, onBack, sho
           {newspaper.status === 'REVIEW' && (
             <button type="button" onClick={publishFinal} className="px-3 py-2 rounded-xl bg-amber-400 text-stone-900 font-black text-xs">교사 최종 발간</button>
           )}
-          {newspaper.status === 'PUBLISHED' && <span className="font-bold text-emerald-700 text-xs">최종 발간됨 ✓</span>}
+          {newspaper.status === 'PUBLISHED' && <><span className="font-bold text-emerald-700 text-xs">최종 발간됨 ✓</span><button type="button" onClick={()=>setShowPublicationSave(true)} className="px-3 py-2 rounded-xl bg-indigo-800 text-white text-xs font-bold">발간본 저장 옵션</button></>}
         </div>
       </div>
+
+      {showPublicationSave && (
+        <div role="dialog" aria-modal="true" aria-label="최종 발간본 저장" className="fixed inset-0 z-[95] flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-white rounded-2xl p-6 max-w-md w-full max-h-[85vh] overflow-y-auto shadow-xl space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="font-extrabold text-lg">최종 발간본 저장</h3>
+              <button type="button" disabled={savingPublication} onClick={()=>setShowPublicationSave(false)} aria-label="닫기" className="px-2 py-1 border rounded-lg">✕</button>
+            </div>
+            <p className="text-xs text-slate-600">발간 확정은 이미 완료되었습니다. 파일 저장이 실패하더라도 발간 상태와 제출 자료는 유지됩니다.</p>
+            <fieldset className="space-y-2">
+              <legend className="font-bold text-sm mb-2">저장할 파일 형식</legend>
+              {[
+                ['pdf','PDF · 인쇄 및 공유용'],
+                ['png','PNG · 이미지 보관용'],
+                ['json','편집본 JSON · 재편집용']
+              ].map(([value,label])=><label key={value} className="flex gap-2 items-center text-sm"><input type="checkbox" disabled={savingPublication} checked={publicationFormats.includes(value)}
+                  onChange={(e)=>setPublicationFormats(prev=>e.target.checked?[...prev,value]:prev.filter(v=>v!==value))}/>{label}</label>)}
+            </fieldset>
+            <fieldset className="space-y-2">
+              <legend className="font-bold text-sm mb-2">저장 위치</legend>
+              {[
+                ['local','내 컴퓨터에 저장'],
+                ['drive','Google Drive에 저장'],
+                ['both','컴퓨터와 Google Drive 모두 저장']
+              ].map(([value,label])=><label key={value} className="flex gap-2 items-center text-sm"><input type="radio" name="wepress-publication-destination" value={value} disabled={savingPublication} checked={publicationLocation===value} onChange={()=>setPublicationLocation(value)}/>{label}</label>)}
+            </fieldset>
+            <p className="text-xs text-slate-600">Drive 저장 위치: WePress / 학년도 / 학년·반 / 신문사. 처음 저장할 때 Google Drive 권한 승인이 필요할 수 있습니다.</p>
+            <div className="flex justify-end gap-2">
+              <button type="button" disabled={savingPublication} onClick={()=>setShowPublicationSave(false)} className="border rounded-lg px-4 py-2 text-sm">나중에 저장</button>
+              <button type="button" disabled={savingPublication||!publicationFormats.length} onClick={savePublishedEdition} className="rounded-lg bg-indigo-800 text-white px-4 py-2 text-sm font-bold disabled:opacity-40">{savingPublication?'저장 중…':'선택한 형식으로 저장'}</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showDriveList && (
         <div role="dialog" aria-label="Drive 편집본 불러오기" className="fixed inset-0 z-[90] flex items-center justify-center bg-black/50 p-4">
