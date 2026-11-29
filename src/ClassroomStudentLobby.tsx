@@ -263,9 +263,10 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
       <InvitedStudentNewspaper classroomSession={classroomStudentContext(student,assignedPaperId)}/>
     </div>;
 
-  return <main className="min-h-screen bg-stone-100 p-4 sm:p-8">
+  return <main className="wp-workspace wp-student min-h-screen p-4 sm:p-8">
     <div className="max-w-xl mx-auto bg-white border border-indigo-100 shadow rounded-2xl p-6 space-y-4">
-      <h1 className="font-extrabold text-xl text-indigo-950">우리 반 신문 제작실</h1>
+      <span className="wp-role">학생 · 입장 대기실</span>
+      <h1 className="font-bold text-xl text-indigo-950">우리 반 신문 제작실</h1>
       <p className="text-sm text-slate-700">{identity.schoolName||identity.schoolId} · {identity.year}학년도 · {identity.grade}학년 {identity.classNum}반</p>
       <p className="text-sm font-semibold">{identity.name} 학생</p>
       {!roomsLoaded&&<p role="status" className="text-sm text-slate-500">학급 대기실과 선생님 정보를 확인하는 중…</p>}

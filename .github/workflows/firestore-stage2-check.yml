@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/personal-firestore-stage2
+      - feature/roadmap-phase1-ux
   pull_request:
     paths:
       - 'src/**'
@@ -33,6 +34,11 @@ jobs:
         run: npm run build
       - name: Stage 5 Drive archive ownership and backup tests
         run: node --import tsx --test tests/personalPublicationDrive.test.ts
+      - name: Roadmap UX baseline and editor phase 2 tests
+        run: |
+          node --test tests/roadmapPhase1.test.mjs
+          node --import tsx --test tests/roadmapPhase2.test.ts
+          node --test tests/roadmapPhase2.ui.test.mjs
       - name: Install headless Chromium
         run: npx playwright install --with-deps chromium
       - name: Real browser A4 PDF rendering tests

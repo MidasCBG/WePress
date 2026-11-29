@@ -17,7 +17,7 @@ export default function PersonalPrintablePage({data,photos,charts={},imagePositi
   const header=data.design.masthead;
   const maxPage=Math.max(1,...model.slots.map(slot=>slot.page||1));
   return <>{Array.from({length:maxPage},(_,index)=>index+1).map(page=>
-  <div key={page} className={'wepress-print-sheet wepress-print-'+paperSize.toLowerCase()+(header.background==='#f8f3e8'?' wepress-newsprint-sheet':'')}
+  <div key={page} data-sheet-page={page} className={'wepress-print-sheet wepress-print-'+paperSize.toLowerCase()+(header.background==='#f8f3e8'?' wepress-newsprint-sheet':'')}
     role="document" aria-label={model.title+' '+paperSize+' 저장된 신문 지면'}>
     <div className="wepress-print-content">
     <header className="wepress-print-masthead"
@@ -41,9 +41,14 @@ export default function PersonalPrintablePage({data,photos,charts={},imagePositi
         className="wepress-print-tile"
         style={{left:story.x+'%',top:story.y+'%',
           width:story.width+'%',height:story.height+'%',
-          fontSize:story.fontSize+'pt',
+          fontSize:story.fontSize+'pt',padding:(data.design.articleStyles?.[story.id]?.paddingMm??2)+'mm',
           color:data.design.ink?.[story.id]||'#111827',
-          fontFamily:data.design.faces?.[story.id]||'serif'}}>
+          fontFamily:data.design.faces?.[story.id]||'serif',
+          fontWeight:data.design.articleStyles?.[story.id]?.bold?'bold':undefined,
+          fontStyle:data.design.articleStyles?.[story.id]?.italic?'italic':undefined,
+          textDecoration:data.design.articleStyles?.[story.id]?.underline?'underline':undefined,
+          textAlign:data.design.articleStyles?.[story.id]?.align||'left',
+          lineHeight:data.design.articleStyles?.[story.id]?.lineHeight||1.32}}>
         <h2>{story.title}</h2>
         {story.subtitle&&<p className="wepress-print-subtitle">{story.subtitle}</p>}
         <ArticleVisualBody body={displayTypoPatches(story.content,data.design.proofs?.[story.id])}

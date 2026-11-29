@@ -133,11 +133,12 @@ export async function saveEditorialBackupToDrive(token:string,backup:EditorialDr
     mimeType:'application/json',appProperties:properties(backup,'editable')},
     new Blob([JSON.stringify(backup)],{type:'application/json'}));
 }
-export async function savePublishedImageToDrive(token:string,backup:EditorialDriveBackup,image:Blob,paperSize:'A4'|'A3'){
+export async function savePublishedImageToDrive(token:string,backup:EditorialDriveBackup,image:Blob,paperSize:'A4'|'A3',page=1){
   if(backup.snapshot.status!=='PUBLISHED')throw Error('최종 발간된 지면만 Drive에 발간본으로 저장할 수 있습니다.');
   if(image.type!=='image/png')throw Error('발간본 이미지는 PNG 형식이어야 합니다.');
-  return upload(token,{name:'WePress_'+safeName(backup.title)+'_발간본_'+paperSize+'_'+backup.createdAt.slice(0,10)+'.png',
-    mimeType:'image/png',appProperties:{...properties(backup,'image'),wepressSize:paperSize}},image);
+  if(!Number.isInteger(page)||page<1||page>3)throw Error('지면 번호는 1~3입니다.');
+  return upload(token,{name:'WePress_'+safeName(backup.title)+'_발간본_'+paperSize+'_'+page+'면_'+backup.createdAt.slice(0,10)+'.png',
+    mimeType:'image/png',appProperties:{...properties(backup,'image'),wepressSize:paperSize,wepressPage:String(page)}},image);
 }
 export async function listPersonalDriveArchives(token:string,identity:{
   ownerSub:string;projectId:string;paperId:string;

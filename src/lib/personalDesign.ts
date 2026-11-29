@@ -1,6 +1,13 @@
 import type {TypoPatches} from './editorProofs';
 export type MediaPlacement={width:number;align:'left'|'right';order:number};
+export type ArticleFormatting={
+  bold?:boolean;italic?:boolean;underline?:boolean;
+  align?:'left'|'center'|'right';
+  lineHeight?:number;
+  paddingMm?:number;
+};
 export type NewspaperDesign={
+  articleStyles?:Record<string,ArticleFormatting>;
   media?:Record<string,Record<string,MediaPlacement>>;
   faces?:Record<string,string>;
   ink?:Record<string,string>;
@@ -85,6 +92,26 @@ export function validateDesign(raw:NewspaperDesign,allowedIds:Set<string>):Newsp
     if(!allowedIds.has(id)||!approvedInk.has(color))throw Error('기사 글자색을 확인해 주세요.');
     ink[id]=color;
   }
+  const articleStyles:Record<string,ArticleFormatting>={};
+  for(const [id,value] of Object.entries(raw.articleStyles||{})){
+    if(!allowedIds.has(id)||!value||typeof value!=='object'||Array.isArray(value))
+      throw Error('기사 서식 정보를 확인해 주세요.');
+    const style=value as ArticleFormatting;
+    if(['bold','italic','underline'].some(key=>{
+      const v=style[key as keyof ArticleFormatting];
+      return v!==undefined&&typeof v!=='boolean';
+    })||(style.align!==undefined&&!['left','center','right'].includes(style.align))||
+      (style.lineHeight!==undefined&&(!Number.isFinite(style.lineHeight)||
+        style.lineHeight<1||style.lineHeight>2))||
+      (style.paddingMm!==undefined&&(!Number.isInteger(style.paddingMm)||style.paddingMm<0||style.paddingMm>8)))
+      throw Error('기사 굵게·기울임·밑줄·정렬·줄 간격 설정을 확인해 주세요.');
+    articleStyles[id]={
+      bold:style.bold===true,italic:style.italic===true,
+      underline:style.underline===true,
+      align:style.align||'left',lineHeight:style.lineHeight||1.35,
+      paddingMm:style.paddingMm??2
+    };
+  }
   const proofs:TypoPatches={};
   if(raw.proofs){
     if(Object.keys(raw.proofs).length>36)throw Error('오타 수정 기사 수가 너무 많습니다.');
@@ -124,5 +151,5 @@ export function validateDesign(raw:NewspaperDesign,allowedIds:Set<string>):Newsp
   }
   return {masthead:{paperTitle:title,date:h.date,publishers:h.publishers,
     kicker:h.kicker,tagline:h.tagline,accent:h.accent,
-    background:h.background,align:h.align,titleSize:h.titleSize,logoDataUrl},fonts,media,faces,ink,proofs};
+    background:h.background,align:h.align,titleSize:h.titleSize,logoDataUrl},fonts,media,faces,ink,proofs,...(Object.keys(articleStyles).length?{articleStyles}:{})};
 }

@@ -920,7 +920,8 @@ test('student editor uses one final save to publish design and end editing statu
   await beginEditorSession(editor);
   const designRef=doc(teacher,...root,'editorViews',paper.id);
   assert.equal((await getDoc(designRef)).exists(),false);
-  const design={...fresh.design,masthead:{...fresh.design.masthead,tagline:'오늘의 소식'}};
+  const design={...fresh.design,masthead:{...fresh.design.masthead,tagline:'오늘의 소식'},
+    articleStyles:{'manual-editor':{bold:true,align:'center' as const,paddingMm:2}}};
   const swapped=assignArticle(slots,'manual-editor','slot-2');
   const number=await commitEditorDesign(editor,publicPreview,swapped,design,fresh.version,0);
   assert.equal(number,1);
@@ -928,6 +929,7 @@ test('student editor uses one final save to publish design and end editing statu
   assert.equal(published?.revision,1);
   assert.equal(published?.slots[0].articleId,'manual-watcher');
   assert.equal(published?.design.masthead.tagline,'오늘의 소식');
+  assert.equal(published?.design.articleStyles['manual-editor'].bold,true);
   const assignment=(await getDoc(doc(teacher,...root,'editorAssignments',paper.id))).data();
   assert.equal(editingIsActive(assignment as any),false);
   assert.equal(normalizeSharedView(publicPreview,published as any).slots?.[0].articleId,'manual-watcher');
