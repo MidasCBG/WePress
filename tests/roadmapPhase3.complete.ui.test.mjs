@@ -7,9 +7,12 @@ test('phase 3: teacher can clone submitted story but students cannot edit genera
   const editorial=read('src/lib/personalEditorial.ts');
   assert.match(editorial,/export async function duplicateEditorialArticle/);
   assert.match(editorial,/teacherCopy:true,copiedFromArticleId:sourceId/);
+  assert.match(editorial,/export async function deleteDuplicatedEditorialArticle/);
+  assert.match(editorial,/copy\.data\(\)\.teacherCopy!==true/);
   assert.match(editorial,/expectedArticleUpdatedAt/);
   assert.match(editorial,/tx\.update\(paperRef,\{version:version\+1/);
   assert.match(read('src/PersonalNewspaperReview.tsx'),/onClick=\{\(\)=>void copySubmittedArticle\(article\)\}/);
+  assert.match(read('src/PersonalNewspaperReview.tsx'),/onClick=\{\(\)=>void removeUnplacedCopy\(article\)\}/);
 });
 test('phase 3: chosen text supports approved per-phrase fonts and 80–150% size',()=>{
   const panel=read('src/ArticleInlineFormattingPanel.tsx');
