@@ -921,7 +921,8 @@ test('student editor uses one final save to publish design and end editing statu
   const designRef=doc(teacher,...root,'editorViews',paper.id);
   assert.equal((await getDoc(designRef)).exists(),false);
   const design={...fresh.design,masthead:{...fresh.design.masthead,tagline:'오늘의 소식'},
-    articleStyles:{'manual-editor':{bold:true,align:'center' as const,paddingMm:2}}};
+    articleStyles:{'manual-editor':{bold:true,align:'center' as const,paddingMm:2}},
+    inlineMarks:{'manual-editor':[{start:0,end:4,anchor:'News',bold:true}]}};
   const swapped=assignArticle(slots,'manual-editor','slot-2');
   const number=await commitEditorDesign(editor,publicPreview,swapped,design,fresh.version,0);
   assert.equal(number,1);
@@ -930,6 +931,7 @@ test('student editor uses one final save to publish design and end editing statu
   assert.equal(published?.slots[0].articleId,'manual-watcher');
   assert.equal(published?.design.masthead.tagline,'오늘의 소식');
   assert.equal(published?.design.articleStyles['manual-editor'].bold,true);
+  assert.equal(published?.design.inlineMarks['manual-editor'][0].anchor,'News');
   const assignment=(await getDoc(doc(teacher,...root,'editorAssignments',paper.id))).data();
   assert.equal(editingIsActive(assignment as any),false);
   assert.equal(normalizeSharedView(publicPreview,published as any).slots?.[0].articleId,'manual-watcher');
