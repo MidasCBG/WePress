@@ -1,10 +1,11 @@
 import type {EditorialSnapshot,EditorialArticle,PaperLayoutItem} from './personalEditorial';
 import type {NewspaperSlot} from './personalSlots';
+import type {ArticleAppearance} from './articleAppearance';
 import {fontSizeForArticle,estimateOverflow} from './personalMagneticLayout';
 
 export type PrintStory={
   id:string;authorUid:string;slotId:string;x:number;y:number;width:number;height:number;page?:number;
-  title:string;subtitle:string;content:string;fontSize:number;photo:string|null;
+  title:string;subtitle:string;content:string;fontSize:number;photo:string|null;appearance?:ArticleAppearance;
   possibleOverflow:boolean;
 };
 export type PrintableNewspaper={
@@ -49,7 +50,7 @@ export function preparePrintableNewspaper(
     stories.push({
       id:article.id,authorUid:article.authorUid,slotId:slot.slotId,x:slot.x,y:slot.y,...(slot.page&&slot.page>1?{page:slot.page}:{}),
       width:slot.width,height:slot.height,title:article.title,
-      subtitle:article.subtitle,content:article.content,
+      subtitle:article.subtitle,content:article.content,appearance:article.appearance,
       fontSize,photo:photos[article.id]||null,possibleOverflow
     });
   }
