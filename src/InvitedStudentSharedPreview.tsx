@@ -41,7 +41,13 @@ export default function InvitedStudentSharedPreview({preview,charts={},photos={}
             <h4 className="font-bold border-b border-stone-200 bg-stone-100 p-1 text-[10px]">{article?.title||'빈 기사 영역'}</h4>
             <div className="p-1 whitespace-pre-wrap break-words overflow-hidden"
               style={{fontSize:Math.max(8,Math.min(18,preview.fonts[item.articleId||'']||11))+'px',
-                lineHeight:1.35,fontFamily:preview.faces?.[item.articleId||'']||'serif',
+                padding:(preview.articleStyles?.[item.articleId||'']?.paddingMm??2)+'mm',
+                lineHeight:preview.articleStyles?.[item.articleId||'']?.lineHeight||1.35,
+                fontWeight:preview.articleStyles?.[item.articleId||'']?.bold?'bold':undefined,
+                fontStyle:preview.articleStyles?.[item.articleId||'']?.italic?'italic':undefined,
+                textDecoration:preview.articleStyles?.[item.articleId||'']?.underline?'underline':undefined,
+                textAlign:preview.articleStyles?.[item.articleId||'']?.align||'left',
+                fontFamily:preview.faces?.[item.articleId||'']||'serif',
                 color:preview.ink?.[item.articleId||'']||'#111827'}}>
               {article?.subtitle&&<p className="italic font-bold">{article.subtitle}</p>}
               <ArticleVisualBody body={article?displayTypoPatches(article.content,preview.proofs?.[article.id]):''} compact
