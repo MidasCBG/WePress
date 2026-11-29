@@ -1,4 +1,5 @@
 import { APP_VERSION } from './version';
+import {USER_GUIDE_SECTIONS,QUICK_START,GUIDE_FLOW_STEPS,GUIDE_TROUBLESHOOTING,renderUserGuideHtml,type UserGuideSection} from './lib/userGuideContent';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Newspaper, BookOpen, LayoutGrid, Users, Search, CheckCircle2,
@@ -6,7 +7,7 @@ import {
   FileText, BarChart3, Image as ImageIcon, Plus, Trash2, ArrowRightLeft,
   Check, X, Edit3, Eye, Lock, Unlock, RefreshCw, School, GraduationCap,
   ChevronRight, Bell, Move, Maximize2, StickyNote, FolderDown, LogOut,
-  HelpCircle, Layers, CheckSquare
+  HelpCircle, Layers, CheckSquare, ExternalLink
 } from 'lucide-react';
 import {getFirebaseConnection, saveFirebaseConnection, startTeacherFirebaseSetup, connectExistingTeacherFirebase} from './lib/firebaseProvisioning';
 import {storeConnectionInDrive, restoreConnectionFromDrive} from './lib/firebaseConnectionDrive';
@@ -215,7 +216,7 @@ export default function App({onClassroomJoin}:{onClassroomJoin?:(entry:{schoolId
             <button
               onClick={() => setShowHelpModal(true)}
               className="shrink-0 whitespace-nowrap break-keep flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-xs shadow-xs border border-amber-500/40 transition-all"
-              title="WePress 구조 및 사용법 도움말 보기"
+              title="WePress 쉬운 사용법 보기" aria-label="사용법 도움말 열기"
             >
               <HelpCircle className="w-4 h-4" />
               <span className="hidden sm:inline">사용법 도움말</span>
@@ -1565,223 +1566,81 @@ function FutureModulePlaceholder({ module, onBack }) {
 // 13. 처음 접속자를 위한 파트별 구조 및 사용법 도움말 모달 + 다운로드 기능
 // ============================================================================
 
+function GuideSummary({section}:{section:UserGuideSection}){
+  return <div className="space-y-2">
+    <p className="font-medium text-slate-700">{section.intro}</p>
+    <ol className="list-decimal pl-5 space-y-1.5">
+      {section.steps.map(step=><li key={step.label}>
+        <strong className="text-slate-800">{step.label}</strong> — {step.description}
+      </li>)}
+    </ol>
+    {section.note&&<p className="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-[11px] sm:text-xs text-slate-600">
+      {section.note}
+    </p>}
+  </div>;
+}
+
+function GuideFlow({steps}:{steps:readonly string[]}){
+  return <div className="rounded-xl border border-indigo-100 bg-indigo-50/80 p-4">
+    <p className="text-xs font-extrabold text-indigo-900 mb-3">한눈에 보는 순서</p>
+    <ol className="space-y-2" aria-label="이용 순서">
+      {steps.map((step,index)=><li key={step} className="flex items-center gap-3 rounded-lg border border-indigo-100 bg-white p-2.5">
+        <span className="w-7 h-7 rounded-full bg-indigo-900 text-white flex items-center justify-center text-xs font-bold shrink-0">{index+1}</span>
+        <span className="text-xs sm:text-sm font-semibold text-indigo-950">{step}</span>
+      </li>)}
+    </ol>
+  </div>;
+}
+
 function UserGuideModal({ onClose, showToast }) {
   const [selectedPart, setSelectedPart] = useState('ALL');
 
   const parts = [
     {
       id: 'PART1',
-      badge: 'PART 01 · 시작과 입장',
-      title: '1. 학교 검색 및 역할별(교사·학생) 입장 구조',
+      badge: '1 · 교사와 학생 입장',
+      title: USER_GUIDE_SECTIONS[0].title,
       accent: 'text-indigo-700',
       badgeBg: 'bg-indigo-100 text-indigo-800',
-      summary: (
-        <>
-          학교 검색에서 학교명을 선택하고 교사 또는 학생 역할을 고릅니다.
-          <br/>• <strong>교사:</strong> Google 계정 인증 후 담당 학년도, 학교, 학년·학급(또는 담당 학년·교과)을 선택하여 작업실에 입장합니다. [내 저장 공간]에서 개인 Firebase를 연결하고 학급 보관함·신문사를 관리합니다.
-          <br/>• <strong>학생:</strong> 학교·학년·반·이름을 입력하여 우리 반에 입장합니다. 학년도는 자동 적용되고, 사용할 선생님 대기실을 선택하거나 대상 선생님이 하나라면 자동 선택됩니다.
-          <br/>• <strong>교사 승인 전 학생</strong>은 교사 승인 전까지 신문사에 들어갈 수 없습니다. 승인되면 <strong>신문사 입장 전 학생</strong>으로 전환되며 4자리 코드를 입력하여 입장합니다. 재접속 시 학급 정보는 같은 브라우저 프로필에서 최대 7일간 복원할 수 있으나, 신문사에는 입장할 때마다 코드를 입력해야 합니다.
-          <br/>• 같은 브라우저 프로필의 여러 탭은 Firebase 인증을 공유할 수 있습니다. 여러 학생을 시험하려면 서로 다른 브라우저 프로필 또는 독립된 브라우저를 사용하세요.
-        </>
-      ),
-      visual: (
-        <svg viewBox="0 0 420 175" className="w-full h-auto rounded-xl border border-slate-200 bg-slate-50">
-          <rect x="12" y="12" width="185" height="151" rx="10" fill="#1c1917" />
-          <text x="24" y="34" fill="#fcd34d" fontSize="10" fontWeight="bold">① 학교 검색 &amp; 역할 선택</text>
-          <rect x="24" y="44" width="160" height="22" rx="5" fill="#292524" stroke="#57534e" />
-          <text x="32" y="58" fill="#e7e5e4" fontSize="9">🔍 학교 검색 → 목록에서 선택</text>
-          <rect x="24" y="74" width="76" height="26" rx="6" fill="#f59e0b" />
-          <text x="45" y="90" fill="#1c1917" fontSize="9" fontWeight="bold">교사 선택</text>
-          <rect x="108" y="74" width="76" height="26" rx="6" fill="#292524" stroke="#78716c" />
-          <text x="129" y="90" fill="#d6d3d1" fontSize="9">학생 선택</text>
-          <rect x="24" y="108" width="160" height="42" rx="6" fill="#292524" />
-          <text x="32" y="124" fill="#a8a29e" fontSize="8">• 담임: 5학년 2반 단일 선택</text>
-          <text x="32" y="139" fill="#a8a29e" fontSize="8">• 교과: 복수 학년 + 담당 교과</text>
-
-          <path d="M202 88 L218 88" stroke="#64748b" strokeWidth="2" markerEnd="url(#arrow)" />
-
-          <rect x="223" y="12" width="185" height="151" rx="10" fill="#ffffff" stroke="#cbd5e1" />
-          <text x="235" y="34" fill="#0f172a" fontSize="10" fontWeight="bold">② 교사 코드 발급 / 학생 입장</text>
-          <rect x="235" y="44" width="161" height="48" rx="6" fill="#eef2ff" stroke="#c7d2fe" />
-          <text x="243" y="60" fill="#3730a3" fontSize="9" fontWeight="bold">교사 신문사 코드 4자리 발급</text>
-          <text x="243" y="75" fill="#4338ca" fontSize="8">미입장 학생 선택 → [직접 배정] 지원</text>
-          <rect x="235" y="100" width="161" height="50" rx="6" fill="#ecfdf5" stroke="#a7f3d0" />
-          <text x="243" y="116" fill="#065f46" fontSize="9" fontWeight="bold">학생 신문사 입장 전</text>
-          <text x="243" y="131" fill="#047857" fontSize="8">교사 승인 → 4자리 코드 입력</text>
-        </svg>
-      ),
+      summary: <GuideSummary section={USER_GUIDE_SECTIONS[0]}/>,
+      visual: <GuideFlow steps={GUIDE_FLOW_STEPS.PART1}/>,
     },
     {
       id: 'PART2',
-      badge: 'PART 02 · 기사 작성 & 설문',
-      title: '2. 기사 작성, 자료 조사용 설문 & 그래프 삽입',
+      badge: '2 · 기사와 설문',
+      title: USER_GUIDE_SECTIONS[1].title,
       accent: 'text-emerald-700',
       badgeBg: 'bg-emerald-100 text-emerald-800',
-      summary: (
-        <>
-          학생은 승인받은 신문사에 들어간 후 자신의 기사를 작성·수정하고 제출할 수 있습니다. 기사 작성 화면의 이미지 첨부와 작업본 저장·복원 안내를 확인하세요.
-          <br/>• 신문사 내 설문 기능은 교사 개인 Firebase의 신문사 설문 관리에서 질문과 선택지를 만들고 학생 응답을 수집하는 방식입니다. 응답 현황은 교사에게 표시되며 다른 학생의 개별 응답은 공개되지 않습니다.
-          <br/>• 임시 저장이나 실시간 공유가 지연되면 최신 서버 원고를 확인하고 JSON 작업본을 별도로 보관하세요. 다른 학생의 기사나 권한은 자신의 계정으로 수정할 수 없습니다.
-        </>
-      ),
-      visual: (
-        <svg viewBox="0 0 420 175" className="w-full h-auto rounded-xl border border-slate-200 bg-slate-50">
-          <rect x="12" y="12" width="240" height="112" rx="10" fill="#ffffff" stroke="#cbd5e1" />
-          <text x="24" y="32" fill="#0f172a" fontSize="10" fontWeight="bold">내 기사 작성실 (김가람 기자)</text>
-          <rect x="24" y="40" width="216" height="18" rx="4" fill="#f1f5f9" />
-          <text x="30" y="52" fill="#334155" fontSize="8" fontWeight="bold">제목: 우리 반이 좋아하는 급식 메뉴는?</text>
-          <rect x="24" y="64" width="216" height="50" rx="4" fill="#fffbeb" stroke="#fde68a" />
-          <text x="32" y="78" fill="#92400e" fontSize="8" fontWeight="bold">📊 삽입된 설문 결과 차트</text>
-          <rect x="32" y="84" width="130" height="7" rx="3" fill="#f59e0b" />
-          <text x="168" y="90" fill="#78350f" fontSize="7">치킨마요 46%</text>
-          <rect x="32" y="96" width="90" height="7" rx="3" fill="#d97706" />
-          <text x="128" y="102" fill="#78350f" fontSize="7">떡볶이 33%</text>
-
-          <rect x="262" y="12" width="146" height="112" rx="10" fill="#fffbeb" stroke="#fcd34d" />
-          <text x="272" y="32" fill="#78350f" fontSize="10" fontWeight="bold">설문 관리 패널</text>
-          <text x="272" y="49" fill="#92400e" fontSize="8">대상: 5학년 2반 전체</text>
-          <text x="272" y="63" fill="#92400e" fontSize="8">유형: 단일/복수/주관식</text>
-          <rect x="272" y="76" width="126" height="20" rx="5" fill="#1c1917" />
-          <text x="304" y="89" fill="#fcd34d" fontSize="8" fontWeight="bold">기사에 삽입</text>
-          <text x="272" y="112" fill="#047857" fontSize="8" fontWeight="bold">✓ 제출 시 편집 목록 연동</text>
-
-          <rect x="12" y="132" width="396" height="32" rx="8" fill="#1c1917" />
-          <circle cx="28" cy="148" r="7" fill="#fbbf24" />
-          <text x="42" y="151" fill="#fcd34d" fontSize="8.5" fontWeight="bold">
-            하단 알림: “김가람 학생이 급식 선호도에 관한 설문을 요청했습니다” [설문 응답하기]
-          </text>
-        </svg>
-      ),
+      summary: <GuideSummary section={USER_GUIDE_SECTIONS[1]}/>,
+      visual: <GuideFlow steps={GUIDE_FLOW_STEPS.PART2}/>,
     },
     {
       id: 'PART3',
-      badge: 'PART 03 · 지면 편집',
-      title: '3. 지면 편집기 구성 및 편집장 권한 이양',
+      badge: '3 · 신문 꾸미기',
+      title: USER_GUIDE_SECTIONS[2].title,
       accent: 'text-amber-700',
       badgeBg: 'bg-amber-100 text-amber-900',
-      summary: (
-        <>
-          교사 [원고 검토·발간] 화면에서는 제출 기사 보관함에서 기사를 신문 지면으로 배치하고 글자 크기·신문 제목·발간일·색상과 기사 위치·크기를 조절합니다.
-          <br/>• 모둠에서 정한 학생은 제출 후 <strong>[내가 편집장 맡기]</strong>로 학생용 지면 편집을 시작할 수 있습니다. 다른 제출 학생에게 편집장 권한을 넘길 수도 있습니다.
-          <br/>• 편집장이 작업하는 중 친구들에게는 편집 중 안내 또는 이전 저장본이 표시됩니다. <strong>[저장 및 공유]</strong>를 누르면 그때 지면 구성과 디자인이 저장·공유됩니다. 교사는 저장된 학생 지면을 검토하여 공식 지면에 반영할 수 있습니다.
-          <br/>• 학생은 자신의 기사만 고칠 수 있고, 신문사에서 나가면 이전 신문사 접근은 종료되지만 작성 원고는 보존됩니다.
-        </>
-      ),
-      visual: (
-        <svg viewBox="0 0 420 175" className="w-full h-auto rounded-xl border border-slate-200 bg-slate-50">
-          <rect x="12" y="12" width="92" height="151" rx="8" fill="#ffffff" stroke="#cbd5e1" />
-          <text x="20" y="30" fill="#0f172a" fontSize="8.5" fontWeight="bold">왼쪽: 디자인</text>
-          <rect x="20" y="38" width="76" height="18" rx="4" fill="#1c1917" />
-          <text x="26" y="50" fill="#ffffff" fontSize="7.5">더 타임즈 스타일</text>
-          <rect x="20" y="62" width="76" height="18" rx="4" fill="#f6f1e3" stroke="#d6d3d1" />
-          <text x="26" y="74" fill="#44403c" fontSize="7.5">전통 신문용지</text>
-          <rect x="20" y="132" width="76" height="20" rx="4" fill="#f1f5f9" />
-          <text x="27" y="145" fill="#1e293b" fontSize="7.5" fontWeight="bold">PNG/JPG/PDF</text>
-
-          <rect x="112" y="12" width="196" height="151" rx="8" fill="#f6f1e3" stroke="#a8a29e" strokeWidth="1.5" />
-          <text x="155" y="32" fill="#1c1917" fontSize="11" fontWeight="bold">한빛 5-2 희망신문</text>
-          <line x1="122" y1="38" x2="298" y2="38" stroke="#1c1917" strokeWidth="1.5" />
-          <rect x="124" y="46" width="102" height="104" rx="4" fill="#ffffff" fillOpacity="0.7" stroke="#78716c" strokeDasharray="3 2" />
-          <text x="130" y="60" fill="#1c1917" fontSize="8" fontWeight="bold">기사 1 (드래그 이동)</text>
-          <text x="130" y="74" fill="#57534e" fontSize="7">경계선 크기 조절 ↘</text>
-          <rect x="232" y="46" width="64" height="104" rx="4" fill="#ffffff" fillOpacity="0.7" stroke="#78716c" />
-          <text x="238" y="60" fill="#1c1917" fontSize="8" fontWeight="bold">기사 2</text>
-
-          <rect x="316" y="12" width="92" height="151" rx="8" fill="#ffffff" stroke="#cbd5e1" />
-          <text x="324" y="30" fill="#0f172a" fontSize="8.5" fontWeight="bold">오른쪽: 기사·메모</text>
-          <rect x="324" y="38" width="76" height="44" rx="5" fill="#fef3c7" stroke="#f59e0b" />
-          <text x="330" y="52" fill="#92400e" fontSize="7.5" fontWeight="bold">📌 교사 메모 #1</text>
-          <text x="330" y="65" fill="#78350f" fontSize="7">[수정 완료/진행]</text>
-          <rect x="324" y="90" width="76" height="58" rx="5" fill="#f8fafc" stroke="#cbd5e1" />
-          <text x="330" y="104" fill="#334155" fontSize="7.5" fontWeight="bold">제출 기사 목록</text>
-          <text x="330" y="118" fill="#0284c7" fontSize="7">[크게 읽기/배치]</text>
-        </svg>
-      ),
+      summary: <GuideSummary section={USER_GUIDE_SECTIONS[2]}/>,
+      visual: <GuideFlow steps={GUIDE_FLOW_STEPS.PART3}/>,
     },
     {
       id: 'PART4',
-      badge: 'PART 04 · 확정 · 교사 검토 · 저장',
-      title: '4. 발간 요청 → 교사 최종 수정 → 최종 발간 및 편집본 저장',
+      badge: '4 · 검토와 발간',
+      title: USER_GUIDE_SECTIONS[3].title,
       accent: 'text-purple-700',
       badgeBg: 'bg-purple-100 text-purple-800',
-      summary: (
-        <>
-          교사는 제출 원고를 검토하고 직접 교정하거나 학생에게 수정 요청을 보냅니다. 수정한 학생의 재제출과 저장된 지면을 확인한 후 최종 발간합니다.
-          <br/>• <strong>저장 및 출력:</strong> 교사의 실제 개인 Firebase 신문사 편집 화면에서 A4/A3 인쇄·PDF, 원고 모음 인쇄, JPG·PNG 저장이 가능합니다. 최종 발간 후 <strong>[Drive 발간본+편집본 저장]</strong>을 누르면 발간본 PNG와 편집 가능한 JSON이 교사 Google Drive에 각각 저장됩니다. <strong>[Drive 보관본 보기·불러오기]</strong>에서 파일을 내려받고, 발간 전 같은 신문사에 한해 지면 배치·디자인을 복원할 수 있습니다. 발간된 신문의 원본과 학생 권한·기사 기록은 덮어쓰지 않습니다.
-          <br/>• <strong>학생 관리:</strong> 승인 전 명단과 신문사 입장 전 명단은 별도로 표시됩니다. 교사는 신문사 소속 학생을 <strong>[신문사 퇴장]</strong>으로 대기 상태로 되돌릴 수 있고, 학생도 <strong>[신문사에서 나가기 · 다른 신문사 선택]</strong>을 이용할 수 있습니다.
-          <br/>• <strong>오류·복구:</strong> Firebase 접근 권한 오류가 있더라도 학급에서 나가는 기능은 사용할 수 있어야 합니다. 원격 퇴장 기록 저장이 실패하면 교사에게 남은 계정을 확인해 달라고 요청하세요.
-        </>
-      ),
-      visual: (
-        <svg viewBox="0 0 420 175" className="w-full h-auto rounded-xl border border-slate-200 bg-slate-50">
-          <rect x="12" y="16" width="115" height="62" rx="8" fill="#ecfdf5" stroke="#6ee7b7" />
-          <text x="22" y="36" fill="#065f46" fontSize="9" fontWeight="bold">① 모둠원 전원 확정</text>
-          <text x="22" y="51" fill="#047857" fontSize="8">김가람✓ 박도윤✓ 최서아✓</text>
-          <text x="22" y="65" fill="#047857" fontSize="8">→ 편집장 [발간 요청] 클릭</text>
-
-          <path d="M132 47 L150 47" stroke="#64748b" strokeWidth="2" />
-
-          <rect x="155" y="16" width="122" height="62" rx="8" fill="#f3e8ff" stroke="#d8b4fe" />
-          <text x="165" y="36" fill="#6b21a8" fontSize="9" fontWeight="bold">② 교사 검토 &amp; 메모</text>
-          <text x="165" y="51" fill="#7e22ce" fontSize="8">지면 좌표 핀 + 연결선 메모</text>
-          <text x="165" y="65" fill="#7e22ce" fontSize="8">→ [수정 요청] 또는 최종 승인</text>
-
-          <path d="M282 47 L300 47" stroke="#64748b" strokeWidth="2" />
-
-          <rect x="305" y="16" width="103" height="62" rx="8" fill="#1c1917" />
-          <text x="315" y="36" fill="#fcd34d" fontSize="9" fontWeight="bold">③ 이미지·편집본 저장</text>
-          <text x="315" y="51" fill="#e7e5e4" fontSize="8">PNG / PDF / JSON</text>
-          <text x="315" y="65" fill="#6ee7b7" fontSize="8">Drive OAuth 동의 후 이용</text>
-
-          <rect x="12" y="92" width="396" height="68" rx="10" fill="#fffbeb" stroke="#fde68a" />
-          <text x="24" y="112" fill="#92400e" fontSize="9.5" fontWeight="bold">
-            💡 실제 학교를 선택한 뒤 역할에 맞게 입장하세요.
-          </text>
-          <text x="24" y="129" fill="#78350f" fontSize="8.5">
-            학생은 승인된 Firebase 학급 대기실에서 입장합니다.
-          </text>
-          <text x="24" y="144" fill="#78350f" fontSize="8.5">
-            개인 Firebase 연결·V5 보안 점검 후 협업·출력 기능을 이용합니다.
-          </text>
-        </svg>
-      ),
+      summary: <GuideSummary section={USER_GUIDE_SECTIONS[3]}/>,
+      visual: <GuideFlow steps={GUIDE_FLOW_STEPS.PART4}/>,
     },
     // PART 05: 개인 저장 공간과 학년도·학급 보관함
     {
       id: 'PART5',
-      badge: 'PART 05 · 개인 저장 공간',
-      title: '5. 내 저장 공간 한 번 연결하고 학년도·학급별 관리하기',
+      badge: '5 · 첫 설정',
+      title: USER_GUIDE_SECTIONS[4].title,
       accent: 'text-indigo-700',
       badgeBg: 'bg-indigo-100 text-indigo-800',
-      summary: (
-        <>
-          <strong>Google 계정</strong>은 교사를 인증하며 <strong>개인 Firebase 프로젝트</strong>는 학급·신문사·기사·승인 상태를 저장합니다. 학년도마다 새 프로젝트를 만들 필요는 없습니다.
-          <br/>• <strong>최초 설정:</strong> 개인 Firebase 프로젝트 연결 → Firestore·교사 Google 로그인·학생 익명 인증 활성화 → <strong>[학생 승인 보안 규칙 업데이트·점검]</strong>으로 V5 승인 보호 확인 → 학년도·학급 보관함 생성 → 신문사 수 및 코드 발급 순서로 진행합니다.
-          <br/>• <strong>학생 입장:</strong> 학교·학급 선택 → 선생님 대기실 선택 → 교사 승인 → 개인 Firebase 승인 연결 → 4자리 신문사 코드 입력. 중앙 대기실 승인과 개인 Firebase 승인 상태가 모두 완료되어야 신문사 입장이 가능합니다.
-          <br/>• <strong>학생 계정:</strong> 학생은 Google 로그인을 하지 않지만 브라우저의 Firebase 익명 UID로 구분됩니다. 이름만 같다고 다른 익명 계정의 기사·승인을 가져올 수 없습니다. 다른 기기에서 기존 학생으로 이어갈 때에는 교사가 신원을 확인해 새 계정 승인 절차를 진행해야 할 수 있습니다.
-          <br/>• <strong>데이터 보호:</strong> 신문사 퇴장은 원고를 삭제하지 않습니다. 학급 퇴장이나 계정 교체 전에는 작업본을 저장하고, 접속 권한·보안 규칙이 정상인지 확인하세요. 교사 개인 Drive에는 연결 정보와 신문사 편집본·발간본을 별도로 보관할 수 있습니다.
-        </>
-      ),
-      visual: (
-        <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-xs space-y-2">
-          <div className="rounded-lg bg-indigo-900 text-white p-3 font-extrabold text-center">교사 개인 프로젝트 · 하나만 연결</div>
-          <div className="grid grid-cols-2 gap-2">
-            <div className="bg-white border rounded-lg p-3">
-              <div className="font-bold text-indigo-800">Firestore</div>
-              <div className="mt-2">2026 → 6학년 2반</div>
-              <div>2027 → 6학년 3반</div>
-              <div className="mt-2 text-slate-500">학급·기사 분류</div>
-            </div>
-            <div className="bg-white border rounded-lg p-3">
-              <div className="font-bold text-emerald-800">Google Drive</div>
-              <div className="mt-2">연결 정보 복원</div>
-              <div>편집본 JSON·발간본 PNG</div>
-              <div className="mt-2 text-slate-500">파일 보관</div>
-            </div>
-          </div>
-          <div className="text-slate-600">Firebase는 Google Cloud 기반 서비스입니다. 학급 보관함을 추가해도 프로젝트 수는 늘어나지 않습니다.</div>
-        </div>
-      ),
+      summary: <GuideSummary section={USER_GUIDE_SECTIONS[4]}/>,
+      visual: <GuideFlow steps={GUIDE_FLOW_STEPS.PART5}/>,
     },
   ];
 
@@ -1790,78 +1649,7 @@ function UserGuideModal({ onClose, showToast }) {
 
   // 오프라인에서도 열람 가능한 HTML 사용 설명서 파일 다운로드
   const handleDownloadGuide = () => {
-    const htmlContent = `<!DOCTYPE html>
-<html lang="ko">
-<head>
-<meta charset="UTF-8" />
-<title>WePress (위프레스) 사용법 안내서 ${APP_VERSION} - 기리공작소</title>
-<style>
-  body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; line-height: 1.7; color: #1e293b; max-width: 860px; margin: 40px auto; padding: 0 24px; background: #f8fafc; }
-  .header { background: #1c1917; color: #fff; padding: 28px 32px; border-radius: 16px; margin-bottom: 28px; }
-  .badge { display: inline-block; background: #fbbf24; color: #1c1917; font-weight: 800; font-size: 12px; padding: 3px 10px; border-radius: 6px; margin-bottom: 8px; }
-  h1 { margin: 4px 0 8px; font-size: 26px; }
-  .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 22px 26px; margin-bottom: 20px; box-shadow: 0 2px 6px rgba(0,0,0,0.03); }
-  .part-tag { font-size: 12px; font-weight: 800; color: #4338ca; background: #eef2ff; padding: 3px 10px; border-radius: 999px; display: inline-block; margin-bottom: 8px; }
-  h2 { margin: 4px 0 12px; font-size: 18px; color: #0f172a; }
-  ul { padding-left: 20px; margin: 8px 0; }
-  li { margin-bottom: 6px; }
-  .hl-blue { color: #1d4ed8; font-weight: bold; }
-  .hl-amber { color: #b45309; font-weight: bold; }
-  .hl-green { color: #047857; font-weight: bold; }
-  .footer { text-align: center; font-size: 12px; color: #64748b; margin-top: 32px; }
-</style>
-</head>
-<body>
-  <div class="header">
-    <span class="badge">기리공작소 · WePress ${APP_VERSION}</span>
-    <h1>WePress (위프레스) 학교 신문 제작 플랫폼 사용 설명서</h1>
-    <p style="margin:0;color:#d6d3d1">교사·학생의 실제 학급 대기실 및 신문 제작 흐름 안내</p>
-  </div>
-  <div class="card"><span class="part-tag">PART 01 · 학교·학급 입장</span><h2>1. 교사 및 학생 시작하기</h2>
-    <ul>
-      <li>학교 검색에서 학교를 선택합니다. 교사는 Google 계정 인증 후 학년도·담당 학년·학급 또는 담당 교과를 선택해 작업실에 입장합니다.</li>
-      <li>학생은 학교·학년·반·이름을 입력합니다. 학년도는 자동 적용됩니다. 원하는 선생님 대기실을 고르며, 선택 가능한 선생님이 하나면 자동 선택됩니다.</li>
-      <li><strong>교사 승인 전 학생</strong>은 신문사 접근 불가입니다. 교사 승인 후 <strong>신문사 입장 전 학생</strong>으로 이동하며, 학생은 숫자 4자리 신문사 코드를 입력합니다.</li>
-      <li>학급 접속 정보는 동일 브라우저 프로필에서 최대 7일간 복원될 수 있습니다. 신문사는 들어갈 때마다 4자리 코드를 입력해야 합니다. 같은 브라우저 프로필의 여러 탭은 인증을 공유하므로 여러 학생을 테스트할 때 프로필을 분리하세요.</li>
-    </ul>
-  </div>
-  <div class="card"><span class="part-tag">PART 02 · 교사 학급 관리</span><h2>2. 학생 승인과 신문사 배정</h2>
-    <ul>
-      <li>교사는 학년도·학급 보관함을 선택하고 신문사 수를 정해 생성합니다. 신문사마다 발급된 4자리 코드를 학생에게 알려줍니다.</li>
-      <li>대기실의 <strong>교사 승인 전 학생</strong>에서 학생을 확인하고 승인합니다. 승인된 학생은 <strong>신문사 입장 전 학생</strong>에 표시됩니다.</li>
-      <li>신문사별 학생 명단에서 <strong>신문사 퇴장</strong>을 누르면 해당 학생의 신문사 배정만 해제됩니다. 학생도 <strong>신문사에서 나가기 · 다른 신문사 선택</strong>을 사용할 수 있습니다. 작성된 기사는 보존됩니다.</li>
-      <li>같은 이름의 새 익명 계정은 기존 학생과 자동으로 합쳐지지 않습니다. 교사가 본인 여부를 확인한 경우에만 <strong>본인 확인 후 새 계정 승인</strong>을 이용하세요. 이전 기사·편집장 권한은 자동 이전되지 않습니다.</li>
-    </ul>
-  </div>
-  <div class="card"><span class="part-tag">PART 03 · 기사와 설문</span><h2>3. 기사 작성·제출·설문</h2>
-    <ul>
-      <li>학생은 승인된 신문사에서 자신의 기사를 작성·수정·제출합니다. 사진을 첨부할 수 있으며 작업 중에는 임시 작업본과 서버 저장 상태를 확인합니다.</li>
-      <li>교사는 <strong>원고 검토·발간</strong>에서 원고를 읽고 교정하거나 수정 요청을 보냅니다. 학생은 요청 내용을 확인한 후 다시 제출합니다.</li>
-      <li>교사 신문사 설문에서는 질문과 선택지를 만들고 응답 수·비율을 확인할 수 있습니다. 학생 개인별 응답은 다른 학생에게 공개하지 않습니다.</li>
-      <li>연결 문제에 대비해 편집 가능한 JSON 작업본을 저장하고, 오래된 화면에서 최신 서버 원고를 덮어쓰지 않도록 다시 불러와 확인합니다.</li>
-    </ul>
-  </div>
-  <div class="card"><span class="part-tag">PART 04 · 지면 편집과 발간</span><h2>4. 편집장·지면 저장 및 공유·출력</h2>
-    <ul>
-      <li>신문 편집에서는 제출 기사를 지면에 배치하고 신문 제목·발간일·꾸미기·기사 위치·크기·글자 크기를 조절합니다.</li>
-      <li>기사를 제출한 학생 중 모둠에서 정한 학생이 <strong>내가 편집장 맡기</strong>로 지면을 편집할 수 있습니다. 작업 중 친구에게는 편집 중 상태 또는 이전 저장본이 표시됩니다.</li>
-      <li>편집장이 <strong>저장 및 공유</strong>를 누르면 그 시점의 지면 배치가 저장되고 친구들에게 공유됩니다. 교사는 학생 저장본을 검토해 공식 발간 지면에 반영할 수 있습니다.</li>
-      <li>교사는 공식 지면을 확인한 뒤 최종 발간합니다. A4/A3 신문 지면 PDF·JPG·PNG 저장을 이용하고, [Drive 발간본+편집본 저장]으로 교사 Drive에 발간본 PNG와 편집 가능한 JSON을 각각 보관할 수 있습니다. [Drive 보관본 보기·불러오기]에서 다운로드하며, 동일한 미발간 신문사에만 지면 배치·디자인 복원을 허용합니다. 발간본 원본은 덮어쓰지 않습니다.</li>
-    </ul>
-  </div>
-  <div class="card"><span class="part-tag">PART 05 · Firebase 및 오류 해결</span><h2>5. 개인 저장 공간과 재접속</h2>
-    <ul>
-      <li>교사는 Google 인증 후 개인 Firebase 프로젝트 하나를 연결합니다. Firestore, Google 인증, 학생 익명 인증을 준비하고 <strong>학생 승인 보안 규칙 업데이트·점검(V5)</strong>을 확인합니다.</li>
-      <li>개인 프로젝트 안에서 학년도·학급 보관함을 생성합니다. Google Drive의 비공개 앱 데이터 영역에는 프로젝트 연결 정보만 보관합니다. 교사 Drive의 별도 WePress 보관 파일에는 신문사 편집본 JSON과 발간본 PNG를 저장할 수 있습니다.</li>
-      <li>학생은 Google 계정 없이 Firebase 익명 UID로 구분됩니다. 다른 브라우저에서 같은 이름을 입력해도 기존 학생과 자동으로 같은 계정이 되지 않습니다. 기사·권한을 보호하려면 교사 본인 확인 절차를 거칩니다.</li>
-      <li>승인되었어도 코드 입력이나 신문사 입장이 안 되면 교사 대기실 승인 상태, 개인 Firebase 승인 연결, V5 규칙 설정을 순서대로 확인합니다.</li>
-      <li>Firebase 권한 오류가 발생하더라도 <strong>학급에서 나가기 · 학교·학급 다시 선택</strong>으로 빠져나갈 수 있습니다. 서버 퇴장 기록 실패 안내가 뜨면 교사에게 남은 계정 상태를 확인해 달라고 요청하세요.</li>
-      <li>기사·사진은 신문사 퇴장과 별도로 보존됩니다. 단, 다른 학생 UID로 자동 이동하지 않으므로 계정 변경 전 작업본을 백업하세요.</li>
-    </ul>
-  </div>
-  <div class="footer">기리공작소 · WePress (위프레스) ${APP_VERSION} 사용자 가이드</div>
-</body>
-</html>`;
+    const htmlContent = renderUserGuideHtml(APP_VERSION);
 
     const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -1880,7 +1668,7 @@ function UserGuideModal({ onClose, showToast }) {
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6">
-      <div className="bg-white rounded-3xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
+      <div className="bg-white rounded-3xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden" role="dialog" aria-modal="true" aria-label="WePress 사용법 도움말">
         {/* 모달 상단 헤더 */}
         <div className="bg-stone-900 text-white px-6 py-4 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3">
@@ -1895,12 +1683,27 @@ function UserGuideModal({ onClose, showToast }) {
                 <span className="text-xs text-stone-400">처음 오신 분들을 위한 안내서</span>
               </div>
               <h2 className="text-lg sm:text-xl font-extrabold text-white mt-0.5">
-                WePress(위프레스) 구조 및 파트별 사용 설명서
+                WePress(위프레스) 쉬운 사용법
               </h2>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
+            <button type="button"
+              onClick={()=>{
+                // Bookmarkable help route works on both /WePress/ and /WePress/test/.
+                // No account information or student work is shared with this page.
+                const url=new URL(window.location.pathname,window.location.origin);
+                url.searchParams.set('guide','1');
+                window.open(url.toString(),'_blank','noopener,noreferrer,width=980,height=800');
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-600 bg-stone-800 px-2.5 sm:px-3.5 py-2 text-xs font-bold text-white hover:bg-stone-700 transition-colors"
+              title="사용법을 새 창에서 열어 보면서 따라 하기"
+              aria-label="사용법을 새 창에서 열기"
+            >
+              <ExternalLink className="w-4 h-4" aria-hidden="true"/>
+              <span className="hidden sm:inline">새 창에서 보기</span>
+            </button>
             <button
               onClick={handleDownloadGuide}
               className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-xs flex items-center gap-1.5 shadow-sm transition-colors"
@@ -1911,26 +1714,22 @@ function UserGuideModal({ onClose, showToast }) {
             <button
               onClick={onClose}
               className="p-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 hover:text-white transition-colors"
-              title="닫기"
+              title="닫기" aria-label="사용법 도움말 닫기"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
         </div>
 
-        {/* 기능 상태를 명확하게 알리는 공통 안내 */}
-        <div className="px-6 py-3 border-b border-amber-200 bg-amber-50 text-xs text-amber-950 leading-relaxed break-keep">
-          <strong>이용 전 확인:</strong> 교사는 개인 Firebase 연결과 학생 승인 V5 보안 규칙을 확인해 주세요. 학생은 학교·학급 → 선생님 대기실 → 교사 승인 → 신문사 4자리 코드 순서로 입장합니다. 학급 접속은 최대 7일간 복원될 수 있지만 신문사 입장 코드는 매번 입력해야 합니다. 같은 브라우저 프로필에서 여러 학생으로 동시에 로그인하지 마세요. 권한 오류가 발생하면 교사에게 승인 연결을 확인하고 학급 나가기 버튼으로 이동할 수 있습니다.
-        </div>
         {/* 파트 필터 탭 바 */}
         <div className="bg-slate-100 px-6 py-2.5 border-b border-slate-200 flex items-center gap-1.5 overflow-x-auto shrink-0">
           {[
-            { id: 'ALL', label: '전체 흐름 한눈에 보기' },
-            { id: 'PART1', label: '1. 시작과 입장' },
-            { id: 'PART2', label: '2. 기사 작성·설문' },
-            { id: 'PART3', label: '3. 지면 편집' },
-            { id: 'PART4', label: '4. 확정·검토·저장' },
-            { id: 'PART5', label: '5. 내 저장 공간' },
+            { id: 'ALL', label: '처음 시작하기' },
+            { id: 'PART1', label: '1. 교사·학생 입장' },
+            { id: 'PART2', label: '2. 기사·설문' },
+            { id: 'PART3', label: '3. 지면 꾸미기' },
+            { id: 'PART4', label: '4. 발간·파일 저장' },
+            { id: 'PART5', label: '5. 처음 저장 공간 설정' },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -1947,11 +1746,43 @@ function UserGuideModal({ onClose, showToast }) {
         </div>
 
         {/* 본문 스크롤 영역 */}
-        <div className="p-6 overflow-y-auto space-y-6 bg-slate-50/70">
+        <div className="p-3 sm:p-6 overflow-y-auto space-y-4 sm:space-y-6 bg-slate-50/70">
+          {selectedPart==='ALL'&&<section aria-label="처음 시작하는 방법" className="space-y-3">
+            <div>
+              <h3 className="font-extrabold text-base sm:text-lg text-slate-900">처음 사용하나요? 이렇게 시작하면 됩니다.</h3>
+              <p className="text-xs sm:text-sm text-slate-600">선생님은 첫 설정을 한 번만 진행하면 됩니다. 필요한 안내는 설정 화면에서 순서대로 보여드립니다.</p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="rounded-2xl border border-indigo-200 bg-white p-4 space-y-2">
+                <div className="flex items-center gap-2 text-indigo-950 font-extrabold text-sm">
+                  <School className="w-4 h-4"/> 선생님
+                </div>
+                <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">{QUICK_START.teacher}</p>
+                <p className="text-xs text-slate-600">교사 화면의 <strong>[내 저장 공간]</strong>에서 <strong>[개인 Firebase 설정 시작]</strong>을 누르세요.</p>
+                <button type="button" onClick={()=>setSelectedPart('PART5')}
+                  className="text-xs font-bold rounded-lg bg-indigo-900 text-white px-3 py-2 hover:bg-indigo-800">
+                  설정 위치와 순서 자세히 보기
+                </button>
+              </div>
+              <div className="rounded-2xl border border-emerald-200 bg-white p-4 space-y-2">
+                <div className="flex items-center gap-2 text-emerald-950 font-extrabold text-sm">
+                  <GraduationCap className="w-4 h-4"/> 학생
+                </div>
+                <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">{QUICK_START.student}</p>
+                <p className="text-xs text-slate-600">선생님의 승인을 기다린 후, 알려주신 <strong>신문사 4자리 코드</strong>를 입력하면 됩니다.</p>
+              </div>
+            </div>
+          </section>}
+          {(selectedPart==='ALL'||selectedPart==='PART5')&&<details className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs sm:text-sm">
+            <summary className="font-bold text-slate-800 cursor-pointer">입장하거나 저장하는 데 문제가 있나요?</summary>
+            <ul className="mt-3 space-y-2 list-disc pl-5 text-slate-700">
+              {GUIDE_TROUBLESHOOTING.map(item=><li key={item.label}><strong>{item.label}</strong> — {item.description}</li>)}
+            </ul>
+          </details>}
           {visibleParts.map((part) => (
             <div
               key={part.id}
-              className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs grid grid-cols-1 lg:grid-cols-12 gap-5 items-center"
+              className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs grid grid-cols-1 lg:grid-cols-12 gap-5 items-start"
             >
               <div className="lg:col-span-6 space-y-2.5">
                 <span className={`inline-block text-[11px] font-extrabold px-2.5 py-0.5 rounded-full ${part.badgeBg}`}>
@@ -1960,7 +1791,7 @@ function UserGuideModal({ onClose, showToast }) {
                 <h3 className={`text-base font-extrabold ${part.accent}`}>
                   {part.title}
                 </h3>
-                <div className="text-xs sm:text-[13px] text-slate-600 leading-relaxed space-y-1">
+                <div className="text-xs sm:text-[13px] text-slate-600 leading-relaxed">
                   {part.summary}
                 </div>
               </div>
@@ -1968,7 +1799,7 @@ function UserGuideModal({ onClose, showToast }) {
               <div className="lg:col-span-6">
                 <div className="text-[10px] font-bold text-slate-400 mb-1 flex items-center gap-1">
                   <Layers className="w-3 h-3" />
-                  화면 구성 및 흐름 미리보기
+                  쉽게 보는 이용 순서
                 </div>
                 {part.visual}
               </div>
@@ -1979,7 +1810,7 @@ function UserGuideModal({ onClose, showToast }) {
         {/* 모달 하단 닫기 바 */}
         <div className="bg-white border-t border-slate-200 px-6 py-3 flex items-center justify-between shrink-0">
           <span className="text-xs text-slate-500">
-            우측 상단의 <strong className="text-stone-800">[사용법 도움말]</strong> 버튼을 누르면 언제든 다시 열람할 수 있습니다.
+            화면 위쪽 <strong className="text-stone-800">[사용법 도움말]</strong>에서 언제든 다시 확인할 수 있습니다.
           </span>
           <button
             onClick={onClose}
