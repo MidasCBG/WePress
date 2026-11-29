@@ -10,6 +10,7 @@ import {
 import type { TeacherFirestore } from './personalFirestore';
 import {hitTestOverlap} from './personalPageGeometry';
 import {defaultDesign,validateDesign,type NewspaperDesign} from './personalDesign';
+import {normalizeArticleAppearance,type ArticleAppearance} from './articleAppearance';
 import {type NewspaperSlot,validateSlots,slotArticles,vacateSlot,isSlotModel} from './personalSlots';
 
 export type NewspaperStatus='WRITING'|'EDITING'|'REVIEW'|'REVISION'|'PUBLISHED';
@@ -24,7 +25,7 @@ export type EditorialSnapshot={
   articles:EditorialArticle[];
 };
 export type EditorialArticle={
-  id:string;authorUid:string;title:string;subtitle:string;content:string;submitted:boolean;
+  id:string;authorUid:string;title:string;subtitle:string;content:string;submitted:boolean;appearance?:ArticleAppearance;
   teacherFeedback?:string;
   /** Teacher-owned snapshot; student documents and permissions are unaffected. */
   teacherCopy?:boolean;copiedFromArticleId?:string;
@@ -83,6 +84,7 @@ export async function loadEditorialSnapshot(ctx:TeacherFirestore,paperId:string)
       authorUid:String(value.authorUid||value.authorId||''),
       title:String(value.title||''),
       subtitle:String(value.subtitle||''),
+      ...(value.appearance?{appearance:normalizeArticleAppearance(value.appearance)}:{}),
       content:String(value.content||''),
       submitted:value.submitted===true,
       teacherFeedback:typeof value.teacherFeedback==='string'?value.teacherFeedback:undefined,
