@@ -26,6 +26,8 @@ export type EditorialSnapshot={
 export type EditorialArticle={
   id:string;authorUid:string;title:string;subtitle:string;content:string;submitted:boolean;
   teacherFeedback?:string;
+  /** Teacher-owned snapshot; student documents and permissions are unaffected. */
+  teacherCopy?:boolean;copiedFromArticleId?:string;
   updatedAtToken:string|null;
 };
 
@@ -84,6 +86,8 @@ export async function loadEditorialSnapshot(ctx:TeacherFirestore,paperId:string)
       content:String(value.content||''),
       submitted:value.submitted===true,
       teacherFeedback:typeof value.teacherFeedback==='string'?value.teacherFeedback:undefined,
+      teacherCopy:value.teacherCopy===true,
+      copiedFromArticleId:value.teacherCopy===true&&typeof value.copiedFromArticleId==='string'?value.copiedFromArticleId:undefined,
       updatedAtToken:articleTimestampToken(value.updatedAt),
     };
   });
@@ -180,6 +184,48 @@ export function initialLayout(articles:EditorialArticle[]):PaperLayoutItem[]{
     y:Math.floor(index/columns)*(100/rows),
     width:50,height:100/rows,
   }));
+}
+
+/** Duplicate a submitted article as a separate teacher-managed snapshot.
+ * No student document ID, invitation, membership or original article is changed.
+ * Reporter-owned photos and chart results are NOT duplicated.
+ */
+export async function duplicateEditorialArticle(
+  ctx:TeacherFirestore,paperId:string,sourceId:string,
+  expectedVersion:number,expectedArticleUpdatedAt:string|null
+):Promise<{articleId:string;version:number}>{
+  if(!/^[a-zA-Z0-9_-]{1,128}$/.test(sourceId))
+    throw Error('복제할 기사를 찾을 수 없습니다.');
+  const path=['teachers',ctx.uid,'newspapers',paperId,'articles'];
+  const existing=await getDocsFromServer(collection(ctx.db,...path));
+  if(existing.size>=36)throw Error('신문사 기사는 최대 36개입니다. 복제할 공간이 부족합니다.');
+  const paperRef=newspaperRef(ctx,paperId);
+  const sourceRef=doc(ctx.db,...path,sourceId);
+  const cloneRef=doc(collection(ctx.db,...path));
+  return runTransaction(ctx.db,async tx=>{
+    const [paper,original,empty]=await Promise.all([
+      tx.get(paperRef),tx.get(sourceRef),tx.get(cloneRef)
+    ]);
+    if(!paper.exists()||!original.exists())throw Error('신문사 또는 원본 기사를 찾지 못했습니다.');
+    const record=paper.data(),version=Number(record.version||1);
+    if(version!==expectedVersion)throw Error('다른 화면에서 신문이 변경되었습니다. 최신 목록을 불러와 주세요.');
+    if(record.status==='PUBLISHED')throw Error('발간된 신문의 기사는 복제할 수 없습니다.');
+    if(original.data().submitted!==true)throw Error('제출을 완료한 기사만 복제할 수 있습니다.');
+    if(articleTimestampToken(original.data().updatedAt)!==expectedArticleUpdatedAt)
+      throw Error('학생이 기사를 변경했습니다. 최신 원고를 확인해 주세요.');
+    if(empty.exists())throw Error('복제본 식별자가 겹쳤습니다. 다시 시도해 주세요.');
+    const title=String(original.data().title||'제목 없음').slice(0,191).trim()+' (복제본)';
+    const body=String(original.data().content||'');
+    if(body.length>100000)throw Error('복제할 기사의 내용이 너무 깁니다.');
+    tx.set(cloneRef,{
+      title,subtitle:String(original.data().subtitle||'').slice(0,250),
+      content:body,submitted:true,authorUid:String(original.data().authorUid||''),
+      teacherCopy:true,copiedFromArticleId:sourceId,
+      teacherEditedAt:serverTimestamp(),updatedAt:serverTimestamp()
+    });
+    tx.update(paperRef,{version:version+1,updatedAt:serverTimestamp()});
+    return {articleId:cloneRef.id,version:version+1};
+  });
 }
 
 /**
