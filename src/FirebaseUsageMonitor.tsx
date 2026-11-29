@@ -96,8 +96,8 @@ export default function FirebaseUsageMonitor({ownerSub,clientId}:{ownerSub:strin
         <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
           <div className="rounded-xl bg-indigo-50 border border-indigo-100 p-3 text-xs text-indigo-950 leading-relaxed">
             <strong>실제 Cloud Monitoring 관측값</strong>을 권한 승인 후 불러옵니다.
-            저장량은 최신 측정값, 읽기·쓰기·삭제는 <strong>최근 24시간</strong> 합계입니다.
-            무료 한도의 일일 집계 시간과 다르므로 비교 비율은 참고용입니다.
+            저장량은 최신 측정값, 읽기·쓰기·삭제는 <strong>오늘(미국 태평양 시간의 자정 이후)</strong> 관측값 합계입니다.
+            Firestore 무료 한도 재설정 시각과 비슷하지만, 수분의 집계 지연이 있으므로 비율은 참고용입니다.
           </div>
           {!projectId&&<p role="alert" className="rounded-lg bg-amber-50 border border-amber-300 p-3 text-sm text-amber-950">
             교사 설정에서 개인 Firebase 프로젝트를 연결한 뒤 사용할 수 있습니다.
