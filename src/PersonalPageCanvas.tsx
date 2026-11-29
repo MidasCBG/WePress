@@ -140,6 +140,7 @@ export default function PersonalPageCanvas({articles,slots,photos,charts={},imag
                 lineHeight:design.articleStyles?.[item.articleId]?.lineHeight||1.35}}>
               {article?.subtitle&&<p className="font-semibold italic mb-1">{article.subtitle}</p>}
               <ArticleVisualBody body={article?displayTypoPatches(article.content,design.proofs?.[article.id]):''}
+                inlineMarks={design.inlineMarks?.[item.articleId||'']}
                 compact
                 visuals={[
                   ...(photos[item.articleId||'']?[{key:'photo',src:photos[item.articleId||''],title:'기사 사진'}]:[]),
