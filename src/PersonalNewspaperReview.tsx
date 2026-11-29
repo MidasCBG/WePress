@@ -11,6 +11,9 @@ import type {ArticleChart} from './lib/personalArticleCharts';
 import {listTeacherArticleCharts} from './lib/personalArticleCharts';
 import {listTeacherImagePositions,type ArticleImagePosition} from './lib/articleImagePositions';
 import PersonalPageCanvas from './PersonalPageCanvas';
+import NewspaperEditToolbar from './NewspaperEditToolbar';
+import {useEditorialHistory} from './lib/useEditorialHistory';
+import type {ArticleFormatting} from './lib/personalDesign';
 import PersonalPrintablePage,{personalPrintableCss,PAPER_DIMENSIONS,PAPER_EXPORT_DPI,type NewspaperPaperSize} from './PersonalPrintablePage';
 import {preparePrintableNewspaper} from './lib/personalPrint';
 import {inspectRenderedNewspaper,printOverflowMessage,type PrintOverflowReport} from './lib/personalPrintPreflight';
@@ -50,6 +53,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const [slots,setSlots]=useState<NewspaperSlot[]>([]);
   const [slotCount,setSlotCount]=useState(4);
   const [currentPage,setCurrentPage]=useState(1);
+  const [zoom,setZoom]=useState(100);
   const [logoBusy,setLogoBusy]=useState(false);
   const [design,setDesign]=useState<NewspaperDesign|null>(null);
   const [selectedArticle,setSelectedArticle]=useState<string|null>(null);
@@ -68,6 +72,21 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const [editBody,setEditBody]=useState('');
   const [feedbackId,setFeedbackId]=useState<string|null>(null);
   const [feedbackText,setFeedbackText]=useState('');
+  const editable=!!data&&data.status!=='PUBLISHED'&&!busy&&!remoteUpdate;
+  const history=useEditorialHistory(design?{slots,design}:null,editable);
+  const undoLocal=()=>{
+    const restored=history.undo();
+    if(restored){setSlots(restored.slots);setItems(slotArticles(restored.slots));setDesign(restored.design);}
+  };
+  const redoLocal=()=>{
+    const restored=history.redo();
+    if(restored){setSlots(restored.slots);setItems(slotArticles(restored.slots));setDesign(restored.design);}
+  };
+  const changeArticleStyle=(patch:Partial<ArticleFormatting>)=>{
+    if(!selectedArticle||!editable)return;
+    setDesign(previous=>previous?{...previous,articleStyles:{...(previous.articleStyles||{}),
+      [selectedArticle]:{...(previous.articleStyles?.[selectedArticle]||{}),...patch}}}:previous);
+  };
   const connect=useCallback(async()=>{
     const connection=getFirebaseConnection(session.userId);
     if(!connection||connection.status!=='READY'||!session.googleCredential)
@@ -87,6 +106,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         listTeacherImagePositions(ctx,paper.id),
         getDoc(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paper.id)),
       ]);
+      history.reset({slots:snapshot.slots,design:snapshot.design});
       setData(snapshot);setItems(snapshot.items);setDesign(snapshot.design);setRemoteUpdate(false);
       setSlots(snapshot.slots);setSlotCount(snapshot.slots.length||Math.max(2,snapshot.items.length));
       setInvitations(invitationList);
@@ -278,6 +298,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       }
       setDesign(cleanDesign);
       setData({...data,items,slots,design:cleanDesign,status:'EDITING',version});
+      history.reset({slots,design:cleanDesign});
       showToast('신문 지면 배치가 개인 Firestore에 저장되었습니다.','success');
     }catch(e:any){setError(e.message||'저장하지 못했습니다.');}
     finally{setBusy(false);}
@@ -830,10 +851,20 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
               + 지면 추가
             </button>}
           </div>
+          <NewspaperEditToolbar zoom={zoom} onZoom={setZoom} onUndo={undoLocal} onRedo={redoLocal}
+            canUndo={history.canUndo} canRedo={history.canRedo} disabled={!editable}
+            selectedTitle={data.articles.find(a=>a.id===selectedArticle)?.title}
+            formatting={selectedArticle?design?.articleStyles?.[selectedArticle]:undefined}
+            onFormat={changeArticleStyle}/>
+          <div className="overflow-auto max-h-[75vh] rounded-lg border border-slate-200 bg-slate-100 p-2"
+            aria-label="신문 편집 지면 확대 보기">
+            <div style={{zoom:zoom/100}}>
           <PersonalPageCanvas articles={data.articles} slots={slots} page={currentPage}
             photos={photos} charts={charts} imagePositions={imagePositions} reporterNames={reporterNames} design={design||defaultDesign(data.title)} onMediaChange={updateMedia}
             onChange={setSlotPlacement} selected={selectedArticle} onSelect={setSelectedArticle}
             disabled={busy||data.status==='PUBLISHED'||remoteUpdate}/>
+            </div>
+          </div>
         </div>
         <aside className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2 xl:sticky xl:top-4">
           <h5 className="text-sm font-extrabold text-slate-900">제출 기사 보관함</h5>
