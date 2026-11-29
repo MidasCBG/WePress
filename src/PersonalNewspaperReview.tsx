@@ -11,6 +11,9 @@ import type {ArticleChart} from './lib/personalArticleCharts';
 import {listTeacherArticleCharts} from './lib/personalArticleCharts';
 import {listTeacherImagePositions,type ArticleImagePosition} from './lib/articleImagePositions';
 import PersonalPageCanvas from './PersonalPageCanvas';
+import ArticleVisualBody from './ArticleVisualBody';
+import {mapPositions} from './lib/articleImagePositions';
+import {displayTypoPatches} from './lib/editorProofs';
 import NewspaperEditToolbar from './NewspaperEditToolbar';
 import ArticleInlineFormattingPanel from './ArticleInlineFormattingPanel';
 import NewspaperObjectInspector from './NewspaperObjectInspector';
@@ -1102,8 +1105,25 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         {printArticles.map(a=><article key={a.id} className="paper-story">
           <h2 className="font-serif font-black text-lg mb-2">{a.title}</h2>
           {a.subtitle&&<p className="text-sm font-semibold italic mb-2">{a.subtitle}</p>}
-          {photos[a.id]&&<img src={photos[a.id]} alt={a.title+' 사진'} style={{maxWidth:'100%',maxHeight:'70mm',objectFit:'contain',marginBottom:'3mm'}}/>}
-          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{a.content}</p>
+          <div style={{
+            fontSize:(data.design.fonts?.[a.id]||11)+'pt',
+            fontFamily:data.design.faces?.[a.id]||'serif',
+            color:data.design.ink?.[a.id]||'#111827',
+            fontWeight:data.design.articleStyles?.[a.id]?.bold?'bold':undefined,
+            fontStyle:data.design.articleStyles?.[a.id]?.italic?'italic':undefined,
+            textDecoration:data.design.articleStyles?.[a.id]?.underline?'underline':undefined,
+            textAlign:data.design.articleStyles?.[a.id]?.align||'left',
+            lineHeight:data.design.articleStyles?.[a.id]?.lineHeight||1.35
+          }}>
+            <ArticleVisualBody body={displayTypoPatches(a.content,data.design.proofs?.[a.id])}
+              inlineMarks={data.design.inlineMarks?.[a.id]} printMode printMaxHeight="70mm"
+              visuals={[
+                ...(photos[a.id]?[{key:'photo',src:photos[a.id],title:a.title+' 사진'}]:[]),
+                ...(charts[a.id]||[]).map(chart=>({key:chart.id,src:chart.imageData,title:chart.title}))
+              ]}
+              positions={mapPositions(imagePositions[a.id]||[])}
+              widthStyles={data.design.media?.[a.id]||{}}/>
+          </div>
         </article>)}
       </div>
       {printArticles.length===0&&<p>인쇄할 제출 원고가 없습니다.</p>}
