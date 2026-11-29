@@ -29,7 +29,9 @@ export default function ArticleVisualBody({
     run.style?<span key={run.start} style={{
       fontWeight:run.style.bold?'bold':undefined,
       fontStyle:run.style.italic?'italic':undefined,
-      textDecoration:run.style.underline?'underline':undefined
+      textDecoration:run.style.underline?'underline':undefined,
+      fontFamily:run.style.fontFace||undefined,
+      fontSize:run.style.sizePct?run.style.sizePct+'%':undefined
     }}>{run.text}</span>:<React.Fragment key={run.start}>{run.text}</React.Fragment>
   );
   const [dragged,setDragged]=React.useState<string|null>(null);
