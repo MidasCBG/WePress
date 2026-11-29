@@ -23,9 +23,10 @@ import {useEditorialHistory} from './lib/useEditorialHistory';
 import type {ArticleFormatting} from './lib/personalDesign';
 import {readEditorDraft,writeEditorDraft,clearEditorDraft,type EditorDraft} from './lib/personalEditorDraft';
 
-export default function InvitedStudentEditor({ctx,preview,committed,disabled,charts={},photos={},imagePositions={},publicationRequested=false}:{
+export default function InvitedStudentEditor({ctx,preview,committed,disabled,charts={},photos={},imagePositions={},publicationRequested=false,onReturnToArticle,onRegisterReturn}:{
   ctx:StudentPersonalContext;preview:SharedPreview|null;
   committed:EditorCommittedDesign|null;disabled:boolean;charts?:Record<string,ArticleChart[]>;photos?:Record<string,string>;imagePositions?:Record<string,ArticleImagePosition[]>;publicationRequested?:boolean;
+  onReturnToArticle?:()=>Promise<boolean>;onRegisterReturn?:(callback:(()=>Promise<void>)|null)=>void;
 }){
   const [started,setStarted]=useState(false);
   const [slots,setSlots]=useState<NewspaperSlot[]>([]);
@@ -193,7 +194,11 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
     setDirty(true);
   };
   const start=async()=>{
-    if(!preview||disabled||busy)return;
+    if(disabled||busy)return;
+    if(!preview?.slots?.length){
+      setError('편집을 시작하려면 선생님이 [원고 검토·발간]에서 신문 영역을 나누고 [친구들과 지면 공유]를 먼저 해야 합니다. 편집장 권한은 정상이며 기본 지면만 준비되지 않았습니다.');
+      return;
+    }
     setBusy(true);setError('');setNotice('');
     try{
       await beginEditorSession(ctx);
@@ -203,11 +208,11 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
     finally{setBusy(false);}
   };
   const save=async()=>{
-    if(!preview||!design||!started||disabled||busy)return;
+    if(!preview||!design||!started||disabled||busy)return false;
     if(!navigator.onLine){
       writeEditorDraft(draftIdentity,baseVersion,committedRevision,slots,design);
       setError('기기의 인터넷 연결이 끊겼습니다. 지면은 이 기기에 임시 보관되며, 연결 복원 후 [저장 및 공유]를 다시 눌러야 합니다.');
-      return;
+      return false;
     }
     setBusy(true);setError('');setNotice('');
     try{
@@ -217,9 +222,30 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
       history.reset({slots,design});
       clearEditorDraft(draftIdentity);setRecoverable(null);setDraftWarning('');
       setNotice('신문 지면 전체를 저장하고 친구들에게 공유했습니다.');
-    }catch(e:any){setError(e?.code==='permission-denied'||/permission/i.test(e?.message||'')?'서식 저장 권한을 확인할 수 없습니다. 선생님께 개인 Firebase 설정의 학생 승인 보안 규칙·저장 확인을 다시 실행해 최신 V11 규칙을 적용해 달라고 요청하세요. 작업본은 이 기기에 유지됩니다.':e?.message||'신문 디자인을 저장하지 못했습니다. 변경 내용을 유지한 채 다시 확인해 주세요.');}
+      return true;
+    }catch(e:any){setError(e?.code==='permission-denied'||/permission/i.test(e?.message||'')?'서식 저장 권한을 확인할 수 없습니다. 선생님께 개인 Firebase 설정의 학생 승인 보안 규칙·저장 확인을 다시 실행해 최신 V11 규칙을 적용해 달라고 요청하세요. 작업본은 이 기기에 유지됩니다.':e?.message||'신문 디자인을 저장하지 못했습니다. 변경 내용을 유지한 채 다시 확인해 주세요.');return false;}
     finally{setBusy(false);}
   };
+  const returnToMyArticle=async()=>{
+    if(busy||disabled||publicationRequested||!onReturnToArticle)return;
+    // The currently edited layout must be committed before unlocking my story.
+    // A failed commit blocks navigation and keeps the draft for recovery.
+    if(started){
+      const saved=await save();
+      if(!saved)return;
+    }
+    setBusy(true);setError('');
+    try{
+      const unlocked=await onReturnToArticle();
+      if(!unlocked)setError('내 기사 작성으로 이동하지 못했습니다. 편집 작업은 저장되어 있습니다.');
+    }catch(e:any){
+      setError(e?.message||'기사 작성 화면으로 이동하지 못했습니다.');
+    }finally{setBusy(false);}
+  };
+  useEffect(()=>{
+    onRegisterReturn?.(returnToMyArticle);
+    return ()=>onRegisterReturn?.(null);
+  },[onRegisterReturn,returnToMyArticle]);
   const requestPublish=async()=>{
     if(disabled||publicationRequested||started||busy||!preview||!committed)return;
     if(committed.editorUid!==ctx.uid||committed.baseVersion!==baseVersion||committed.revision<1){
@@ -242,7 +268,7 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
     }catch(e:any){setError(e?.message||'마크 이미지를 처리하지 못했습니다.');}
   };
   const sendRevision=async()=>{
-    if(!requestTarget||!requestMessage.trim()||disabled||busy)return;
+    if(!requestTarget||disabled||busy)return;
     setBusy(true);setError('');
     try{
       await sendEditorRevisionRequest(ctx,requestTarget,requestMessage);
@@ -271,8 +297,13 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
     }}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div><span className="wp-role">학생 편집장</span><h2 className="font-bold text-lg text-indigo-950">신문 디자인</h2></div>
+      {onReturnToArticle&&<button type="button" disabled={disabled||busy||publicationRequested}
+        onClick={()=>void returnToMyArticle()}
+        className="rounded-lg border border-indigo-300 bg-indigo-50 text-indigo-950 px-4 py-2 text-sm font-bold disabled:opacity-40">
+        저장하고 내 기사 수정
+      </button>}
       {!started?
-        <button type="button" disabled={disabled||busy||!preview?.slots?.length}
+        <button type="button" disabled={disabled||busy}
           onClick={()=>void start()} className="rounded-lg bg-indigo-900 text-white px-4 py-2 text-sm font-bold disabled:opacity-40">
           편집 시작
         </button>:
@@ -294,7 +325,7 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
       {started?'드래그·경계선·글자 크기 조절은 이 화면에만 적용됩니다. 마지막에 [저장 및 공유]를 한 번 눌러 친구들과 공유하세요.':
         '편집을 시작하면 친구들에게 편집 중 상태가 표시됩니다. 최종 저장 전까지 친구들은 마지막 저장본을 봅니다.'}
     </p>
-    {!preview?.slots?.length&&<p className="text-xs text-amber-900">선생님이 신문 영역을 나누고 기본 신문 보기를 공유하면 시작할 수 있습니다.</p>}
+    {!preview?.slots?.length&&<p className="text-xs text-amber-900">편집장 등록은 완료됐습니다. 신문 영역을 아직 공유받지 못했으므로 선생님께 [원고 검토·발간]에서 기본 지면을 저장·공유해 달라고 요청하세요. [편집 시작]을 눌러도 준비 절차를 확인할 수 있습니다.</p>}
     {error&&<p role="alert" className="text-sm text-rose-900">{error}</p>}
     <p role="status" className={'wp-status '+(dirty?'wp-warning':'')}>
       {busy?'처리 중…':error?'작업 결과를 확인해 주세요.':notice|| (dirty?'저장하지 않은 변경 사항이 있습니다.':started?'편집 중 · 저장 및 공유로 확정하세요.':'저장된 지면을 표시합니다.')}
@@ -464,14 +495,14 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
           </button>
         </div>)}
         {requestTarget&&<div className="border border-amber-300 bg-amber-50 rounded-lg p-3 space-y-2">
-          <p className="text-xs font-bold">기자에게 수정 요청</p>
+          <p className="text-xs font-bold">기자에게 수정 요청 · 사유는 선택사항</p>
           <textarea value={requestMessage} maxLength={2000} rows={4}
             onChange={e=>setRequestMessage(e.target.value)}
-            placeholder="문장을 간추리거나 이미지 위치를 변경해야 하는 이유를 적어 주세요."
+            placeholder="필요하면 수정할 내용을 적어 주세요. (선택)"
             className="block w-full border rounded p-2 text-xs"/>
           <div className="flex gap-2">
             <button type="button" onClick={()=>void sendRevision()}
-              disabled={busy||!requestMessage.trim()} className="rounded bg-amber-800 text-white p-2 text-xs disabled:opacity-40">
+              disabled={busy} className="rounded bg-amber-800 text-white p-2 text-xs disabled:opacity-40">
               수정 요청
             </button>
             <button type="button" onClick={()=>setRequestTarget(null)}
