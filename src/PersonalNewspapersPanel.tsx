@@ -36,6 +36,7 @@ export default function PersonalNewspapersPanel({
   const [folderYearFilter,setFolderYearFilter]=useState('all');
   const [folderActionBusy,setFolderActionBusy]=useState<string|null>(null);
   const [folderDiagnostic,setFolderDiagnostic]=useState<Record<string,string>>({});
+  const [folderContents,setFolderContents]=useState<Record<string,{papers:number;students:number;surveys:number;grants:number}>>({});
   const selectedYear=session.year||currentSchoolYear();
   const folderSelectionKey=['wepress-teacher-folder-v2',session.userId,session.schoolId,selectedYear,session.teacherType,session.grade,session.classNum].join(':');
   const [selectedFolder,setSelectedFolder]=useState(()=>{
@@ -227,6 +228,9 @@ export default function PersonalNewspapersPanel({
     try{
       const route={schoolId:folder.schoolId||'',year:folder.year,grade:folder.grade,classNum:folder.classNum};
       if(!route.schoolId){setFolderDiagnostic(x=>({...x,[folder.id]:'이전 형식의 보관함입니다. 학급 연결 정보가 없어 자동 연결을 변경하지 않습니다.'}));return;}
+      const ctx=await connect();
+      const contents=await inspectClassFolder(ctx,folder);
+      setFolderContents(previous=>({...previous,[folder.id]:contents}));
       const scope=session.teacherType==='SUBJECT'?'GRADE':'CLASS';
       const state=await inspectOwnTeacherRoom(session.googleCredential||'',route,scope);
       const text=state.room
@@ -246,7 +250,7 @@ export default function PersonalNewspapersPanel({
       if(!folder.schoolId)throw Error('이전 형식의 학급 보관함은 연결 관계를 확인하기 전까지 삭제할 수 없습니다.');
       if(folder.schoolId===session.schoolId&&folder.year===selectedYear&&
          folder.grade===session.grade&&folder.classNum===session.classNum)
-        throw Error('현재 로그인한 학급 보관함은 자동으로 준비되므로 삭제할 수 없습니다. 다른 테스트 보관함을 선택해 주세요.');
+        throw Error('현재 로그인한 학급은 운영 중이므로 삭제할 수 없습니다. 다른 이전 학급 보관함을 선택해 주세요.');
       const ctx=await connect();
       const state=await inspectClassFolder(ctx,folder);
       if(state.papers||state.students||state.surveys||state.grants)
@@ -316,7 +320,7 @@ export default function PersonalNewspapersPanel({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h4 className="font-bold text-sm text-slate-900">전체 학급 보관함 관리</h4>
-            <p className="text-xs text-slate-600">저장된 학급 보관함과 기존 학생용 연결을 확인할 수 있습니다. 보관함 선택은 현재 학교에서만 가능합니다.</p>
+            <p className="text-xs text-slate-600">이전에 만든 학급 보관함별 자료와 학생용 연결을 확인할 수 있습니다. 보관함 선택은 현재 학교에서만 가능합니다.</p>
           </div>
           <label className="flex items-center gap-2 text-xs text-slate-700 font-bold">
             학년도
@@ -348,19 +352,25 @@ export default function PersonalNewspapersPanel({
                   </button>
                   <button type="button" disabled={busy||!!folderActionBusy} onClick={()=>void checkFolderLink(folder)}
                     className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold disabled:opacity-40">
-                    연결 확인
+                    자료·연결 확인
                   </button>
                   <button type="button" disabled={busy||!!folderActionBusy} onClick={()=>void removeFolder(folder)}
                     className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-800 disabled:opacity-40">
-                    빈 보관함 삭제
+                    비어 있으면 삭제
                   </button>
                 </div>
               </div>
+              {folderContents[folder.id]&&<div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs text-slate-700" aria-label="이 학급에 저장된 자료 현황">
+                <span className="rounded bg-slate-100 px-2 py-2">신문사 <strong>{folderContents[folder.id].papers}개</strong></span>
+                <span className="rounded bg-slate-100 px-2 py-2">학생 연결 <strong>{folderContents[folder.id].students}건</strong></span>
+                <span className="rounded bg-slate-100 px-2 py-2">설문 <strong>{folderContents[folder.id].surveys}개</strong></span>
+                <span className="rounded bg-slate-100 px-2 py-2">접속 권한 <strong>{folderContents[folder.id].grants}건</strong></span>
+              </div>}
               {folderDiagnostic[folder.id]&&<p role="status" className="text-xs text-slate-700 break-all bg-slate-50 p-2 rounded-lg">{folderDiagnostic[folder.id]}</p>}
             </div>)}
           {!folders.length&&<p className="text-xs text-slate-600">등록된 보관함이 없습니다.</p>}
         </div>
-        <p className="text-xs text-slate-600">다른 학교 보관함은 현재 학교 화면에서 선택할 수 없습니다. 학교를 변경해 접속하세요. 신문사·학생 기록 또는 학생용 연결이 있는 보관함은 삭제가 차단됩니다.</p>
+        <p className="text-xs text-slate-600">다른 학교 보관함은 해당 학교로 접속한 뒤 선택할 수 있습니다. [자료·연결 확인]에서 저장 자료를 살펴보세요. 신문사·학생 기록 또는 학생용 연결이 남은 보관함은 삭제되지 않으며, 자료는 먼저 각각 정리해야 합니다.</p>
       </section>
       <form onSubmit={event=>{event.preventDefault();void create();}}
         className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-3 sm:p-4 space-y-3">
