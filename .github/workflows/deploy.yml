@@ -54,6 +54,7 @@ jobs:
       # Author type controls + security rules V12 + shared/printed article render.
       # Revision: preserve old design fallbacks and article appearance through draft recovery.
       # Final author-workspace rollout: V12 rules help and recovery-safe style metadata.
+      # Guide regression fix: keep teacher Firebase setup steps in original order.
       - name: Check out classroom entry test version
         uses: actions/checkout@v4
         with:
