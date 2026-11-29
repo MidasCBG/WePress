@@ -4,20 +4,24 @@
  * Stale anchors are deliberately ignored rather than formatting the wrong text.
  */
 export type InlineStyleKey='bold'|'italic'|'underline';
+export const INLINE_FONTS=['sans-serif','serif','Georgia','monospace','Noto Serif KR'] as const;
+export type InlineFont=(typeof INLINE_FONTS)[number];
 export type ArticleInlineMark={
   start:number;end:number;anchor:string;
   bold?:boolean;italic?:boolean;underline?:boolean;
+  /** Optional per-phrase font and relative size; inherited font/size when absent. */
+  fontFace?:InlineFont;sizePct?:number;
 };
 export type ArticleTextRun={
   start:number;end:number;text:string;
-  style:Pick<ArticleInlineMark,'bold'|'italic'|'underline'>|null;
+  style:Pick<ArticleInlineMark,'bold'|'italic'|'underline'|'fontFace'|'sizePct'>|null;
 };
 export const MAX_INLINE_MARKS=24;
 export const MAX_INLINE_ANCHOR_CHARS=120;
 export const MAX_INLINE_ARTICLE_CHARS=1500;
 
 const styleKeys:InlineStyleKey[]=['bold','italic','underline'];
-const nonempty=(mark:ArticleInlineMark)=>styleKeys.some(key=>mark[key]===true);
+const nonempty=(mark:ArticleInlineMark)=>styleKeys.some(key=>mark[key]===true)||!!mark.fontFace||mark.sizePct!==undefined;
 
 /** Reject malformed or overlapping ranges before they reach Firestore. */
 export function validateArticleInlineMarks(input:unknown):ArticleInlineMark[]{
@@ -33,12 +37,17 @@ export function validateArticleInlineMarks(input:unknown):ArticleInlineMark[]{
       item.anchor.length>MAX_INLINE_ANCHOR_CHARS||
       item.anchor.length!==item.end-item.start||
       item.anchor.includes('\n')||!nonempty(item)||styleKeys.some(key=>
-        item[key]!==undefined&&typeof item[key]!=='boolean'))
+        item[key]!==undefined&&typeof item[key]!=='boolean')||
+      (item.fontFace!==undefined&&!INLINE_FONTS.includes(item.fontFace))||
+      (item.sizePct!==undefined&&(!Number.isInteger(item.sizePct)||
+        item.sizePct<80||item.sizePct>150||item.sizePct%10!==0)))
       throw Error('부분 서식의 위치·길이·글자 효과를 확인해 주세요.');
     return {start:item.start,end:item.end,anchor:item.anchor,
       ...(item.bold===true?{bold:true}:{}),
       ...(item.italic===true?{italic:true}:{}),
-      ...(item.underline===true?{underline:true}:{})};
+      ...(item.underline===true?{underline:true}:{}),
+      ...(item.fontFace?{fontFace:item.fontFace}:{}),
+      ...(item.sizePct!==undefined?{sizePct:item.sizePct}:{})};
   }).sort((a,b)=>a.start-b.start||a.end-b.end);
   for(let i=1;i<marks.length;i++)if(marks[i].start<marks[i-1].end)
     throw Error('부분 서식 구간이 겹칩니다. 구절을 다시 선택해 주세요.');
@@ -73,7 +82,8 @@ export function articleTextRuns(body:string,marks:ArticleInlineMark[]|undefined,
     const stop=sorted[index+1];
     const mark=active.find(item=>item.start<=start&&item.end>=stop);
     return {start,end:stop,text:body.slice(start,stop),
-      style:mark?{bold:mark.bold,italic:mark.italic,underline:mark.underline}:null};
+      style:mark?{bold:mark.bold,italic:mark.italic,underline:mark.underline,
+        fontFace:mark.fontFace,sizePct:mark.sizePct}:null};
   });
 }
 /** Find the requested occurrence instead of guessing when text repeats. */
@@ -112,6 +122,40 @@ export function toggleArticleInlineStyle(
     ...(previous||{})};
   if(next[key]===true)delete next[key];
   else next[key]=true;
+  return validateArticleInlineMarks([
+    ...existing.filter(mark=>mark!==previous),
+    ...(nonempty(next)?[next]:[])
+  ]);
+}
+
+/** Apply an approved font or relative size to an exact phrase, preserving other effects.
+ * Empty font/100% size remove only that appearance setting.
+ */
+export function setArticleInlineAppearance(
+  body:string,input:ArticleInlineMark[]|undefined,phrase:string,
+  occurrence:number,patch:{fontFace?:InlineFont|null;sizePct?:number|null}
+):ArticleInlineMark[]{
+  if(patch.fontFace!==undefined&&patch.fontFace!==null&&!INLINE_FONTS.includes(patch.fontFace))
+    throw Error('지원하지 않는 글꼴입니다.');
+  if(patch.sizePct!==undefined&&patch.sizePct!==null&&patch.sizePct!==100&&
+    (!Number.isInteger(patch.sizePct)||patch.sizePct<80||patch.sizePct>150||
+    patch.sizePct%10!==0))throw Error('구절 크기는 80~150% 범위에서 10% 단위로 지정해 주세요.');
+  const range=inlineMatchRange(body,phrase,occurrence);
+  const existing=activeInlineMarks(body,input);
+  if(existing.some(mark=>range.start<mark.end&&mark.start<range.end&&
+    (mark.start!==range.start||mark.end!==range.end)))
+    throw Error('서식 구간이 겹칩니다. 기존 구절 서식을 해제하거나 범위를 조정해 주세요.');
+  const previous=existing.find(mark=>mark.start===range.start&&mark.end===range.end);
+  const next:ArticleInlineMark={...range,anchor:body.slice(range.start,range.end),
+    ...(previous||{})};
+  if(patch.fontFace!==undefined){
+    if(patch.fontFace===null)delete next.fontFace;
+    else next.fontFace=patch.fontFace;
+  }
+  if(patch.sizePct!==undefined){
+    if(patch.sizePct===null||patch.sizePct===100)delete next.sizePct;
+    else next.sizePct=patch.sizePct;
+  }
   return validateArticleInlineMarks([
     ...existing.filter(mark=>mark!==previous),
     ...(nonempty(next)?[next]:[])
