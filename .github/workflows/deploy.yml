@@ -50,6 +50,7 @@ jobs:
       # Help wording test fix: distinguish private teacher Firebase from shared student directory.
       # Presentation: projector window with prominent classroom codes after newspaper creation.
       # Fix: article subtitle, one-click editor starter layout, editor self-revision and optional reason.
+      # Reporter editor: wide manuscript, caret-based media placement and corner resizing.
       - name: Check out classroom entry test version
         uses: actions/checkout@v4
         with:
