@@ -129,3 +129,19 @@ export function resizeSlotEdge(slots:NewspaperSlot[],slotId:string,
   if(collision)return slots;
   return slots.map(slot=>slot.slotId===slotId?next:slot);
 }
+
+/** Precise rectangle editor for keyboard/number input, preserving no-overlap rules. */
+export function setSlotRectangle(slots:NewspaperSlot[],slotId:string,
+  patch:Partial<Pick<NewspaperSlot,'x'|'y'|'width'|'height'>>):NewspaperSlot[]{
+  if(!slots.some(slot=>slot.slotId===slotId))throw Error('선택한 기사 영역을 찾을 수 없습니다.');
+  const entries=Object.entries(patch);
+  if(!entries.length)return slots;
+  for(const [key,value] of entries){
+    if(!['x','y','width','height'].includes(key)||!Number.isFinite(value))
+      throw Error('위치와 크기는 숫자로 입력해야 합니다.');
+  }
+  const next=slots.map(slot=>slot.slotId===slotId?{...slot,...Object.fromEntries(
+    entries.map(([key,value])=>[key,round(Number(value))]))}:slot);
+  validateSlots(next,new Set(slots.map(s=>s.articleId).filter((id):id is string=>!!id)));
+  return next;
+}
