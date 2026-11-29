@@ -1,22 +1,10 @@
-// Browser-side API client. Only enabled after the user configures the D1 Worker.
-// No credentials or student names are ever sent to unconfigured endpoints.
-export const LIVE_API_BASE = (import.meta.env.VITE_WEPRESS_API_BASE_URL || '').replace(/\/$/, '');
-export const LIVE_API_ENABLED = /^https:\/\//.test(LIVE_API_BASE) || /^http:\/\/localhost/.test(LIVE_API_BASE);
-export async function requestWePress(path:string, opts:{token?:string,method?:string,body?:any,signal?:AbortSignal}={}) {
-  if (!LIVE_API_ENABLED) throw Error('공유 서버가 연결되지 않았습니다. 관리자에게 D1 설정을 요청하세요.');
-  const response=await fetch(LIVE_API_BASE+'/api/v1/'+path.replace(/^\//,''),{
-    method:opts.method || 'GET',
-    signal:opts.signal,
-    cache:'no-store',
-    headers:{...(opts.body ? {'Content-Type':'application/json'}:{}),
-      ...(opts.token ? {Authorization:'Bearer '+opts.token}:{})},
-    ...(opts.body ? {body:JSON.stringify(opts.body)}:{})
-  });
-  const data=await response.json().catch(()=>({}));
-  if(!response.ok){
-    const error:any=new Error(data.error || '공유 서버 요청 실패 (HTTP '+response.status+')');
-    error.status=response.status;
-    throw error;
-  }
-  return data;
+/** Compatibility shim for the retired shared D1 API.
+ * The deployed classroom/student/editorial flows use personal Firebase Firestore.
+ * Keep this module while legacy App.tsx paths are incrementally removed.
+ * Never route student records to a developer-owned shared server.
+ */
+export const LIVE_API_BASE = '';
+export const LIVE_API_ENABLED = false;
+export async function requestWePress(_path:string, _opts:{token?:string,method?:string,body?:unknown,signal?:AbortSignal}={}):Promise<never> {
+  throw Error('이전 D1 공유 서버는 사용하지 않습니다. Firebase 학급 경로를 이용해 주세요.');
 }
