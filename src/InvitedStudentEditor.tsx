@@ -43,15 +43,17 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
   const canEdit=started&&!busy&&!disabled&&!publicationRequested;
   const history=useEditorialHistory(design?{slots,design}:null,canEdit);
   const undoLocal=()=>{
+    if(!canEdit)return;
     const copy=history.undo();
     if(copy){setSlots(copy.slots);setDesign(copy.design);setDirty(true);}
   };
   const redoLocal=()=>{
+    if(!canEdit)return;
     const copy=history.redo();
     if(copy){setSlots(copy.slots);setDesign(copy.design);setDirty(true);}
   };
   const changeArticleStyle=(patch:Partial<ArticleFormatting>)=>{
-    if(!selected||!canEdit)return;
+    if(!selected||!canEdit||!slots.some(slot=>slot.articleId===selected))return;
     setDesign(previous=>previous?{...previous,articleStyles:{...(previous.articleStyles||{}),
       [selected]:{...(previous.articleStyles?.[selected]||{}),...patch}}}:previous);
     setDirty(true);
