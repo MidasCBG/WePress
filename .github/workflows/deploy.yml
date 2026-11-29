@@ -43,6 +43,7 @@ jobs:
       # Final: clear prerequisite error when shared directory rules are not yet published.
       # Release: general teacher storage inventory and safe classroom connection cleanup.
       # Final wording: standard classroom room-management labels, no test assumption.
+      # Safety: avoid rebind until all former student records are deleted.
       - name: Check out classroom entry test version
         uses: actions/checkout@v4
         with:
