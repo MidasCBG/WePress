@@ -13,6 +13,50 @@ import TeacherClassLobby from './TeacherClassLobby';
 import {inspectOwnTeacherRoom} from './lib/teacherRoomDirectory';
 import {currentSchoolYear} from './lib/teacherRecentClasses';
 
+
+/** Projection window contains only numbered newsroom titles and 4-digit codes,
+ * never credentials, student data, or private Firebase document content. */
+function renderStudentCodes(win:Window,rows:PersonalNewspaper[],classLabel:string){
+  try{
+    const doc=win.document;
+    if(!doc.getElementById('wepress-projector-grid')){
+      doc.open();
+      doc.write(\`<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WePress · 신문사 입장 코드</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101012;color:#fff;font-family:system-ui,'Malgun Gothic',sans-serif}
+header{padding:clamp(18px,2.5vw,40px);display:flex;align-items:center;gap:20px;flex-wrap:wrap;background:#19191d}
+h1{font-size:clamp(27px,3.2vw,64px);margin:0;font-weight:900}header p{font-size:clamp(14px,1.5vw,26px);color:#d0d0d4;margin:6px 0 0}
+.toolbar{margin-left:auto;display:flex;gap:10px}
+button{font:700 15px system-ui;border:1px solid #72727e;background:#292932;color:white;border-radius:10px;padding:12px 18px;cursor:pointer}
+main{padding:clamp(14px,2vw,32px)}#wepress-projector-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:clamp(14px,2vw,28px)}
+.paper{border:3px solid #eab308;border-radius:22px;padding:clamp(22px,3vw,50px);background:#050505;text-align:center;min-height:250px;display:flex;flex-direction:column;justify-content:center;gap:10px}
+.name{font-size:clamp(30px,3.6vw,70px);font-weight:900;color:#fff;line-height:1.2}.code{font-size:clamp(80px,10vw,170px);font-weight:950;letter-spacing:.13em;font-variant-numeric:tabular-nums;color:#fde047;line-height:1.2;white-space:nowrap}
+footer{text-align:center;padding:24px;color:#b5b5bd;font-size:clamp(15px,1.5vw,25px)}
+@media(max-width:540px){.code{font-size:clamp(58px,16vw,105px)}}
+@media print{body{background:white;color:black}.toolbar{display:none}.paper{break-inside:avoid}.name{color:#111}}
+</style></head><body><header><div><h1>신문사 입장 코드</h1><p id="wepress-projector-class"></p></div><div class="toolbar"><button id="wepress-projector-fullscreen" type="button">전체 화면</button></div></header><main><div id="wepress-projector-grid"></div></main><footer>선생님의 승인을 받은 뒤, 자신의 신문사 코드를 입력하세요.</footer>
+<script>document.getElementById('wepress-projector-fullscreen').addEventListener('click',function(){if(document.fullscreenElement){document.exitFullscreen()}else{document.documentElement.requestFullscreen().catch(function(){})}});</script></body></html>\`);
+      doc.close();
+    }
+    const grid=doc.getElementById('wepress-projector-grid');
+    if(!grid)return;
+    const title=doc.getElementById('wepress-projector-class');
+    if(title)title.textContent=classLabel;
+    grid.replaceChildren();
+    for(const paper of rows){
+      if(!/^\d{4}$/.test(String(paper.code||'')))continue;
+      const box=doc.createElement('section');box.className='paper';
+      const name=doc.createElement('div');name.className='name';
+      name.textContent=paper.title||'신문사';
+      const code=doc.createElement('div');code.className='code';
+      code.textContent=String(paper.code);
+      box.append(name,code);grid.append(box);
+    }
+  }catch{/* A closed or navigated window should never interrupt newspaper creation. */}
+}
+
 /**
  * Transitional teacher-only personal data view.
  *
@@ -86,6 +130,22 @@ export default function PersonalNewspapersPanel({
     }
   };
   const pendingRef=useRef<string|null>(null);
+  const projectorRef=useRef<Window|null>(null);
+  const openProjector=(items:PersonalNewspaper[],label:string,focus=true)=>{
+    let popup=projectorRef.current;
+    if(!popup||popup.closed){
+      popup=window.open('','wepress-classroom-codes','width=1440,height=900');
+      if(!popup){
+        showToast('새 창이 차단되었습니다. 팝업을 허용하거나 [학생용 코드 화면 열기]를 눌러주세요.','info');
+        return null;
+      }
+      projectorRef.current=popup;
+    }
+    renderStudentCodes(popup,items,label);
+    if(focus)popup.focus();
+    return popup;
+  };
+
   // Parent toast callbacks may be recreated every render; they must not
   // restart the teacher's Firestore loading effect or flicker action buttons.
   const toastRef=useRef(showToast);
@@ -171,6 +231,13 @@ export default function PersonalNewspapersPanel({
   };
   const selectedPapers=papers.filter(p=>p.classFolderId===selectedFolder&&isActivePersonalNewspaper(p));
   const archivedPapers=papers.filter(p=>p.classFolderId===selectedFolder&&!isActivePersonalNewspaper(p));
+  useEffect(()=>{
+    const popup=projectorRef.current;
+    if(popup&&!popup.closed)
+      renderStudentCodes(popup,selectedPapers,folders.find(f=>f.id===selectedFolder)?.label||'우리 반');
+  },[papers,selectedFolder,folders]);
+  const showCodes=()=>openProjector(selectedPapers,folders.find(f=>f.id===selectedFolder)?.label||'우리 반');
+
   const create=async()=>{
     if(busy)return;
     const amount=Number(count);
@@ -179,6 +246,9 @@ export default function PersonalNewspapersPanel({
       showToast((adding?'추가할':'운영할')+' 신문사 수를 1~20 사이의 숫자로 입력해 주세요.','error');return;
     }
     if(!selectedFolder){showToast('학급을 먼저 선택해 주세요.','error');return;}
+    // Open during the actual click/Enter gesture, before any async Firebase call.
+    // Browsers otherwise block the automatic projector window.
+    const projector=openProjector(selectedPapers,folders.find(f=>f.id===selectedFolder)?.label||'우리 반',false);
     setBusy(true);
     try {
       const ctx=await connect();
@@ -216,6 +286,10 @@ export default function PersonalNewspapersPanel({
       if(created.length!==remaining)throw Error('생성 확인 결과가 요청 수량과 다릅니다.');
       pendingRef.current=null;
       setCount('');
+      if(projector&&!projector.closed){
+        renderStudentCodes(projector,[...live,...created],folder.label);
+        projector.focus();
+      }
       await refresh();
       showToast('신문사 '+remaining+'개 '+(adding?'추가':'생성')+' 완료 · 총 '+desired+'개 운영','success');
     }catch(e:any){
@@ -392,6 +466,13 @@ export default function PersonalNewspapersPanel({
         </div>
         <p className="text-xs text-slate-600">다른 학교의 학급은 해당 학교로 접속한 뒤 선택할 수 있습니다. [자료·연결 확인]에서 저장 자료를 살펴보세요. 신문·학생 기록이 남은 보관함은 바로 삭제되지 않으며, 자료를 먼저 확인하고 정리해야 합니다.</p>
       </section>
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-900 px-4 py-3 text-white">
+        <p className="text-xs sm:text-sm">전자칠판에 신문사 번호와 입장 코드를 크게 보여줄 수 있습니다.</p>
+        <button type="button" onClick={()=>showCodes()} disabled={!selectedFolder||busy||!selectedPapers.length}
+          className="shrink-0 rounded-lg border border-yellow-300 bg-yellow-400 px-3 py-2.5 text-xs sm:text-sm font-extrabold text-slate-950 disabled:opacity-40">
+          학생용 코드 화면 열기 ↗
+        </button>
+      </div>
       <form onSubmit={event=>{event.preventDefault();void create();}}
         className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-3 sm:p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
