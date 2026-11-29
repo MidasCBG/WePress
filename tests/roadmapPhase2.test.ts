@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {EditorialHistory} from '../src/lib/editorHistory';
+import {designForPlacedArticles} from '../src/lib/editorLayoutDesign';
 import {defaultDesign,validateDesign} from '../src/lib/personalDesign';
 import {createNewspaperSlots,assignArticle,setSlotRectangle} from '../src/lib/personalSlots';
 
@@ -54,4 +55,26 @@ test('phase 2: numeric slot geometry is validated against overlaps and bounds',(
   assert.throws(()=>setSlotRectangle(baseline,'slot-1',{width:65}),/겹칩니다/);
   assert.throws(()=>setSlotRectangle(baseline,'slot-1',{x:-1}),/페이지 밖/);
   assert.throws(()=>setSlotRectangle(baseline,'slot-1',{width:Number.NaN}),/숫자/);
+});
+
+test('phase 2: removed articles do not leave invalid formatting when teacher saves',()=>{
+  const design=defaultDesign('우리 반 신문');
+  const withStyles={
+    ...design,
+    fonts:{reporter1:12,withdrawn:15},
+    faces:{reporter1:'serif',withdrawn:'Georgia'},
+    ink:{withdrawn:'#1e3a8a'},
+    media:{withdrawn:{}},
+    articleStyles:{reporter1:{bold:true},withdrawn:{underline:true}},
+    proofs:{withdrawn:[]},
+  };
+  const clean=designForPlacedArticles(withStyles,[{articleId:'reporter1'}]);
+  assert.deepEqual(Object.keys(clean.fonts),['reporter1']);
+  assert.deepEqual(Object.keys(clean.faces||{}),['reporter1']);
+  assert.deepEqual(Object.keys(clean.ink||{}),[]);
+  assert.deepEqual(Object.keys(clean.articleStyles||{}),['reporter1']);
+  assert.deepEqual(Object.keys(clean.proofs||{}),[]);
+  assert.deepEqual(Object.keys(clean.media||{}),[]);
+  assert.equal(validateDesign(clean,new Set(['reporter1'])).articleStyles?.reporter1?.bold,true);
+  assert.equal(designForPlacedArticles(design,[]).masthead.paperTitle,'우리 반 신문');
 });
