@@ -41,15 +41,15 @@ export default function InvitedStudentSharedPreview({preview,charts={},photos={}
             style={{left:item.x+'%',top:item.y+'%',width:item.width+'%',height:item.height+'%'}}>
             <h4 className="font-bold border-b border-stone-200 bg-stone-100 p-1 text-[10px]">{article?.title||'빈 기사 영역'}</h4>
             <div className="p-1 whitespace-pre-wrap break-words overflow-hidden"
-              style={{fontSize:Math.max(8,Math.min(18,preview.fonts[item.articleId||'']||11))*normalizeArticleAppearance(article?.appearance).fontSizePct/100+'px',
+              style={{fontSize:Math.max(8,Math.min(18,preview.fonts[item.articleId||'']||11))*(article?.appearance?normalizeArticleAppearance(article.appearance).fontSizePct/100:1)+'px',
                 padding:(preview.articleStyles?.[item.articleId||'']?.paddingMm??2)+'mm',
                 lineHeight:preview.articleStyles?.[item.articleId||'']?.lineHeight||1.35,
                 fontWeight:preview.articleStyles?.[item.articleId||'']?.bold?'bold':undefined,
                 fontStyle:preview.articleStyles?.[item.articleId||'']?.italic?'italic':undefined,
                 textDecoration:preview.articleStyles?.[item.articleId||'']?.underline?'underline':undefined,
-                textAlign:normalizeArticleAppearance(article?.appearance).textAlign,
-                fontFamily:normalizeArticleAppearance(article?.appearance).fontFamily,
-                color:normalizeArticleAppearance(article?.appearance).color}}>
+                textAlign:article?.appearance?normalizeArticleAppearance(article.appearance).textAlign:(preview.articleStyles?.[item.articleId||'']?.align||'left'),
+                fontFamily:article?.appearance?normalizeArticleAppearance(article.appearance).fontFamily:(preview.faces?.[item.articleId||'']||'serif'),
+                color:article?.appearance?normalizeArticleAppearance(article.appearance).color:(preview.ink?.[item.articleId||'']||'#111827')}}>
               {article?.subtitle&&<p className="italic font-bold">{article.subtitle}</p>}
               <ArticleVisualBody body={article?displayTypoPatches(article.content,preview.proofs?.[article.id]):''}
                 inlineMarks={preview.inlineMarks?.[item.articleId||'']} compact
