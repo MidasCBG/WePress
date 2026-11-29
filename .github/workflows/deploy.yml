@@ -41,6 +41,7 @@ jobs:
       # Final revision: never mutate a published folder link or delete an active homeroom.
       # Release: teacher-confirmed test roster purge and actionable classroom conflict guidance.
       # Final: clear prerequisite error when shared directory rules are not yet published.
+      # Release: general teacher storage inventory and safe classroom connection cleanup.
       - name: Check out classroom entry test version
         uses: actions/checkout@v4
         with:
