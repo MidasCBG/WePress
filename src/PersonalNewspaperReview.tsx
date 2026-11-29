@@ -438,7 +438,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       });
       if(document.fonts?.ready)await document.fonts.ready;
       const root=document.getElementById('wepress-personal-print');
-      const sheet=root?.querySelector<HTMLElement>('.wepress-print-sheet');
+      const sheet=root?.querySelector<HTMLElement>('.wepress-print-sheet[data-sheet-page="'+currentPage+'"]');
       if(!root||!sheet)throw Error('신문 지면을 이미지로 변환할 수 없습니다.');
       await Promise.all(Array.from(root.querySelectorAll('img')).map(image=>
         image.decode?.().catch(()=>{})||Promise.resolve()
@@ -459,11 +459,11 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       const safeName=(data.design.masthead.paperTitle||data.title||paper.title||'WePress-신문')
         .replace(/[\\/:*?"<>|\\u0000-\\u001f]/g,'_').slice(0,80);
       link.href=url;
-      link.download=safeName+'-'+paperSize+'-300dpi.'+format;
+      link.download=safeName+'-'+currentPage+'면-'+paperSize+'-300dpi.'+format;
       document.body.appendChild(link);
       link.click();
       link.remove();
-      showToast(paperSize+' · 300dpi '+format.toUpperCase()+' 이미지가 내 컴퓨터에 저장되었습니다.','success');
+      showToast(currentPage+'면 · '+paperSize+' · 300dpi '+format.toUpperCase()+' 이미지가 내 컴퓨터에 저장되었습니다.','success');
     }catch(e:any){setError('이미지 저장 실패: '+(e?.message||'브라우저 이미지 변환 오류'));}
     finally{
       setExportingImage(false);
@@ -511,22 +511,29 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     try{
       if(document.fonts?.ready)await document.fonts.ready;
       const root=document.getElementById('wepress-personal-print');
-      const sheet=root?.querySelector<HTMLElement>('.wepress-print-sheet');
-      if(!root||!sheet)throw Error('인쇄용 지면을 찾지 못했습니다.');
+      const sheets=root?Array.from(root.querySelectorAll<HTMLElement>('.wepress-print-sheet')):[];
+      if(!root||!sheets.length)throw Error('인쇄용 지면을 찾지 못했습니다.');
       await Promise.all(Array.from(root.querySelectorAll('img')).map(img=>
         img.decode?.().catch(()=>{})||Promise.resolve()));
       await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
       const report=inspectRenderedNewspaper(root);
       if((report.mastheadOverflow||report.articleIds.length)&&
         !window.confirm(printOverflowMessage(report)+'\\n\\nDrive 발간본 이미지에도 같은 잘림 현상이 발생할 수 있습니다. 그래도 저장하시겠습니까?'))return;
-      const png=await toPng(sheet,{pixelRatio:PAPER_EXPORT_DPI/96,
-        backgroundColor:'#ffffff',cacheBust:false,skipAutoScale:true});
-      const image=await (await fetch(png)).blob();
-      // Save editable data first, then the immutable published image.
-      // Partial-upload errors are surfaced; never report a false all-saved result.
+      // Save the editable edition plus every printable sheet (1–3).
+      // Incomplete uploads surface an error; never report partial success.
       await saveEditorialBackupToDrive(token,backup);
-      await savePublishedImageToDrive(token,backup,image,paperSize);
-      showToast('Drive에 최종 발간본 PNG와 편집본 JSON을 모두 저장했습니다.','success');
+      let pageCount=0;
+      for(const sheet of sheets){
+        const page=Number(sheet.dataset.sheetPage);
+        if(!Number.isInteger(page)||page<1||page>3)
+          throw Error('인쇄 지면 번호를 확인할 수 없습니다.');
+        const png=await toPng(sheet,{pixelRatio:PAPER_EXPORT_DPI/96,
+          backgroundColor:'#ffffff',cacheBust:false,skipAutoScale:true});
+        const image=await (await fetch(png)).blob();
+        await savePublishedImageToDrive(token,backup,image,paperSize,page);
+        pageCount++;
+      }
+      showToast('Drive에 총 '+pageCount+'면의 최종 발간본 PNG와 편집본 JSON을 저장했습니다.','success');
     }finally{setExportingImage(false);setMeasuringPrint(false);}
   });
   const restoreDriveLayout=(file:DriveArchiveFile)=>void withDrive(async token=>{
@@ -664,12 +671,12 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         <button type="button" disabled={!data||busy||changed||remoteUpdate||printBusy||!printModel?.stories.length}
           onClick={()=>void savePageImage('jpg')}
           className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold disabled:opacity-40">
-          JPG 저장
+          {currentPage}면 JPG 저장
         </button>
         <button type="button" disabled={!data||busy||changed||remoteUpdate||printBusy||!printModel?.stories.length}
           onClick={()=>void savePageImage('png')}
           className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold disabled:opacity-40">
-          PNG 저장
+          {currentPage}면 PNG 저장
         </button>
         <button type="button" disabled={!data||busy||changed||remoteUpdate||printBusy||!printArticles.length}
           onClick={()=>void requestPrint('articles')}
