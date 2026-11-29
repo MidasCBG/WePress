@@ -32,6 +32,7 @@ jobs:
       # Public release is pinned so later experiments cannot change production.
       # Both builds currently use v1.4.4; versions must stay synchronized.
       # Rebuild 2026-11-29: Spark-safe Firebase console usage link on both sites.
+      # Rebuild: single usage link and teacher-friendly database/setup guidance.
       - name: Check out classroom entry test version
         uses: actions/checkout@v4
         with:
