@@ -65,7 +65,8 @@ export function cleanCommittedDesign(
         .filter(([id])=>allowed.has(id))),
       faces:Object.fromEntries(Object.entries(design.faces||{}).filter(([id])=>allowed.has(id))),
       ink:Object.fromEntries(Object.entries(design.ink||{}).filter(([id])=>allowed.has(id))),
-      proofs:Object.fromEntries(Object.entries(design.proofs||{}).filter(([id])=>allowed.has(id)))
+      proofs:Object.fromEntries(Object.entries(design.proofs||{}).filter(([id])=>allowed.has(id))),
+      articleStyles:Object.fromEntries(Object.entries(design.articleStyles||{}).filter(([id])=>allowed.has(id)))
     },allowed),
   };
 }
@@ -199,7 +200,7 @@ export function normalizeSharedView(preview:SharedPreview,view:EditorCommittedDe
   try{
     const {slots,design}=cleanCommittedDesign(preview,view.slots,view.design);
     return {...preview,masthead:design.masthead,fonts:design.fonts,media:design.media||{},
-      faces:design.faces||{},ink:design.ink||{},proofs:design.proofs||{},
+      faces:design.faces||{},ink:design.ink||{},proofs:design.proofs||{},articleStyles:design.articleStyles||{},
       articles:preview.articles,
       slots:slots.map(({slotId,articleId,x,y,width,height,page})=>({
         slotId,articleId,x,y,width,height,...(page&&page>1?{page}:{})
