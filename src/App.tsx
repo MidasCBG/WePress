@@ -9,7 +9,6 @@ import {
   HelpCircle, Layers, CheckSquare
 } from 'lucide-react';
 import {createBackup, validateBackup, mergeBackup, downloadEditable, downloadNewspaperImage, requestDriveToken, saveDriveBackup, listDriveBackups, loadDriveBackup, createNewspaperExportBlob, savePublishedFilesToDrive, downloadBlob} from './lib/wepressStorage';
-import {LIVE_API_ENABLED, requestWePress} from './lib/wepressApi';
 import {getFirebaseConnection, saveFirebaseConnection, startTeacherFirebaseSetup, connectExistingTeacherFirebase} from './lib/firebaseProvisioning';
 import {storeConnectionInDrive, restoreConnectionFromDrive} from './lib/firebaseConnectionDrive';
 import {connectTeacherFirestore, listPersonalNewspapers, verifyPersonalFirestoreWrites} from './lib/personalFirestore';
@@ -68,189 +67,11 @@ const FONT_COLORS = [
   { id: 'sepia', name: '세피아 브라운', value: '#451a03' },
 ];
 
-// 초기 데모용 데이터베이스 상태 (실시간 협업 및 역할 전환 테스트 가능)
-const INITIAL_DB = {
-  newspapers: [
-    {
-      id: 'NP-101',
-      schoolId: 'SCH-001',
-      code: '2026',
-      teacherId: 'TCH-01',
-      teacherName: '이서연 선생님',
-      targetScope: { type: 'CLASS', grades: [5], classNum: 2 },
-      title: '1번 신문사',
-      publishDate: '2026년 11월 25일 수요일',
-      participants: '김가람, 박도윤, 최서아',
-      status: 'EDITING', // 'WRITING' | 'EDITING' | 'REVIEW' | 'REVISION'
-      editorId: 'STU-01',
-      lastEditorId: 'STU-01',
-      version: 2,
-      styleId: 'classic-times',
-      paperId: 'newsprint',
-      fontColor: '#1c1917',
-      members: [
-        { id: 'STU-01', name: '김가람', grade: 5, classNum: 2, online: true, confirmedVersion: 0 },
-        { id: 'STU-02', name: '박도윤', grade: 5, classNum: 2, online: true, confirmedVersion: 0 },
-        { id: 'STU-03', name: '최서아', grade: 5, classNum: 2, online: false, confirmedVersion: 0 },
-      ],
-      layoutItems: [
-        {
-          id: 'LAY-1',
-          articleId: 'ART-1',
-          x: 24,
-          y: 165,
-          width: 440,
-          height: 310,
-        },
-        {
-          id: 'LAY-2',
-          articleId: 'ART-2',
-          x: 484,
-          y: 165,
-          width: 260,
-          height: 310,
-        },
-      ],
-      memos: [
-        {
-          id: 'MEMO-1',
-          teacherName: '이서연 선생님',
-          content: '제목이 아주 흥미롭네요! 부제목을 한 줄 추가하면 더 돋보일 것 같아요.',
-          targetX: 240,
-          targetY: 210,
-          articleId: 'ART-1',
-          status: 'ACTIVE', // 'ACTIVE' | 'RESOLVED' | 'IGNORED'
-        },
-      ],
-    },
-  ],
-  classLobbyStudents: [
-    { id: 'STU-01', schoolId: 'SCH-001', name: '김가람', grade: 5, classNum: 2, newspaperId: 'NP-101', assignedNewspaperId: 'NP-101', online: true },
-    { id: 'STU-02', schoolId: 'SCH-001', name: '박도윤', grade: 5, classNum: 2, newspaperId: 'NP-101', assignedNewspaperId: null, online: true },
-    { id: 'STU-03', schoolId: 'SCH-001', name: '최서아', grade: 5, classNum: 2, newspaperId: 'NP-101', assignedNewspaperId: null, online: false },
-    { id: 'STU-04', schoolId: 'SCH-001', name: '정하준', grade: 5, classNum: 2, newspaperId: null, assignedNewspaperId: null, online: true },
-  ],
-  articles: [
-    {
-      id: 'ART-1',
-      newspaperId: 'NP-101',
-      authorId: 'STU-01',
-      authorName: '김가람',
-      title: '우리 반 친구들이 가장 좋아하는 급식 메뉴는?',
-      subtitle: '5학년 2반 학생 24명 대상 설문조사 결과 분석',
-      content: '우리 반 친구들은 매주 수요일마다 나오는 특식 메뉴를 가장 기다리는 것으로 나타났다. 특히 치킨마요덮밥과 떡볶이가 높은 지지를 얻었으며, 잔반을 줄이기 위한 다양한 아이디어도 함께 제안되었다.',
-      submitted: true,
-      imageData: null,
-      chartAttachment: {
-        title: '가장 선호하는 급식 메뉴 (단일 선택)',
-        type: 'bar',
-        total: 24,
-        options: [
-          { label: '치킨마요덮밥', count: 11 },
-          { label: '로제 떡볶이', count: 8 },
-          { label: '스파게티', count: 5 },
-        ],
-      },
-    },
-    {
-      id: 'ART-2',
-      newspaperId: 'NP-101',
-      authorId: 'STU-02',
-      authorName: '박도윤',
-      title: '교실 속 작은 텃밭, 방울토마토 수확기',
-      subtitle: '창가 화분에서 시작된 생명의 신비',
-      content: '지난달 심은 방울토마토 모종에서 드디어 빨간 열매가 열렸다. 모둠원들이 매일 아침 당번을 정해 물을 주고 햇빛을 쬐어준 결과다. 수확한 토마토는 친구들과 나누어 먹으며 기쁨을 나누었다.',
-      submitted: true,
-      imageData: null,
-      chartAttachment: null,
-    },
-  ],
-  surveys: [
-    {
-      id: 'SRV-1',
-      schoolId: 'SCH-001',
-      creatorId: 'STU-01',
-      creatorName: '김가람',
-      newspaperId: 'NP-101',
-      title: '학교 도서관 희망 도서 및 이용 습관 조사',
-      scopeType: 'CLASS', // 'SCHOOL' | 'GRADE' | 'CLASS'
-      targetGrade: 5,
-      targetClass: 2,
-      status: 'OPEN', // 'OPEN' | 'CLOSED'
-      respondedStudentIds: ['STU-01'],
-      questions: [
-        {
-          id: 'Q-1',
-          type: 'SINGLE',
-          text: '일주일에 도서관을 몇 번 이용하나요?',
-          required: true,
-          options: ['1~2회', '3~4회', '매일 이용', '거의 안 감'],
-          responses: [10, 7, 4, 2],
-        },
-        {
-          id: 'Q-2',
-          type: 'MULTIPLE',
-          text: '도서관에 더 들어왔으면 하는 책 분야는? (최대 2개)',
-          required: true,
-          maxSelect: 2,
-          options: ['추리/판타지 소설', '과학/발명 만화', '역사/위인전', '스포츠/예술'],
-          responses: [14, 12, 5, 6],
-        },
-        {
-          id: 'Q-3',
-          type: 'TEXT',
-          text: '도서관에 바라는 점을 자유롭게 적어주세요.',
-          required: false,
-          textResponses: ['신간 만화가 빨리 들어왔으면 좋겠어요!', '푹신한 빈백 의자가 더 있으면 좋겠습니다.'],
-        },
-      ],
-    },
-  ],
-};
-
-// ============================================================================
-// 2. 유틸리티 함수 (4자리 고유 코드 생성, 권한 검증 등)
-// ============================================================================
-
-function generateUniqueSchoolCodes(existingNewspapers, schoolId, count) {
-  const activeCodes = new Set(
-    existingNewspapers
-      .filter((np) => np.schoolId === schoolId && np.code)
-      .map((np) => np.code)
-  );
-
-  const availableCount = 10000 - activeCodes.size;
-  if (count > availableCount) {
-    throw new Error(`발급 가능한 코드가 부족합니다. (현재 가능 수: ${availableCount}개)`);
-  }
-
-  const newCodes = [];
-  let attempts = 0;
-  while (newCodes.length < count && attempts < 50000) {
-    attempts++;
-    const num = Math.floor(Math.random() * 10000);
-    const codeStr = String(num).padStart(4, '0');
-    if (!activeCodes.has(codeStr) && !newCodes.includes(codeStr)) {
-      newCodes.push(codeStr);
-    }
-  }
-
-  if (newCodes.length < count) {
-    throw new Error('코드 생성 트랜잭션 중 충돌이 발생했습니다. 다시 시도해주세요.');
-  }
-  return newCodes;
-}
-
 // ============================================================================
 // 3. 메인 애플리케이션 컴포넌트
 // ============================================================================
 
 export default function App({onClassroomJoin}:{onClassroomJoin?:(entry:{schoolId:string;schoolName:string;grade:number;classNum:number;name:string})=>Promise<void>}={}) {
-  // 전역 상태 (DB 역할)
-  const [db, setDb] = useState(LIVE_API_ENABLED ? {
-    newspapers:[],articles:[],surveys:[],classLobbyStudents:[]
-  } : INITIAL_DB);
-
   // Restore only an existing teacher login in this browser tab. The saved
   // school/class choice is presentation state, never a replacement for Firebase
   // Auth or database security rules.
@@ -264,24 +85,8 @@ export default function App({onClassroomJoin}:{onClassroomJoin?:(entry:{schoolId
       return {...meta,googleCredential:google.credential,googleEmail:google.email,loggedInGoogle:true};
     }catch{return null;}
   };
-  // 현재 사용자 세션 상태
-  const [session, setSession] = useState(() => {
-    const teacher=restoreTeacherSession();
-    if(teacher)return teacher;
-    if (!LIVE_API_ENABLED) return null;
-    try {
-      const raw=sessionStorage.getItem('wepress-student-session-v1');
-      const st=raw&&JSON.parse(raw);
-      return st?.role==='STUDENT' && st.studentToken && st.userId ? st : null;
-    }catch{return null;}
-  });
-  useEffect(()=>{
-    try {
-      if(session?.role==='STUDENT' && session.studentToken)
-        sessionStorage.setItem('wepress-student-session-v1',JSON.stringify(session));
-      else sessionStorage.removeItem('wepress-student-session-v1');
-    }catch{/* restricted browser session storage */}
-  },[session]);
+  // 학생은 Firebase 학급 입장(ClassroomEntry)만 사용합니다.
+  const [session, setSession] = useState(restoreTeacherSession);
   useEffect(()=>{
     if(session?.role==='TEACHER'&&isCurrentGoogleLogin({
       credential:session.googleCredential,sub:session.userId,email:session.googleEmail
@@ -330,80 +135,7 @@ export default function App({onClassroomJoin}:{onClassroomJoin?:(entry:{schoolId
   // 교사: { role: 'TEACHER', userId, name, schoolId, teacherType: 'HOMEROOM'|'SUBJECT', grade, classNum, grades: [], subject, loggedInGoogle: true }
   // 학생: { role: 'STUDENT', userId, name, schoolId, grade, classNum, newspaperId: null | string }
 
-  // 서버 연결 시 교사·학생이 같은 D1 데이터를 사용합니다. 실제 백엔드 배포 전에는 활성화하지 않습니다.
-  useEffect(() => {
-    if (!LIVE_API_ENABLED || !session) return;
-    let ended=false;
-    const controller=new AbortController();
-    const refresh=async () => {
-      try {
-        const isTeacher=session.role==='TEACHER';
-        const result=await requestWePress(isTeacher?'teacher/state':'student/state',{
-          token:isTeacher?session.googleCredential:session.studentToken,
-          signal:controller.signal
-        });
-        if(ended)return;
-        setDb(prev=>{
-          const others=prev.newspapers.filter(n=>n.schoolId!==session.schoolId);
-          const latest=result.newspapers||[];
-          const remoteArticleIds=new Set((result.articles||[]).map(a=>a.id));
-          const locallyOtherArticles=prev.articles.filter(a=>!latest.some(n=>n.id===a.newspaperId) && !remoteArticleIds.has(a.id));
-          return {...prev,newspapers:[...others,...latest],
-            articles:[...locallyOtherArticles,...(result.articles||[])],
-            classLobbyStudents:isTeacher?[
-              ...prev.classLobbyStudents.filter(st=>st.schoolId!==session.schoolId),
-              ...(result.students||[])
-            ]:prev.classLobbyStudents};
-        });
-        if(!isTeacher && result.student?.assignedNewspaperId){
-          // StudentClassLobby reads assignment from the shared school record.
-          setDb(prev=>({...prev,classLobbyStudents:[
-            ...prev.classLobbyStudents.filter(st=>st.id!==result.student.id),
-            {...result.student,online:true}
-          ]}));
-        }
-      }catch(error){
-        if(ended || error?.name==='AbortError')return;
-        if(session.role==='STUDENT' && (error?.status===401 || error?.status===403)){
-          setSession(null);
-          showToast('학생 접속이 종료되었거나 유효하지 않습니다. 선생님께 문의해 주세요.','error');
-          return;
-        }
-        console.warn('WePress shared data refresh:',error.message);
-      }
-    };
-    refresh();
-    const interval=window.setInterval(refresh,5000);
-    return ()=>{ended=true;controller.abort();window.clearInterval(interval)};
-  },[session?.role,session?.googleCredential,session?.studentToken,session?.schoolId,session?.newspaperId]);
-
-  // 발간·수정 요청 알림: D1 이벤트를 가져와 해당 학생에게 안내합니다.
-  const lastStudentEventId=useRef(0);
-  useEffect(()=>{
-    if(!LIVE_API_ENABLED || session?.role!=='STUDENT' || !session?.studentToken || !session?.newspaperId)return;
-    let disposed=false;
-    lastStudentEventId.current=0;
-    const poll=async()=>{
-      try{
-        const data=await requestWePress('student/updates?after='+lastStudentEventId.current,{
-          token:session.studentToken
-        });
-        if(disposed)return;
-        const incoming=(data.events||[]).sort((a,b)=>a.id-b.id);
-        if(incoming.length){
-          lastStudentEventId.current=incoming[incoming.length-1].id;
-          const recent=incoming.filter(x=>['PUBLISHED','REVISION','EDITING'].includes(x.kind));
-          if(recent.length)showToast(recent[recent.length-1].message,'info');
-        }
-      }catch(error){if(!disposed)console.warn('Publication update:',error.message);}
-    };
-    poll();
-    const timer=window.setInterval(poll,5000);
-    return ()=>{disposed=true;window.clearInterval(timer)};
-  },[session?.role,session?.studentToken,session?.newspaperId]);
-
   // 화면 전환 상태
-  const [activeTab, setActiveTab] = useState('WRITE'); // 학생용: 'WRITE' | 'EDIT'
   const [selectedModule, setSelectedModule] = useState('NEWSPAPER'); // 'NEWSPAPER' | 'ANTHOLOGY' | 'BOARD'
 
   // 전역 토스트 알림 메시지 (alert 대체)
@@ -418,26 +150,8 @@ export default function App({onClassroomJoin}:{onClassroomJoin?:(entry:{schoolId
     return () => clearTimeout(timer);
   }, [toast]);
 
-  // 설문 응답 모달 상태
-  const [activeSurveyModal, setActiveSurveyModal] = useState(null);
-
   // 사용법 도움말 모달 상태
   const [showHelpModal, setShowHelpModal] = useState(false);
-
-  // 현재 학생에게 도착한 미응답 진행중 설문 찾기 (명세서 4장 설문 대상 판정)
-  const pendingSurveysForStudent =
-    session?.role === 'STUDENT'
-      ? db.surveys.filter((srv) => {
-          if (srv.status !== 'OPEN') return false;
-          if (srv.schoolId !== session.schoolId) return false;
-          if (srv.respondedStudentIds.includes(session.userId)) return false;
-          if (srv.scopeType === 'SCHOOL') return true;
-          if (srv.scopeType === 'GRADE') return srv.targetGrade === session.grade;
-          if (srv.scopeType === 'CLASS')
-            return srv.targetGrade === session.grade && srv.targetClass === session.classNum;
-          return false;
-        })
-      : [];
 
   return (
     <div className="wp-workspace min-h-screen bg-slate-50 text-slate-900 flex flex-col selection:bg-amber-200">
@@ -590,28 +304,6 @@ export default function App({onClassroomJoin}:{onClassroomJoin?:(entry:{schoolId
 
       {/* 메인 콘텐츠 영역 */}
       <main className="flex-1 flex flex-col">
-        {session?.role==='STUDENT' && session.recoveryCode && (
-          <div role="status" className="bg-emerald-50 border-b border-emerald-300 p-4 flex flex-wrap items-center justify-between gap-3 text-emerald-950">
-            <div className="min-w-0">
-              <div className="font-extrabold text-sm">다음 수업에 이어서 작업하려면 이 개인 코드를 보관하세요.</div>
-              <div className="mt-1 text-lg font-mono font-black tracking-[0.1em] break-all">{session.recoveryCode}</div>
-              <p className="text-xs mt-1">학생별 비밀 코드입니다. 다른 학생과 공유하지 마세요. 잃어버린 경우 기기에 남은 작업본 파일을 사용할 수 있습니다.</p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button type="button" className="px-3 py-2 rounded-lg border border-emerald-700 bg-white font-bold text-xs"
-                onClick={()=>navigator.clipboard?.writeText(session.recoveryCode).then(()=>showToast('이어하기 코드를 복사했습니다.','success')).catch(()=>showToast('코드를 직접 적어주세요.','info'))}>
-                코드 복사
-              </button>
-              <button type="button" className="px-3 py-2 rounded-lg bg-emerald-800 text-white font-bold text-xs"
-                onClick={()=>setSession(prev=>prev?{...prev,recoveryCode:null}:prev)}>확인했어요</button>
-            </div>
-          </div>
-        )}
-        {!LIVE_API_ENABLED && !onClassroomJoin && (
-          <div role="status" className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-amber-900 text-xs font-bold break-keep">
-            독립 실행 미리보기에는 학급 공동 저장 기능이 연결되지 않습니다.
-          </div>
-        )}
         {selectedModule !== 'NEWSPAPER' ? (
           <FutureModulePlaceholder
             module={selectedModule}
@@ -620,121 +312,25 @@ export default function App({onClassroomJoin}:{onClassroomJoin?:(entry:{schoolId
         ) : !session ? (
           <OnboardingLanding
             onClassroomJoin={onClassroomJoin}
-            db={db}
-            setDb={setDb}
             onCompleteSession={(newSession) => {
+              if(newSession.role!=='TEACHER')return;
               setSession(newSession);
-              if(newSession.role==='TEACHER'){
-                if(window.location.hash!=='#/teacher')
-                  window.history.pushState({wepressStep:'#/teacher'},'','#/teacher');
-                window.dispatchEvent(new Event('wepress:navigate'));
-              }
-              if (newSession.role === 'STUDENT' && newSession.newspaperId) {
-                setActiveTab('WRITE');
-              }
+              if(window.location.hash!=='#/teacher')
+                window.history.pushState({wepressStep:'#/teacher'},'','#/teacher');
+              window.dispatchEvent(new Event('wepress:navigate'));
             }}
             showToast={showToast}
           />
         ) : session.role === 'TEACHER' ? (
-          <TeacherWorkspace
-            session={session}
-            db={db}
-            setDb={setDb}
-            showToast={showToast}
-          />
-        ) : !session.newspaperId ? (
-          <StudentClassLobby
-            session={session}
-            setSession={setSession}
-            db={db}
-            setDb={setDb}
-            showToast={showToast}
-          />
+          <TeacherWorkspace session={session} showToast={showToast}/>
         ) : (
-          <StudentNewspaperWorkspace
-            session={session}
-            setSession={setSession}
-            db={db}
-            setDb={setDb}
-            activeTab={activeTab}
-            setActiveTab={setActiveTab}
-            showToast={showToast}
-          />
+          <div role="alert" className="m-6 p-4 border rounded-xl text-amber-950 bg-amber-50">
+            학생은 Firebase 학급 입장 화면을 이용해 주세요.
+          </div>
         )}
       </main>
 
       {session?.role === 'TEACHER' && <FirebaseUsageMonitor ownerSub={session.userId} clientId={GOOGLE_CLIENT_ID} />}
-
-      {/* 학생 대상 하단 설문 요청 알림 바 (요구사항 4장: 하단 메시지와 응답) */}
-      {session?.role === 'STUDENT' && pendingSurveysForStudent.length > 0 && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[94%] max-w-2xl">
-          <div className="bg-stone-900 text-white px-4 py-3.5 rounded-2xl shadow-2xl border border-amber-400/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-full bg-amber-400 text-stone-950 flex items-center justify-center shrink-0 animate-pulse">
-                <BarChart3 className="w-5 h-5" />
-              </div>
-              <div className="text-sm">
-                <p className="font-bold text-amber-300">
-                  “{pendingSurveysForStudent[0].creatorName} 학생이 {pendingSurveysForStudent[0].title}에 관한 설문을 요청했습니다”
-                </p>
-                <p className="text-xs text-stone-300 mt-0.5">
-                  우리 반/학교 대상 설문입니다. 눌러서 응답하고 원래 화면으로 돌아올 수 있어요.
-                </p>
-              </div>
-            </div>
-            <button
-              onClick={() => setActiveSurveyModal(pendingSurveysForStudent[0])}
-              className="w-full sm:w-auto px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-bold text-xs shrink-0 transition-colors"
-            >
-              설문 응답하기
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* 설문 응답 모달 */}
-      {activeSurveyModal && session?.role === 'STUDENT' && (
-        <SurveyResponseModal
-          survey={activeSurveyModal}
-          session={session}
-          onClose={() => setActiveSurveyModal(null)}
-          onSubmit={(answers) => {
-            setDb((prev) => ({
-              ...prev,
-              surveys: prev.surveys.map((s) => {
-                if (s.id !== activeSurveyModal.id) return s;
-                if (s.respondedStudentIds.includes(session.userId)) return s; // 중복 방지
-                const updatedQuestions = s.questions.map((q) => {
-                  const ans = answers[q.id];
-                  if (q.type === 'SINGLE' && typeof ans === 'number') {
-                    const nextResp = [...q.responses];
-                    nextResp[ans] = (nextResp[ans] || 0) + 1;
-                    return { ...q, responses: nextResp };
-                  }
-                  if (q.type === 'MULTIPLE' && Array.isArray(ans)) {
-                    const nextResp = [...q.responses];
-                    ans.forEach((idx) => {
-                      nextResp[idx] = (nextResp[idx] || 0) + 1;
-                    });
-                    return { ...q, responses: nextResp };
-                  }
-                  if (q.type === 'TEXT' && typeof ans === 'string' && ans.trim()) {
-                    return { ...q, textResponses: [...q.textResponses, ans.trim()] };
-                  }
-                  return q;
-                });
-                return {
-                  ...s,
-                  respondedStudentIds: [...s.respondedStudentIds, session.userId],
-                  questions: updatedQuestions,
-                };
-              }),
-            }));
-            setActiveSurveyModal(null);
-            showToast('설문 응답이 제출되었습니다! 원래 작업 화면으로 돌아갑니다.', 'success');
-          }}
-        />
-      )}
 
       {/* 사용법 및 구조 안내 도움말 모달 */}
       {showHelpModal && (
@@ -854,7 +450,7 @@ function GoogleAccountSignIn({ onAuthenticated, onError }) {
   return <div ref={buttonRef} aria-label="Google 계정으로 로그인" className="min-h-[40px] flex items-center" />;
 }
 
-function OnboardingLanding({ db, setDb, onCompleteSession, showToast, onClassroomJoin }) {
+function OnboardingLanding({ onCompleteSession, showToast, onClassroomJoin }) {
   const [schoolQuery, setSchoolQuery] = useState('');
   const [remoteSchools, setRemoteSchools] = useState([]);
   const [schoolSearchState, setSchoolSearchState] = useState('idle');
@@ -936,12 +532,6 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast, onClassroo
     const interval = window.setInterval(checkExpiry, 30_000);
     return () => window.clearInterval(interval);
   }, [googleUser]);
-  const [newspaperCount, setNewspaperCount] = useState(2);
-  const [creatingNewspapers,setCreatingNewspapers] = useState(false);
-  const creatingNewspapersRef = useRef(false);
-  const [existingPaperCount,setExistingPaperCount] = useState(null);
-  const [existingPaperQueryStatus,setExistingPaperQueryStatus] = useState('idle');
-  const [creationIntent,setCreationIntent] = useState('manage');
 
   const enterTeacherWorkspace = (userIdOverride) => {
     onCompleteSession({
@@ -958,7 +548,6 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast, onClassroo
   // 학생 전용 설정 상태 (학년·학급 기본 미선택)
   const [studentGrade, setStudentGrade] = useState('');
   const [studentClass, setStudentClass] = useState('');
-  const [recoveryCodeInput,setRecoveryCodeInput] = useState('');
   const [classroomJoinBusy,setClassroomJoinBusy]=useState(false);
 
   const activeQuery = (submittedQuery || schoolQuery).trim();
@@ -1021,109 +610,6 @@ function OnboardingLanding({ db, setDb, onCompleteSession, showToast, onClassroo
     }));
     enterTeacherWorkspace();
     showToast('교사 작업실에 입장했습니다. 선택한 학급을 자동으로 준비하고 있습니다.','success');
-  };
-
-  // 학생 시작하기: 학급에 먼저 접속 (Google 로그인 불필요)
-  const handleStudentJoinClass = async (e) => {
-    e.preventDefault();
-    if (!selectedSchool) {
-      showToast('먼저 학교를 검색하여 선택해주세요.', 'error');
-      return;
-    }
-    if (LIVE_API_ENABLED && recoveryCodeInput.trim()) {
-      try {
-        const result=await requestWePress('student/recover',{method:'POST',body:{
-          schoolId:selectedSchool.id,recoveryCode:recoveryCodeInput.trim()
-        }});
-        onCompleteSession({
-          role:'STUDENT',userId:result.student.id,name:result.student.name,
-          schoolId:result.student.schoolId,schoolName:selectedSchool.name,
-          grade:result.student.grade,classNum:result.student.classNum,
-          newspaperId:result.student.newspaperId || null,
-          studentToken:result.studentToken
-        });
-        showToast('이전 학생 작업으로 다시 접속했습니다.','success');
-      }catch(error){showToast('이어하기 실패: '+error.message,'error');}
-      return;
-    }
-    if (!studentGrade || !studentClass) {
-      showToast('학년과 학급을 모두 선택해주세요.', 'error');
-      return;
-    }
-    if (!isValidClassNumber(studentClass)) {
-      showToast('반 번호는 1~99 사이의 정수로 입력해 주세요.', 'error');
-      return;
-    }
-    if (!userName.trim()) {
-      showToast('학생 이름을 입력해주세요.', 'error');
-      return;
-    }
-
-    if (LIVE_API_ENABLED) {
-      try {
-        const result=await requestWePress('student/join',{method:'POST',body:{
-          schoolId:selectedSchool.id,name:userName.trim(),
-          grade:Number(studentGrade),classNum:Number(studentClass)
-        }});
-        setDb(prev=>({...prev,classLobbyStudents:[
-          ...prev.classLobbyStudents.filter(st=>st.id!==result.student.id),
-          {...result.student,online:true}
-        ]}));
-        onCompleteSession({
-          role:'STUDENT',userId:result.student.id,name:result.student.name,
-          schoolId:selectedSchool.id,schoolName:selectedSchool.name,
-          grade:Number(studentGrade),classNum:Number(studentClass),
-          newspaperId:null,studentToken:result.studentToken,recoveryCode:result.recoveryCode
-        });
-        showToast('공유 학급에 접속했습니다. 신문사 코드를 입력하거나 배정 결과를 확인하세요.','success');
-      } catch(error) {showToast('학급 접속 실패: '+error.message,'error');}
-      return;
-    }
-
-    const existingStudent = db.classLobbyStudents.find(
-      (s) =>
-        s.schoolId === selectedSchool.id &&
-        s.grade === Number(studentGrade) &&
-        s.classNum === Number(studentClass) &&
-        s.name === userName.trim()
-    );
-
-    const studentId = existingStudent ? existingStudent.id : 'STU-' + Date.now();
-
-    if (!existingStudent) {
-      setDb((prev) => ({
-        ...prev,
-        classLobbyStudents: [
-          ...prev.classLobbyStudents,
-          {
-            id: studentId,
-            schoolId: selectedSchool.id,
-            name: userName.trim(),
-            grade: Number(studentGrade),
-            classNum: Number(studentClass),
-            newspaperId: null,
-            assignedNewspaperId: null,
-            online: true,
-          },
-        ],
-      }));
-    }
-
-    onCompleteSession({
-      role: 'STUDENT',
-      userId: studentId,
-      name: userName.trim(),
-      schoolId: selectedSchool.id,
-      schoolName: selectedSchool.name,
-      grade: Number(studentGrade),
-      classNum: Number(studentClass),
-      newspaperId: existingStudent?.newspaperId || null,
-    });
-
-    showToast(
-      `${selectedSchool.name} ${studentGrade}학년 ${studentClass}반 학급에 접속했습니다.`,
-      'success'
-    );
   };
 
   return (
