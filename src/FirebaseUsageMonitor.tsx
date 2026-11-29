@@ -72,14 +72,15 @@ export default function FirebaseUsageMonitor({ownerSub,clientId}:{ownerSub:strin
   };
   const cloudBase=projectId?'https://console.cloud.google.com/firestore/databases?project='+encodeURIComponent(projectId):'';
   const firebaseBase=projectId?'https://console.firebase.google.com/project/'+encodeURIComponent(projectId)+'/firestore':'';
+  const monitoringSettings=projectId?'https://console.cloud.google.com/apis/library/monitoring.googleapis.com?project='+encodeURIComponent(projectId):'';
   const observed=usage?new Date(usage.observedAt).toLocaleString('ko-KR'):'';
   return <>
     <button type="button" onClick={show} aria-label="Firebase 저장량 및 사용량 보기"
-      className="fixed z-[130] bottom-4 right-4 rounded-full bg-indigo-900 hover:bg-indigo-800 text-white shadow-xl px-4 py-3 flex items-center gap-2 text-xs sm:text-sm font-bold border border-indigo-700">
+      className="fixed print:hidden z-[130] bottom-4 right-4 rounded-full bg-indigo-900 hover:bg-indigo-800 text-white shadow-xl px-4 py-3 flex items-center gap-2 text-xs sm:text-sm font-bold border border-indigo-700">
       <BarChart3 className="w-4 h-4"/> Firebase 사용량
     </button>
     {open&&<div role="dialog" aria-modal="true" aria-labelledby="firebase-usage-title"
-      className="fixed inset-0 z-[140] bg-slate-950/60 flex items-center justify-center p-3 sm:p-6">
+      className="fixed print:hidden inset-0 z-[140] bg-slate-950/60 flex items-center justify-center p-3 sm:p-6">
       <div className="w-full max-w-xl bg-slate-50 rounded-2xl shadow-2xl max-h-[92vh] flex flex-col overflow-hidden">
         <div className="p-4 sm:p-5 border-b border-slate-200 bg-white flex items-start justify-between gap-4">
           <div>
@@ -130,6 +131,10 @@ export default function FirebaseUsageMonitor({ownerSub,clientId}:{ownerSub:strin
               <a href={firebaseBase} target="_blank" rel="noopener noreferrer"
                 aria-disabled={!projectId} className={'inline-flex items-center gap-1 rounded-lg bg-emerald-800 px-3 py-2 font-bold text-white text-xs '+(!projectId?'pointer-events-none opacity-40':'')}>
                 Firebase 자료 확인·관리 <ExternalLink className="w-3.5 h-3.5"/>
+              </a>
+              <a href={monitoringSettings} target="_blank" rel="noopener noreferrer"
+                aria-disabled={!projectId} className={'inline-flex items-center gap-1 border border-slate-200 bg-white text-indigo-900 rounded-lg px-3 py-2 text-xs font-bold '+(!projectId?'pointer-events-none opacity-40':'')}>
+                Monitoring API 설정 <ExternalLink className="w-3.5 h-3.5"/>
               </a>
               <a href={cloudBase} target="_blank" rel="noopener noreferrer"
                 aria-disabled={!projectId} className={'inline-flex items-center gap-1 border border-indigo-200 bg-white text-indigo-900 rounded-lg px-3 py-2 text-xs font-bold '+(!projectId?'pointer-events-none opacity-40':'')}>
