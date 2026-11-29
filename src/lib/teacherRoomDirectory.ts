@@ -86,7 +86,11 @@ export async function publishTeacherRoom(googleToken:string,route:ClassroomRoute
     // A teacher room has ONE personal Firebase folder backing it.
     // Never silently rebind a published classroom or grade-wide room:
     // that could strand approved students in a previous Firestore path.
-    if(prior.exists()&&
+    if(prior.exists()&&prior.data().active===false){
+      const remaining=await tx.get(ref);
+      if(remaining.data()?.ownerUid!==user.uid)throw Error('대기실 소유권을 확인할 수 없습니다.');
+      // After a confirmed roster purge only: inactive records may be relinked.
+    }else if(prior.exists()&&
        (prior.data().route?.classNum!==route.classNum||
         prior.data().route?.grade!==route.grade||
         prior.data().route?.year!==route.year||
@@ -121,6 +125,63 @@ export async function inspectOwnTeacherRoom(googleToken:string,
   const students=await getDocs(collection(getFirestore(app),
     ...path(route,scope),'rooms',user.uid,'students'));
   return {room:{...snapshot.data(),id:user.uid} as TeacherRoom,studentCount:students.size};
+}
+/**
+ * Explicit reset of test participants belonging ONLY to the signed-in
+ * teacher's class/grade room. Never deletes another teacher's roster,
+ * personal Firebase articles or globally shared student identities.
+ *
+ * First disable student entry, then delete verified room membership documents.
+ * A failed purge leaves the room inactive; retrying resumes safely.
+ * Shared Firebase rules must be updated by its administrator beforehand.
+ */
+export async function clearOwnTestTeacherRoom(args:{
+  googleToken:string;
+  route:Pick<ClassroomRoute,'schoolId'|'year'|'grade'|'classNum'>;
+  scope:TeacherRoomScope;
+  expectedProjectId:string;
+  expectedFolderId:string;
+  expectedStudents:number;
+}):Promise<number>{
+  if(!args.googleToken)throw Error('교사 Google 인증이 필요합니다.');
+  const app=directoryApp();
+  const auth=getAuth(app);
+  const user=(await signInWithCredential(auth,GoogleAuthProvider.credential(args.googleToken))).user;
+  if(!user.uid||!user.emailVerified)throw Error('교사 Google 계정을 확인하지 못했습니다.');
+  const db=getFirestore(app);
+  const ref=roomRef(args.route,args.scope,user.uid,true);
+  const snapshot=await getDocFromServer(ref);
+  if(!snapshot.exists()||snapshot.data().ownerUid!==user.uid)
+    throw Error('본인 소유의 학생 대기실을 찾을 수 없습니다.');
+  const oldRoute=snapshot.data().route;
+  if(oldRoute.schoolId!==args.route.schoolId||oldRoute.year!==args.route.year||
+     oldRoute.grade!==args.route.grade||
+     (args.scope==='CLASS'&&oldRoute.classNum!==args.route.classNum)||
+     oldRoute.projectId!==args.expectedProjectId||
+     (oldRoute.folderId||'')!==args.expectedFolderId)
+    throw Error('대기실 연결 정보가 변경되었습니다. [연결 확인]을 다시 실행해 주세요.');
+  const studentsRef=collection(db,...path(args.route,args.scope),'rooms',user.uid,'students');
+  let students=await getDocs(studentsRef);
+  if(students.size!==args.expectedStudents)
+    throw Error('등록 인원이 '+args.expectedStudents+'명에서 '+students.size+'명으로 바뀌었습니다. 목록을 다시 확인하세요.');
+  if(snapshot.data().active!==false){
+    await updateDoc(ref,{active:false,updatedAt:serverTimestamp()});
+  }
+  let removed=0;
+  while(students.size){
+    // Firestore batches are limited to 500 writes; 200 keeps ample margin.
+    const batch=writeBatch(db);
+    const subset=students.docs.slice(0,200);
+    subset.forEach(entry=>batch.delete(entry.ref));
+    try{await batch.commit();}
+    catch(error){
+      throw Error('대기실을 비활성화했지만 학생 기록 삭제가 중단됐습니다. 공용 Firebase 보안 규칙에 교사별 테스트 기록 삭제 권한이 배포되었는지 확인하세요. 새 학생 입장은 차단된 상태입니다. 상세: '+
+        (error instanceof Error?error.message:String(error)));
+    }
+    removed+=subset.length;
+    students=await getDocs(studentsRef);
+  }
+  return removed;
 }
 /** Students see only published teacher choices, not another student's name. */
 export function watchTeacherRooms(entry:YearClassIdentity,
