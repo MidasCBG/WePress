@@ -2,6 +2,7 @@ import React,{useEffect,useState} from 'react';
 import {Bold,Italic,Underline} from 'lucide-react';
 import {
   activeInlineMarks,inlineMatchRange,toggleArticleInlineStyle,
+  setArticleInlineAppearance,INLINE_FONTS,
   type ArticleInlineMark,type InlineStyleKey
 } from './lib/articleInlineFormatting';
 
@@ -46,6 +47,13 @@ export default function ArticleInlineFormattingPanel({article,marks,disabled,onC
       setNotice('구절 서식이 변경되었습니다. [신문 지면 저장] 또는 [저장 및 공유]를 눌러 반영하세요.');
     }catch(e:any){setNotice(e?.message||'서식 구절을 다시 확인해 주세요.');}
   };
+  const setAppearance=(patch:{fontFace?:typeof INLINE_FONTS[number]|null;sizePct?:number|null})=>{
+    if(!article||disabled)return;
+    try{
+      onChange(setArticleInlineAppearance(body,marks,query,occurrence,patch));
+      setNotice('구절의 글꼴·크기를 변경했습니다. [배치 저장] 또는 [저장 및 공유]를 누르면 반영됩니다.');
+    }catch(e:any){setNotice(e?.message||'구절 서식을 다시 확인해 주세요.');}
+  };
   if(!article)return <div className="rounded-lg border border-dashed p-3 text-xs text-slate-500" aria-label="부분 서식">기사 영역을 선택하면 본문의 구절에 서식을 적용할 수 있습니다.</div>;
   return <section className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 space-y-2" aria-label="기사 일부 구절 서식">
     <div>
@@ -74,6 +82,25 @@ export default function ArticleInlineFormattingPanel({article,marks,disabled,onC
           (selected?.[key]?'bg-indigo-900 text-white border-indigo-900':'border-indigo-200 bg-white text-indigo-900')}>
         <Icon size={14}/>{label}
       </button>)}
+    </div>
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+      <label className="text-xs font-bold text-slate-800">구절 글꼴
+        <select aria-label="선택 구절 글꼴" value={selected?.fontFace||''}
+          disabled={disabled||!count||occurrence>count}
+          onChange={e=>setAppearance({fontFace:(e.target.value||null) as typeof INLINE_FONTS[number]|null})}
+          className="mt-1 w-full rounded-lg border border-indigo-200 bg-white p-2 text-xs">
+          <option value="">기존 글꼴 유지</option>
+          {INLINE_FONTS.map(font=><option key={font} value={font}>{font==='sans-serif'?'고딕':font==='serif'?'명조':font==='Noto Serif KR'?'나눔명조 계열':font}</option>)}
+        </select>
+      </label>
+      <label className="text-xs font-bold text-slate-800">구절 글자 크기
+        <select aria-label="선택 구절 상대 글자 크기" value={selected?.sizePct||100}
+          disabled={disabled||!count||occurrence>count}
+          onChange={e=>setAppearance({sizePct:Number(e.target.value)})}
+          className="mt-1 w-full rounded-lg border border-indigo-200 bg-white p-2 text-xs">
+          {[80,90,100,110,120,130,140,150].map(size=><option key={size} value={size}>{size}%{size===100?' · 기본':''}</option>)}
+        </select>
+      </label>
     </div>
     {notice&&<p role="status" className="text-[11px] text-indigo-900">{notice}</p>}
     <p className="text-[11px] text-slate-500">기존 서식과 겹치는 구절은 먼저 해제해 주세요. 기사 본문이 변경되면 위치가 맞지 않는 서식은 안전하게 표시되지 않습니다. 최초 사용 시 선생님이 [내 저장 공간]에서 Firebase 보안 규칙·저장 확인을 다시 실행해야 새 서식이 저장될 수 있습니다.</p>
