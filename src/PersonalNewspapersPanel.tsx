@@ -1,5 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FolderKanban, RefreshCw, Plus, ShieldCheck } from 'lucide-react';
+import {doc,getDoc,updateDoc,serverTimestamp} from 'firebase/firestore';
+import {loadEditorialSnapshot} from './lib/personalEditorial';
+import {createNewspaperSlots,migrateToSlots} from './lib/personalSlots';
+import {buildSharedPreview} from './lib/personalSharedPreview';
 import {
   connectTeacherFirestore, listPersonalNewspapers, createPersonalNewspapers, listClassFolders, addClassFolder,
   verifyPersonalNewspaperJoin, isActivePersonalNewspaper, managePersonalNewspaper, schoolClassFolderId,
@@ -296,6 +300,36 @@ export default function PersonalNewspapersPanel({
       showToast('신문사 '+(adding?'추가':'설정')+' 실패: '+e.message+' · 목록을 확인한 뒤 다시 시도해 주세요.','error');
     }finally{setBusy(false);}
   };
+  const [previewBusy,setPreviewBusy]=useState<string|null>(null);
+  const prepareStudentEditor=async(paper:PersonalNewspaper)=>{
+    if(previewBusy||busy)return;
+    setPreviewBusy(paper.id);
+    try{
+      const ctx=await connect();
+      const ref=doc(ctx.db,'teachers',ctx.uid,'publicPapers',paper.id);
+      const [snapshot,published]=await Promise.all([
+        loadEditorialSnapshot(ctx,paper.id),getDoc(ref)
+      ]);
+      if(!published.exists()||snapshot.status==='PUBLISHED')
+        throw Error('발간된 신문이거나 학생 공유 설정을 확인할 수 없습니다.');
+      if(published.data()?.editorPreview?.slots?.length){
+        showToast('이미 기본 신문 지면이 공유되어 있습니다. 편집장이 [편집 시작]을 누를 수 있습니다.','info');
+        return;
+      }
+      const slots=snapshot.slots.length?snapshot.slots:
+        snapshot.items.length?migrateToSlots(snapshot.items):
+        createNewspaperSlots(4);
+      const preview=buildSharedPreview(snapshot.articles,snapshot.items,snapshot.design,
+        slots,snapshot.version);
+      // Teacher explicitly creates the initial 4-slot layout; existing shared
+      // designs are never overwritten by this quick-start operation.
+      await updateDoc(ref,{editorPreview:preview,sharePreview:true,
+        previewUpdatedAt:serverTimestamp()});
+      showToast('기본 신문 지면을 편집장에게 공유했습니다. [편집 시작]을 눌러 디자인할 수 있습니다.','success');
+    }catch(e:any){
+      showToast('편집장 기본 지면 준비 실패: '+(e?.message||String(e)),'error');
+    }finally{setPreviewBusy(null);}
+  };
   const checkFolderLink=async(folder:ClassFolder)=>{
     if(folderActionBusy)return;
     setFolderActionBusy(folder.id);
@@ -523,6 +557,12 @@ export default function PersonalNewspapersPanel({
             <button type="button" onClick={()=>openReview(p)}
               className="rounded-lg bg-white border border-indigo-200 px-2 py-1 text-xs font-bold">
               원고 검토·발간
+            </button>
+            <button type="button" disabled={busy||!!previewBusy}
+              onClick={()=>void prepareStudentEditor(p)}
+              title="편집장이 처음 편집할 수 있도록 기본 지면을 공유합니다. 기존 편집본은 덮어쓰지 않습니다."
+              className="rounded-lg bg-amber-100 border border-amber-300 text-amber-950 px-2 py-1 text-xs font-bold disabled:opacity-40">
+              {previewBusy===p.id?'기본 지면 준비 중…':'편집장 기본 지면 공유'}
             </button>
             <button type="button" disabled={!!joinCheckBusy} onClick={()=>void verifyJoin(p)}
               className="rounded-lg bg-white border border-indigo-200 px-2 py-1 text-xs font-bold disabled:opacity-40">
