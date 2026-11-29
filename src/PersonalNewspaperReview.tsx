@@ -11,6 +11,9 @@ import type {ArticleChart} from './lib/personalArticleCharts';
 import {listTeacherArticleCharts} from './lib/personalArticleCharts';
 import {listTeacherImagePositions,type ArticleImagePosition} from './lib/articleImagePositions';
 import PersonalPageCanvas from './PersonalPageCanvas';
+import ArticleVisualBody from './ArticleVisualBody';
+import {mapPositions} from './lib/articleImagePositions';
+import {displayTypoPatches} from './lib/editorProofs';
 import NewspaperEditToolbar from './NewspaperEditToolbar';
 import ArticleInlineFormattingPanel from './ArticleInlineFormattingPanel';
 import NewspaperObjectInspector from './NewspaperObjectInspector';
@@ -28,6 +31,7 @@ import {type EditorAssignment,type EditorCommittedDesign,normalizeSharedView,edi
 import {listTeacherArticlePhotos} from './lib/personalPhotos';
 import {
   loadEditorialSnapshot,saveEditorialLayout,publishEditorial,initialLayout,correctEditorialArticle,requestArticleRevision,
+  duplicateEditorialArticle,deleteDuplicatedEditorialArticle,
   type EditorialSnapshot,type PaperLayoutItem,
 } from './lib/personalEditorial';
 
@@ -343,6 +347,31 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     }catch(e:any){setError(e.message||'수정에 실패했습니다.');}
     finally{setBusy(false);}
   };
+  const copySubmittedArticle=async(article:EditorialSnapshot['articles'][number])=>{
+    if(!data||busy||remoteUpdate||changed||data.status==='PUBLISHED')return;
+    if(!window.confirm('이 기사를 교사 편집용 복제본으로 만드시겠습니까? 학생의 원본·권한·사진·설문 결과는 그대로 유지됩니다.'))return;
+    setBusy(true);setError('');
+    try{
+      const ctx=await connect();
+      await duplicateEditorialArticle(ctx,paper.id,article.id,data.version,article.updatedAtToken);
+      await refresh();
+      showToast('편집용 기사 복제본을 만들었습니다. 별도 기사로 배치하거나 교정할 수 있습니다.','success');
+    }catch(e:any){setError(e?.message||'기사 복제에 실패했습니다.');}
+    finally{setBusy(false);}
+  };
+  const removeUnplacedCopy=async(article:EditorialSnapshot['articles'][number])=>{
+    if(!data||!article.teacherCopy||busy||remoteUpdate||changed||data.status==='PUBLISHED')return;
+    if(!window.confirm('이 교사 편집용 복제본만 삭제하시겠습니까? 학생의 원본 기사는 보존됩니다.'))return;
+    setBusy(true);setError('');
+    try{
+      const ctx=await connect();
+      await deleteDuplicatedEditorialArticle(ctx,paper.id,article.id,
+        data.version,article.updatedAtToken);
+      await refresh();
+      showToast('배치되지 않은 복제본을 삭제했습니다. 학생 원본은 유지됩니다.','success');
+    }catch(e:any){setError(e?.message||'복제본을 삭제할 수 없습니다.');}
+    finally{setBusy(false);}
+  };
   const requestRevision=async()=>{
     if(!data||!feedbackId||busy)return;
     setBusy(true);setError('');
@@ -470,6 +499,37 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       setMeasuringPrint(false);
       setPrintBusy(false);
     }
+  };
+
+  const saveAllPagesPdf=async()=>{
+    if(!data||busy||changed||remoteUpdate||printBusy||!printModel?.stories.length)return;
+    setPrintBusy(true);setError('');
+    try{
+      flushSync(()=>{
+        setPrintMode('page');
+        setMeasuringPrint(true);
+        setExportingImage(true);
+        setPrintReport(null);
+      });
+      if(document.fonts?.ready)await document.fonts.ready;
+      const root=document.getElementById('wepress-personal-print');
+      if(!root)throw Error('신문 인쇄 지면을 찾지 못했습니다.');
+      await Promise.all(Array.from(root.querySelectorAll('img')).map(image=>
+        image.decode?.().catch(()=>{})||Promise.resolve()
+      ));
+      await new Promise<void>(resolve=>requestAnimationFrame(()=>
+        requestAnimationFrame(()=>resolve())));
+      const report=inspectRenderedNewspaper(root);
+      setPrintReport(report);
+      if((report.mastheadOverflow||report.articleIds.length)&&
+        !window.confirm(printOverflowMessage(report)+
+          '\n\nPDF에서도 같은 위치에 글자·사진이 잘릴 수 있습니다. 그래도 모든 면을 저장하시겠습니까?'))return;
+      const {exportNewspaperSheetsPdf}=await import('./lib/personalMultiPagePdf');
+      const count=await exportNewspaperSheetsPdf(root,paperSize,
+        data.design.masthead.paperTitle||data.title||paper.title);
+      showToast(count+'면을 하나의 '+paperSize+' PDF 파일로 저장했습니다.','success');
+    }catch(e:any){setError('전체 PDF 저장 실패: '+(e?.message||String(e)));}
+    finally{setExportingImage(false);setMeasuringPrint(false);setPrintBusy(false);}
   };
 
   const archiveIdentity=()=>{
@@ -667,6 +727,11 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
           onClick={()=>void requestPrint('page')}
           className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold flex items-center gap-1 disabled:opacity-40">
           <Printer className="w-4 h-4"/> 신문 지면 인쇄·PDF
+        </button>
+        <button type="button" disabled={!data||busy||changed||remoteUpdate||printBusy||!printModel?.stories.length}
+          onClick={()=>void saveAllPagesPdf()}
+          className="rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-900 disabled:opacity-40">
+          전체 {Math.max(1,...(data?.slots||[]).map(slot=>slot.page||1))}면 PDF 한 파일로 저장
         </button>
         <button type="button" disabled={!data||busy||changed||remoteUpdate||printBusy||!printModel?.stories.length}
           onClick={()=>void savePageImage('jpg')}
@@ -905,7 +970,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
             }}
             className="rounded-lg border border-slate-200 bg-white p-2 space-y-2 cursor-grab">
             <div className="flex items-start gap-2">
-              <span className="text-xs font-semibold flex-1 break-words">{article.title}</span>
+              <span className="text-xs font-semibold flex-1 break-words">{article.title}{article.teacherCopy&&<small className="block text-indigo-700">교사 편집용 복제본</small>}</span>
               <input aria-label={article.title+' 지면 배치'} type="checkbox"
                 checked={items.some(x=>x.articleId===article.id)}
                 disabled={busy||data.status==='PUBLISHED'}
@@ -925,10 +990,19 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
                 setEditingId(article.id);setFeedbackId(null);
                 setEditTitle(article.title);setEditBody(article.content);
               }} className="rounded border px-2 py-1 text-[11px] disabled:opacity-40">교정</button>
-              <button type="button" disabled={busy||changed} onClick={()=>{
+              <button type="button" disabled={busy||changed||remoteUpdate||data.articles.length>=36}
+                onClick={()=>void copySubmittedArticle(article)}
+                className="rounded border border-indigo-200 text-indigo-800 px-2 py-1 text-[11px] disabled:opacity-40">기사 복제</button>
+              {article.teacherCopy&&<button type="button" onClick={()=>void removeUnplacedCopy(article)}
+                disabled={busy||changed||remoteUpdate||
+                  slots.some(slot=>slot.articleId===article.id||slot.reservedArticleId===article.id)}
+                title="배치된 복제본은 지면에서 해제하고 먼저 저장해야 삭제할 수 있습니다."
+                className="rounded border border-rose-200 text-rose-800 px-2 py-1 text-[11px] disabled:opacity-40">
+                복제본 삭제</button>}
+              {!article.teacherCopy&&<button type="button" disabled={busy||changed} onClick={()=>{
                 setFeedbackId(article.id);setEditingId(null);
                 setFeedbackText(article.teacherFeedback||'기사 내용을 지면 크기에 맞게 줄여 다시 제출해 주세요.');
-              }} className="rounded border border-amber-300 text-amber-900 px-2 py-1 text-[11px] disabled:opacity-40">수정 요청</button>
+              }} className="rounded border border-amber-300 text-amber-900 px-2 py-1 text-[11px] disabled:opacity-40">수정 요청</button>}
             </div>}
           </div>)}
           {feedbackId&&<div className="rounded-lg border border-amber-300 bg-amber-50 p-2 space-y-2">
@@ -1086,8 +1160,25 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         {printArticles.map(a=><article key={a.id} className="paper-story">
           <h2 className="font-serif font-black text-lg mb-2">{a.title}</h2>
           {a.subtitle&&<p className="text-sm font-semibold italic mb-2">{a.subtitle}</p>}
-          {photos[a.id]&&<img src={photos[a.id]} alt={a.title+' 사진'} style={{maxWidth:'100%',maxHeight:'70mm',objectFit:'contain',marginBottom:'3mm'}}/>}
-          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{a.content}</p>
+          <div style={{
+            fontSize:(data.design.fonts?.[a.id]||11)+'pt',
+            fontFamily:data.design.faces?.[a.id]||'serif',
+            color:data.design.ink?.[a.id]||'#111827',
+            fontWeight:data.design.articleStyles?.[a.id]?.bold?'bold':undefined,
+            fontStyle:data.design.articleStyles?.[a.id]?.italic?'italic':undefined,
+            textDecoration:data.design.articleStyles?.[a.id]?.underline?'underline':undefined,
+            textAlign:data.design.articleStyles?.[a.id]?.align||'left',
+            lineHeight:data.design.articleStyles?.[a.id]?.lineHeight||1.35
+          }}>
+            <ArticleVisualBody body={displayTypoPatches(a.content,data.design.proofs?.[a.id])}
+              inlineMarks={data.design.inlineMarks?.[a.id]} printMode printMaxHeight="70mm"
+              visuals={[
+                ...(photos[a.id]?[{key:'photo',src:photos[a.id],title:a.title+' 사진'}]:[]),
+                ...(charts[a.id]||[]).map(chart=>({key:chart.id,src:chart.imageData,title:chart.title}))
+              ]}
+              positions={mapPositions(imagePositions[a.id]||[])}
+              widthStyles={data.design.media?.[a.id]||{}}/>
+          </div>
         </article>)}
       </div>
       {printArticles.length===0&&<p>인쇄할 제출 원고가 없습니다.</p>}

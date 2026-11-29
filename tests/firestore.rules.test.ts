@@ -5,7 +5,7 @@ import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebas
 import { collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, Timestamp, serverTimestamp } from 'firebase/firestore';
 import { ownerPinnedRules, isDefaultDenyRules, isPollableGoogleOperation, makeReleasePatchRequest } from '../src/lib/firebaseFirestoreSetup';
 import { assertNewspaperCount, createPersonalNewspapers, verifyPersonalNewspaperJoin, savePersonalArticle, listPersonalArticles, savePersonalLayout, validateClassFolder, schoolClassFolderId } from '../src/lib/personalFirestore';
-import {initialLayout,loadEditorialSnapshot,saveEditorialLayout,publishEditorial,validateLayout,correctEditorialArticle,requestArticleRevision} from '../src/lib/personalEditorial';
+import {initialLayout,loadEditorialSnapshot,saveEditorialLayout,publishEditorial,validateLayout,correctEditorialArticle,requestArticleRevision,duplicateEditorialArticle,deleteDuplicatedEditorialArticle} from '../src/lib/personalEditorial';
 import {adjustPageItem,applyPageAdjustment,hitTestOverlap} from '../src/lib/personalPageGeometry';
 import {snapLayout,placeArticle,removeArticle,resizeBoundary,fontSizeForArticle,estimateOverflow} from '../src/lib/personalMagneticLayout';
 import {defaultDesign,validateDesign} from '../src/lib/personalDesign';
@@ -1708,4 +1708,52 @@ test('submitted reporter remains locked until appointed editor approves and revi
   await assert.rejects(()=>saveMyPersonalArticle(reporter,{...original,content:'재차 무단수정'},latest!.revisionToken),/승인/);
   await requestArticleUnlock(reporter,'두 번째 수정');
   assert.equal((await getDoc(permissionRef)).data()?.status,'PENDING');
+});
+
+test('phase 3: teacher duplicates submitted article without modifying student original or giving access to copy',async()=>{
+  const teacher=env.authenticatedContext('teacher-uid-a',{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const ctx={uid:'teacher-uid-a',projectId,db:teacher,user:{uid:'teacher-uid-a'}} as any;
+  const [paper]=await createPersonalNewspapers(ctx,{
+    schoolId:'test-school',classFolderId:'2027-g6-c3',teacherName:'Teacher',teacherType:'HOMEROOM',
+    grade:6,classNum:3
+  },1,crypto.randomUUID());
+  const originRef=doc(teacher,'teachers','teacher-uid-a','newspapers',paper.id,'articles','copy-reporter');
+  await setDoc(originRef,{authorUid:'copy-reporter',title:'학생 기사',subtitle:'부제목',
+    content:'학생이 제출한 원고',submitted:true,updatedAt:serverTimestamp()});
+  const before=await loadEditorialSnapshot(ctx,paper.id);
+  const origin=before.articles.find(article=>article.id==='copy-reporter');
+  assert.ok(origin);
+  const result=await duplicateEditorialArticle(ctx,paper.id,origin!.id,before.version,origin!.updatedAtToken);
+  assert.notEqual(result.articleId,origin!.id);
+  assert.equal(result.version,before.version+1);
+  const after=await loadEditorialSnapshot(ctx,paper.id);
+  assert.equal(after.articles.length,2);
+  assert.equal(after.version,before.version+1);
+  const copy=after.articles.find(article=>article.id===result.articleId);
+  assert.equal(copy?.content,origin!.content);
+  assert.equal(copy?.teacherCopy,true);
+  assert.equal(copy?.copiedFromArticleId,origin!.id);
+  assert.equal(copy?.authorUid,origin!.authorUid);
+  assert.match(copy?.title||'',/복제본/);
+  const original=await getDoc(originRef);
+  assert.equal(original.data()?.title,'학생 기사');
+  assert.equal(original.data()?.teacherCopy,undefined);
+  await assert.rejects(()=>duplicateEditorialArticle(ctx,paper.id,origin!.id,
+    before.version,origin!.updatedAtToken),/다른 화면/);
+  const studentDb=env.authenticatedContext('copy-reporter',{
+    firebase:{sign_in_provider:'anonymous'}
+  }).firestore();
+  await setDoc(doc(teacher,'teachers','teacher-uid-a','studentAccess','copy-reporter'),{
+    active:true,newspaperId:paper.id,expiresAt:Timestamp.fromMillis(Date.now()+86400000)
+  });
+  await assertFails(updateDoc(doc(studentDb,'teachers','teacher-uid-a',
+    'newspapers',paper.id,'articles',result.articleId),{content:'학생이 복제본 변경 시도'}));
+  await assert.rejects(()=>deleteDuplicatedEditorialArticle(ctx,paper.id,
+    'copy-reporter',after.version,origin!.updatedAtToken),/원본 기사/);
+  const deletedVersion=await deleteDuplicatedEditorialArticle(ctx,paper.id,
+    result.articleId,after.version,copy!.updatedAtToken);
+  assert.equal(deletedVersion,after.version+1);
+  assert.equal((await getDoc(doc(teacher,'teachers','teacher-uid-a',
+    'newspapers',paper.id,'articles',result.articleId))).exists(),false);
+  assert.equal((await getDoc(originRef)).data()?.content,origin!.content);
 });

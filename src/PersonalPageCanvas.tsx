@@ -154,7 +154,16 @@ export default function PersonalPageCanvas({articles,slots,photos,charts={},imag
                   const previous=design.media?.[item.articleId]?.[key];
                   onMediaChange(item.articleId,key,{width,
                     align:previous?.align||'left',order:previous?.order||0});
-                }}/>
+                }}
+                onStyleChange={!disabled&&active&&onMediaChange?(key,patch)=>{
+                  if(!item.articleId)return;
+                  const previous=design.media?.[item.articleId]?.[key];
+                  onMediaChange(item.articleId,key,{
+                    width:patch.width??previous?.width??75,
+                    align:patch.align??previous?.align??'left',
+                    order:patch.order??previous?.order??0
+                  });
+                }:undefined}/>
             </div>}
             {item.articleId&&article&&reporterNames[article.authorUid]&&
               <div className="absolute bottom-1 right-2 bg-white/85 px-1 text-[10px] font-semibold text-stone-800">

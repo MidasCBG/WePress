@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import {mkdir,writeFile} from 'node:fs/promises';
+import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {chromium} from 'playwright';
 
 const base='http://127.0.0.1:4178';
@@ -84,6 +84,31 @@ try{
         fullPage:true});
     }
     console.log(size,overflowing?'Overflow case passed':'PDF paper-size case passed',result);
+  }
+  // Phase 3: test the actual one-click client-side two-page PDF in Chromium.
+  await page.goto(base+'/tests/fixtures/stage3-multipage.html');
+  await page.waitForFunction(()=>window.phase3Ready===true);
+  assert.deepEqual(await page.evaluate(()=>window.phase3Pages()),[1,2],
+    'Stored pages must export in numeric order even if DOM order differs');
+  for(const size of ['A4','A3']){
+    const [download,count]=await Promise.all([
+      page.waitForEvent('download',{timeout:60000}),
+      page.evaluate(size=>window.phase3Pdf(size),size)
+    ]);
+    assert.equal(count,2,'Both pages must export together');
+    assert.match(download.suggestedFilename(),/2면\.pdf$/);
+    const path=await download.path();
+    const bytes=await readFile(path);
+    assert.equal(bytes.subarray(0,4).toString(),'%PDF');
+    assert.equal((bytes.toString('latin1').match(/\/Type\s*\/Page\b/g)||[]).length,2,
+      'Exported PDF must contain precisely two numbered sheets');
+    const media=bytes.toString('latin1').match(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/);
+    assert.ok(media,'PDF must declare physical paper dimensions');
+    const dims=size==='A4'?{width:210,height:297}:{width:297,height:420};
+    assert.ok(Math.abs(Number(media[1])-dims.width*72/25.4)<2);
+    assert.ok(Math.abs(Number(media[2])-dims.height*72/25.4)<2);
+    await mkdir('artifacts/stage2',{recursive:true});
+    await writeFile('artifacts/stage2/wepress-phase3-'+size.toLowerCase()+'-2pages.pdf',bytes);
   }
 }finally{
   await browser?.close();
