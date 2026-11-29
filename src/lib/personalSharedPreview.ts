@@ -3,9 +3,10 @@ import type {NewspaperDesign} from './personalDesign';
 import {validateDesign} from './personalDesign';
 import {validateLayout} from './personalEditorial';
 import type {NewspaperSlot} from './personalSlots';
+import {normalizeArticleAppearance,type ArticleAppearance} from './articleAppearance';
 
 export type SharedArticle={
-  id:string;title:string;subtitle:string;content:string;authorName?:string;
+  id:string;title:string;subtitle:string;content:string;authorName?:string;appearance?:ArticleAppearance;
 };
 export type SharedPreview={
   masthead:NewspaperDesign['masthead'];fonts:Record<string,number>;inlineMarks?:NewspaperDesign['inlineMarks'];media?:NewspaperDesign['media'];faces?:NewspaperDesign['faces'];ink?:NewspaperDesign['ink'];proofs?:NewspaperDesign['proofs'];articleStyles?:NewspaperDesign['articleStyles'];
@@ -33,6 +34,7 @@ export function buildSharedPreview(articles:EditorialArticle[],items:PaperLayout
       id:a.id,title:a.title.slice(0,200),
       ...(bylines[a.authorUid]?{authorName:bylines[a.authorUid].slice(0,40)}:{}),
       subtitle:a.subtitle.slice(0,250),
+      ...(a.appearance?{appearance:normalizeArticleAppearance(a.appearance)}:{}),
       content:a.content.slice(0,1500)
     }))
   };
