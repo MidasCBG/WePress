@@ -5,6 +5,7 @@ import {
 } from 'firebase/firestore';
 import { getFirestore } from 'firebase/firestore';
 import { parseInvitationLink, type InvitationLink } from './personalInvitations';
+import {normalizeArticleAppearance,type ArticleAppearance} from './articleAppearance';
 
 export type StudentPersonalContext={
   link:InvitationLink;
@@ -106,7 +107,7 @@ export function articleRevisionToken(value:unknown):string|null{
 }
 
 export type MyPersonalArticle={
-  title:string;subtitle?:string;content:string;submitted:boolean;
+  title:string;subtitle?:string;content:string;submitted:boolean;appearance?:ArticleAppearance;
   teacherFeedback?:string;updatedAt?:unknown;revisionToken:string|null;
 };
 
@@ -126,7 +127,7 @@ export async function getMyPersonalArticle(ctx:StudentPersonalContext):Promise<M
  * browser's saved draft. A clean reload is needed after conflicts.
  */
 export async function saveMyPersonalArticle(ctx:StudentPersonalContext,values:{
-  title:string;subtitle?:string;content:string;submitted:boolean
+  title:string;subtitle?:string;content:string;submitted:boolean;appearance?:ArticleAppearance
 },expectedRevision:string|null):Promise<string|null>{
   const title=values.title.trim();
   if(!title||title.length>200)throw Error('기사 제목은 1~200자로 입력해 주세요.');
@@ -156,6 +157,7 @@ export async function saveMyPersonalArticle(ctx:StudentPersonalContext,values:{
     }
     transaction.set(ref,{
       authorUid:ctx.uid,title,subtitle,content:values.content,
+      ...(values.appearance?{appearance:normalizeArticleAppearance(values.appearance)}:{}),
       submitted:values.submitted===true,updatedAt:serverTimestamp(),
     },{merge:true});
   });
