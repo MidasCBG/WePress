@@ -7,7 +7,7 @@ import {
   FileText, BarChart3, Image as ImageIcon, Plus, Trash2, ArrowRightLeft,
   Check, X, Edit3, Eye, Lock, Unlock, RefreshCw, School, GraduationCap,
   ChevronRight, Bell, Move, Maximize2, StickyNote, FolderDown, LogOut,
-  HelpCircle, Layers, CheckSquare
+  HelpCircle, Layers, CheckSquare, ExternalLink
 } from 'lucide-react';
 import {getFirebaseConnection, saveFirebaseConnection, startTeacherFirebaseSetup, connectExistingTeacherFirebase} from './lib/firebaseProvisioning';
 import {storeConnectionInDrive, restoreConnectionFromDrive} from './lib/firebaseConnectionDrive';
@@ -1689,6 +1689,22 @@ function UserGuideModal({ onClose, showToast }) {
           </div>
 
           <div className="flex items-center gap-2">
+            <button type="button"
+              onClick={()=>{
+                // Bookmarkable help route works on both /WePress/ and /WePress/test/.
+                // No account information or student work is shared with this page.
+                const url=new URL(window.location.href);
+                url.searchParams.set('guide','1');
+                url.hash='';
+                window.open(url.toString(),'_blank','noopener,noreferrer,width=980,height=800');
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-600 bg-stone-800 px-2.5 sm:px-3.5 py-2 text-xs font-bold text-white hover:bg-stone-700 transition-colors"
+              title="사용법을 새 창에서 열어 보면서 따라 하기"
+              aria-label="사용법을 새 창에서 열기"
+            >
+              <ExternalLink className="w-4 h-4" aria-hidden="true"/>
+              <span className="hidden sm:inline">새 창에서 보기</span>
+            </button>
             <button
               onClick={handleDownloadGuide}
               className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-extrabold text-xs flex items-center gap-1.5 shadow-sm transition-colors"
