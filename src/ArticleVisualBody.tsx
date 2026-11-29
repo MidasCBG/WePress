@@ -14,6 +14,8 @@ export type ArticleVisualsProps={
   allowWidthEdit?:boolean;
   onPositionChange?:(item:ArticleImagePosition)=>void;
   onWidthChange?:(key:string,width:number)=>void;
+  /** Teacher/editor order changes are presentation-only. Reporter paragraph anchors stay untouched. */
+  onStyleChange?:(key:string,patch:Partial<MediaPlacement>)=>void;
   compact?:boolean;
   printMode?:boolean;
   printMaxHeight?:string;
@@ -23,7 +25,7 @@ export type ArticleVisualsProps={
  * No automatic image rearrangement is performed when the article box resizes.
  */
 export default function ArticleVisualBody({
-  body,visuals,inlineMarks=[],positions={},widthStyles={},editable=false,allowWidthEdit=false,onPositionChange,onWidthChange,compact=false,printMode=false,printMaxHeight='18mm'
+  body,visuals,inlineMarks=[],positions={},widthStyles={},editable=false,allowWidthEdit=false,onPositionChange,onWidthChange,onStyleChange,compact=false,printMode=false,printMaxHeight='18mm'
 }:ArticleVisualsProps){
   const renderText=(from:number,to:number)=>articleTextRuns(body,inlineMarks,from,to).map(run=>
     run.style?<span key={run.start} style={{
@@ -46,7 +48,7 @@ export default function ArticleVisualBody({
   const positioned=visuals.map((item,index)=>{
     const saved=positions[item.key]||defaultImagePosition(item.key,body);
     const at=Math.max(0,Math.min(parts.length,saved.afterParagraph));
-    return {...item,position:{...saved,afterParagraph:at},order:index,
+    return {...item,position:{...saved,afterParagraph:at},order:widthStyles[item.key]?.order??index,origin:index,
       style:widthStyles[item.key]};
   });
   const move=(position:number,e:React.DragEvent)=>{
@@ -56,6 +58,20 @@ export default function ArticleVisualBody({
     if(!editable||!image||!onPositionChange)return;
     onPositionChange({...image.position,afterParagraph:position});
     setDragged(null);
+  };
+  const sortedAt=(at:number)=>positioned.filter(item=>item.position.afterParagraph===at)
+    .sort((a,b)=>a.order-b.order||a.origin-b.origin);
+  const shiftOrder=(key:string,direction:-1|1)=>{
+    if(!onStyleChange||printMode)return;
+    const selected=positioned.find(item=>item.key===key);
+    if(!selected)return;
+    const inPlace=sortedAt(selected.position.afterParagraph);
+    const index=inPlace.findIndex(item=>item.key===key);
+    const destination=index+direction;
+    if(destination<0||destination>=inPlace.length)return;
+    const revised=[...inPlace];
+    [revised[index],revised[destination]]=[revised[destination],revised[index]];
+    revised.forEach((entry,position)=>onStyleChange(entry.key,{order:position}));
   };
   const imageCard=(item:typeof positioned[number])=>{
     const style=item.style;
@@ -83,6 +99,16 @@ export default function ArticleVisualBody({
           margin:row?'0 auto':undefined}}/>
       {(editable||(allowWidthEdit&&!!onWidthChange))&&<figcaption className="bg-white border-t p-2 space-y-1 text-[11px]">
         <strong className="block truncate">{item.title}{editable?' · 위치를 끌거나 잘라내어 붙이기':' · 기자 지정 위치 유지'}</strong>
+        {editable&&<div className="flex flex-wrap gap-1 text-[11px]">
+          <button type="button" disabled={item.position.afterParagraph<=0}
+            aria-label={item.title+' 이전 단락으로 이동'}
+            onClick={()=>onPositionChange?.({...item.position,afterParagraph:item.position.afterParagraph-1})}
+            className="rounded border border-indigo-200 px-2 py-1 disabled:opacity-40">↑ 이전 단락</button>
+          <button type="button" disabled={item.position.afterParagraph>=parts.length}
+            aria-label={item.title+' 다음 단락으로 이동'}
+            onClick={()=>onPositionChange?.({...item.position,afterParagraph:item.position.afterParagraph+1})}
+            className="rounded border border-indigo-200 px-2 py-1 disabled:opacity-40">↓ 다음 단락</button>
+        </div>}
         {editable&&<button type="button" onClick={()=>setCutKey(item.key)}
           className="rounded border border-indigo-200 px-2 py-1 font-bold">잘라내기</button>}
         {editable&&<div className="flex flex-wrap gap-2">
@@ -111,6 +137,17 @@ export default function ArticleVisualBody({
             px
           </label>
         </div>}
+        {!editable&&onStyleChange&&sortedAt(item.position.afterParagraph).length>1&&
+          <div className="flex gap-1">
+            <button type="button" aria-label={item.title+' 표시 순서 앞으로'}
+              disabled={sortedAt(item.position.afterParagraph)[0]?.key===item.key}
+              onClick={()=>shiftOrder(item.key,-1)}
+              className="rounded border border-indigo-200 px-2 py-1 disabled:opacity-40">↑ 앞으로</button>
+            <button type="button" aria-label={item.title+' 표시 순서 뒤로'}
+              disabled={sortedAt(item.position.afterParagraph).at(-1)?.key===item.key}
+              onClick={()=>shiftOrder(item.key,1)}
+              className="rounded border border-indigo-200 px-2 py-1 disabled:opacity-40">↓ 뒤로</button>
+          </div>}
         <label className="flex gap-2 items-center">
           이미지 크기
           <input type="range" min="25" max="100" step="5" value={width}
@@ -123,8 +160,7 @@ export default function ArticleVisualBody({
     </figure>;
   };
   const slot=(at:number)=>{
-    const images=positioned.filter(item=>item.position.afterParagraph===at)
-      .sort((a,b)=>a.order-b.order);
+    const images=sortedAt(at);
     return <React.Fragment key={'inline-'+at}>
       {editable&&<div
         role="button" tabIndex={0}
