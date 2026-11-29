@@ -21,6 +21,8 @@ export function designForPlacedArticles(design:NewspaperDesign,items:Placement[]
     ink:permitted(design.ink),
     proofs:permitted(design.proofs),
     articleStyles:permitted(design.articleStyles),
-    inlineMarks:permitted(design.inlineMarks),
+    ...(Object.keys(design.inlineMarks||{}).length?{
+      inlineMarks:permitted(design.inlineMarks)
+    }:{}),
   };
 }
