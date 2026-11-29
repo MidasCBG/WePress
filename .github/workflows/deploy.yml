@@ -34,6 +34,7 @@ jobs:
       # Rebuild 2026-11-29: Spark-safe Firebase console usage link on both sites.
       # Rebuild: single usage link and teacher-friendly database/setup guidance.
       # Rebuild: verify published rules and retry teacher Firestore access after propagation.
+      # Rebuild: project-level Spark quota overview direct link for teachers.
       - name: Check out classroom entry test version
         uses: actions/checkout@v4
         with:
