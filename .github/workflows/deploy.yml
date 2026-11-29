@@ -21,16 +21,16 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      # Promote the verified v1.4.3 classroom release (roadmap stages 1–5 automation).
-      # The old release/classroom-2026-11-27 branch is retained for rollback.
+      # Promote the verified v1.4.4 classroom release (roadmap stages 1–5 automation).
+      # The earlier v1.4.3 release remains pinned for quick rollback.
       - name: Check out the classroom release for the official site
         uses: actions/checkout@v4
         with:
-          ref: release/classroom-2026-11-29-v1.4.3
+          ref: release/classroom-2026-11-29-v1.4.4
           path: production-src
       # /WePress/test/ uses the separate Firebase development branch.
       # Public release is pinned so later experiments cannot change production.
-      # Both builds currently use v1.4.3; versions must stay synchronized.
+      # Both builds currently use v1.4.4; versions must stay synchronized.
       - name: Check out classroom entry test version
         uses: actions/checkout@v4
         with:
@@ -59,6 +59,7 @@ jobs:
           node --import tsx --test tests/roadmapPhase2.test.ts
           node --test tests/roadmapPhase2.ui.test.mjs
           node --import tsx --test tests/roadmapPhase3.test.ts tests/roadmapPhase3.complete.test.tsx tests/roadmapStage4.test.ts
+          node --import tsx --test tests/userGuide.test.ts
           node --test tests/roadmapPhase3.ui.test.mjs tests/roadmapPhase3.complete.ui.test.mjs tests/roadmapStage4.ui.test.mjs
           test -s dist/index.html
           grep -q '/WePress/assets/' dist/index.html
@@ -78,6 +79,7 @@ jobs:
           npx vite build --base /WePress/test/
           node --test tests/studentAccess.test.mjs tests/roadmapPhase1.test.mjs tests/roadmapPhase2.ui.test.mjs
           node --import tsx --test tests/roadmapPhase2.test.ts
+          node --import tsx --test tests/userGuide.test.ts
           npm run test:class-picker
           npm run test:teacher-profiles
           node --import tsx --test tests/personalPublicationDrive.test.ts
@@ -89,7 +91,7 @@ jobs:
           test "$prod" = "$(cat production-src/VERSION)"
           test "$stage" = "$(cat stage-src/VERSION)"
           test "$prod" = "$stage"
-          test "$prod" = "1.4.3"
+          test "$prod" = "1.4.4"
           grep -R -F -q "$prod" production-src/dist/assets/
           grep -R -F -q "$stage" stage-src/dist/assets/
           echo "Release and test synchronized: v$prod"
