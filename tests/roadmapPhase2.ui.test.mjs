@@ -37,3 +37,13 @@ test('roadmap 2: article styles are rendered in teacher, student and PDF consist
   const shared=read('src/lib/personalSharedPreview.ts');
   assert.match(shared,/articleStyles:safeDesign\.articleStyles/);
 });
+
+test('roadmap 2: keyboard undo redo is disabled when publishing or editing is locked',()=>{
+  const teacher=read('src/PersonalNewspaperReview.tsx');
+  const student=read('src/InvitedStudentEditor.tsx');
+  assert.match(teacher,/const undoLocal=\(\)=>\{\s*if\(!editable\)return;/);
+  assert.match(teacher,/const redoLocal=\(\)=>\{\s*if\(!editable\)return;/);
+  assert.match(student,/const undoLocal=\(\)=>\{\s*if\(!canEdit\)return;/);
+  assert.match(student,/const redoLocal=\(\)=>\{\s*if\(!canEdit\)return;/);
+  assert.match(teacher,/designForPlacedArticles\(design\|\|data\.design,items\)/);
+});
