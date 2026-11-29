@@ -69,6 +69,7 @@ export type ArticleVisualsProps={
   /** Reporter-only in-place editor, reusing plain-text article storage. */
   onBodyChange?:(text:string)=>void;
   onCaretParagraph?:(index:number)=>void;
+  simpleEditingControls?:boolean;
   compact?:boolean;
   printMode?:boolean;
   printMaxHeight?:string;
@@ -78,7 +79,7 @@ export type ArticleVisualsProps={
  * No automatic image rearrangement is performed when the article box resizes.
  */
 export default function ArticleVisualBody({
-  body,visuals,inlineMarks=[],positions={},widthStyles={},editable=false,allowWidthEdit=false,onPositionChange,onWidthChange,onStyleChange,onBodyChange,onCaretParagraph,compact=false,printMode=false,printMaxHeight='18mm'
+  body,visuals,inlineMarks=[],positions={},widthStyles={},editable=false,allowWidthEdit=false,onPositionChange,onWidthChange,onStyleChange,onBodyChange,onCaretParagraph,simpleEditingControls=false,compact=false,printMode=false,printMaxHeight='18mm'
 }:ArticleVisualsProps){
   const renderText=(from:number,to:number)=>articleTextRuns(body,inlineMarks,from,to).map(run=>
     run.style?<span key={run.start} style={{
@@ -189,8 +190,24 @@ export default function ArticleVisualBody({
       >↘</button>}
       </div>
       {(editable||(allowWidthEdit&&!!onWidthChange))&&<figcaption className="bg-white border-t p-2 space-y-1 text-[11px]">
-        <strong className="block truncate">{item.title}{editable?' · 위치를 끌거나 잘라내어 붙이기':' · 기자 지정 위치 유지'}</strong>
-        {editable&&<div className="flex flex-wrap gap-1 text-[11px]">
+        <strong className="block truncate">{item.title}{editable?(simpleEditingControls?' · 사진을 끌어 이동 · 모서리 ↘ 크기 조절':' · 위치를 끌거나 잘라내어 붙이기'):' · 기자 지정 위치 유지'}</strong>
+        {editable&&simpleEditingControls&&<label className="flex items-center gap-2">
+          글 배치
+          <select className="border rounded bg-white px-2 py-1" value={item.position.flow}
+            aria-label={item.title+' 글 배치'} onChange={event=>onPositionChange?.({
+              ...item.position,flow:event.target.value as 'ROW'|'WRAP'
+            })}>
+            <option value="ROW">사진 위·아래</option>
+            <option value="WRAP">사진 옆으로 글 흐름</option>
+          </select>
+          {item.position.flow==='WRAP'&&<select className="border rounded bg-white px-2 py-1"
+            aria-label={item.title+' 사진 방향'} value={side}
+            onChange={event=>onPositionChange?.({...item.position,side:event.target.value as 'left'|'right'})}>
+            <option value="left">왼쪽 사진</option>
+            <option value="right">오른쪽 사진</option>
+          </select>}
+        </label>}
+        {editable&&!simpleEditingControls&&<div className="flex flex-wrap gap-1 text-[11px]">
           <button type="button" disabled={item.position.afterParagraph<=0}
             aria-label={item.title+' 이전 단락으로 이동'}
             onClick={()=>onPositionChange?.({...item.position,afterParagraph:item.position.afterParagraph-1})}
@@ -200,9 +217,9 @@ export default function ArticleVisualBody({
             onClick={()=>onPositionChange?.({...item.position,afterParagraph:item.position.afterParagraph+1})}
             className="rounded border border-indigo-200 px-2 py-1 disabled:opacity-40">↓ 다음 단락</button>
         </div>}
-        {editable&&<button type="button" onClick={()=>setCutKey(item.key)}
+        {editable&&!simpleEditingControls&&<button type="button" onClick={()=>setCutKey(item.key)}
           className="rounded border border-indigo-200 px-2 py-1 font-bold">잘라내기</button>}
-        {editable&&<div className="flex flex-wrap gap-2">
+        {editable&&!simpleEditingControls&&<div className="flex flex-wrap gap-2">
           <label>글자 배치
             <select className="ml-1 border rounded bg-white" value={item.position.flow}
               aria-label={item.title+' 글자 배치'} onChange={e=>onPositionChange?.({
@@ -239,14 +256,14 @@ export default function ArticleVisualBody({
               onClick={()=>shiftOrder(item.key,1)}
               className="rounded border border-indigo-200 px-2 py-1 disabled:opacity-40">↓ 뒤로</button>
           </div>}
-        <label className="flex gap-2 items-center">
+        {!simpleEditingControls&&<label className="flex gap-2 items-center">
           이미지 크기
           <input type="range" min="25" max="100" step="5" value={width}
             aria-label={item.title+' 이미지 크기'} onChange={e=>onWidthChange?onWidthChange(item.key,Number(e.target.value)):
               onPositionChange?.({...item.position,width:Number(e.target.value)})}
             className="flex-1 min-w-0"/>
           {width}%
-        </label>
+        </label>}
       </figcaption>}
     </figure>;
   };
