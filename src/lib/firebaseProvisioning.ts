@@ -1,6 +1,6 @@
 /**
  * Teacher-owned Firebase provisioning, explicitly authorized by the Google user.
- * This module DOES NOT switch WePress from D1 to Firebase, and cannot guarantee
+ * The retired shared D1 backend is disabled. This module cannot guarantee
  * Cloud project creation (organization policy, quota and OAuth verification apply).
  * No management OAuth access token is persisted to disk.
  */
