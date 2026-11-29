@@ -169,7 +169,7 @@ export async function clearOwnTestTeacherRoom(args:{
     catch(error){
       const detail=error instanceof Error?error.message:String(error);
       if(/permission-denied|missing or insufficient permissions/i.test(detail))
-        throw Error('테스트 대기실 정리 기능을 사용하려면 WePress 공용 Firebase 디렉터리에 새 보안 규칙을 먼저 게시해야 합니다. 기존 학생 자료는 삭제하지 않았습니다. 운영 관리자에게 규칙 업데이트를 요청해 주세요.');
+        throw Error('이전 대기실 연결 기록을 정리하려면 WePress 공용 Firebase 디렉터리의 보안 규칙 업데이트가 필요합니다. 기존 학생 자료는 삭제하지 않았습니다. 운영 관리자에게 규칙 업데이트를 요청해 주세요.');
       throw error;
     }
   }
