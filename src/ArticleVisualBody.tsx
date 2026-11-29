@@ -5,6 +5,56 @@ import {
 import type {MediaPlacement} from './lib/personalDesign';
 import {articleTextRuns,type ArticleInlineMark} from './lib/articleInlineFormatting';
 
+/** A plain-text paragraph edited in place. All text remains in the legacy
+ * article.content field: no HTML is stored, and image locations stay in their
+ * existing stable paragraph-anchor records. */
+function EditableArticleParagraph({value,index,onEdit,onSplit,onMerge,onCaret}:{
+  value:string;index:number;
+  onEdit:(index:number,text:string)=>void;
+  onSplit:(index:number,offset:number)=>void;
+  onMerge:(index:number)=>void;
+  onCaret:(index:number)=>void;
+}){
+  const ref=React.useRef<HTMLParagraphElement|null>(null);
+  React.useLayoutEffect(()=>{
+    const node=ref.current;
+    if(node&&node.textContent!==value)node.textContent=value;
+  },[value]);
+  const offset=()=>{
+    const node=ref.current;const selection=window.getSelection();
+    if(!node||!selection||!selection.rangeCount||!node.contains(selection.anchorNode))return 0;
+    const range=selection.getRangeAt(0).cloneRange();
+    range.selectNodeContents(node);range.setEnd(selection.anchorNode!,selection.anchorOffset);
+    return range.toString().length;
+  };
+  return <p ref={ref} contentEditable suppressContentEditableWarning
+    role="textbox" aria-multiline="true" aria-label={'기사 본문 '+(index+1)+'번째 문단'}
+    data-article-paragraph={index}
+    spellCheck={true}
+    onFocus={()=>onCaret(index)}
+    onClick={()=>onCaret(index)}
+    onKeyUp={()=>onCaret(index)}
+    onInput={event=>{onCaret(index);onEdit(index,event.currentTarget.textContent||'');}}
+    onKeyDown={event=>{
+      if(event.key==='Enter'&&!event.shiftKey){
+        event.preventDefault();onSplit(index,offset());
+      }else if(event.key==='Backspace'&&index>0&&offset()===0){
+        event.preventDefault();onMerge(index);
+      }
+    }}
+    onPaste={event=>{
+      event.preventDefault();
+      const text=event.clipboardData.getData('text/plain');
+      const selection=window.getSelection();
+      if(!selection||!selection.rangeCount)return;
+      const range=selection.getRangeAt(0);range.deleteContents();
+      range.insertNode(document.createTextNode(text.replace(/\r\n?/g,'\n')));
+      range.collapse(false);selection.removeAllRanges();selection.addRange(range);
+      const updated=event.currentTarget.textContent||'';
+      onEdit(index,updated);onCaret(index);
+    }}
+    className="whitespace-pre-wrap break-words outline-none min-h-[1.5em] rounded-sm focus:bg-amber-50 focus:ring-1 focus:ring-amber-300 leading-relaxed empty:before:content-['기사_내용을_입력하세요'] empty:before:text-slate-400"/>;
+}
 export type ArticleVisual={key:string;src:string;title:string};
 export type ArticleVisualsProps={
   body:string;visuals:ArticleVisual[];inlineMarks?:ArticleInlineMark[];
@@ -16,6 +66,9 @@ export type ArticleVisualsProps={
   onWidthChange?:(key:string,width:number)=>void;
   /** Teacher/editor order changes are presentation-only. Reporter paragraph anchors stay untouched. */
   onStyleChange?:(key:string,patch:Partial<MediaPlacement>)=>void;
+  /** Reporter-only in-place editor, reusing plain-text article storage. */
+  onBodyChange?:(text:string)=>void;
+  onCaretParagraph?:(index:number)=>void;
   compact?:boolean;
   printMode?:boolean;
   printMaxHeight?:string;
@@ -25,7 +78,7 @@ export type ArticleVisualsProps={
  * No automatic image rearrangement is performed when the article box resizes.
  */
 export default function ArticleVisualBody({
-  body,visuals,inlineMarks=[],positions={},widthStyles={},editable=false,allowWidthEdit=false,onPositionChange,onWidthChange,onStyleChange,compact=false,printMode=false,printMaxHeight='18mm'
+  body,visuals,inlineMarks=[],positions={},widthStyles={},editable=false,allowWidthEdit=false,onPositionChange,onWidthChange,onStyleChange,onBodyChange,onCaretParagraph,compact=false,printMode=false,printMaxHeight='18mm'
 }:ArticleVisualsProps){
   const renderText=(from:number,to:number)=>articleTextRuns(body,inlineMarks,from,to).map(run=>
     run.style?<span key={run.start} style={{
@@ -197,6 +250,41 @@ export default function ArticleVisualBody({
       </figcaption>}
     </figure>;
   };
+  const editParagraph=(index:number,text:string)=>{
+    if(!onBodyChange)return;
+    const updated=[...paragraphs(body)];
+    if(text.includes('\n'))updated.splice(index,1,...text.split('\n'));
+    else updated[index]=text;
+    onBodyChange(updated.join('\n'));
+  };
+  const focusParagraph=(index:number,at:number)=>{
+    window.requestAnimationFrame(()=>{
+      const node=document.querySelector<HTMLElement>('[data-article-paragraph="'+index+'"]');
+      if(!node)return;
+      node.focus();
+      const selection=window.getSelection();
+      const range=document.createRange();
+      const first=node.firstChild;
+      if(first&&first.nodeType===Node.TEXT_NODE)range.setStart(first,Math.min(at,first.textContent?.length||0));
+      else range.selectNodeContents(node);
+      range.collapse(true);selection?.removeAllRanges();selection?.addRange(range);
+    });
+  };
+  const splitParagraph=(index:number,offset:number)=>{
+    if(!onBodyChange)return;
+    const updated=[...paragraphs(body)];
+    const before=updated[index]||'';
+    updated.splice(index,1,before.slice(0,offset),before.slice(offset));
+    onBodyChange(updated.join('\n'));
+    onCaretParagraph?.(index+1);focusParagraph(index+1,0);
+  };
+  const mergeParagraph=(index:number)=>{
+    if(!onBodyChange||index<1)return;
+    const updated=[...paragraphs(body)];const offset=updated[index-1]?.length||0;
+    updated.splice(index-1,2,(updated[index-1]||'')+(updated[index]||''));
+    onBodyChange(updated.join('\n'));
+    onCaretParagraph?.(index-1);focusParagraph(index-1,offset);
+  };
   const slot=(at:number)=>{
     const images=sortedAt(at);
     return <React.Fragment key={'inline-'+at}>
@@ -208,7 +296,7 @@ export default function ArticleVisualBody({
           if(image)onPositionChange?.({...image.position,afterParagraph:at});}}}
         title="이 위치에 이미지를 내려놓으세요"
         className={'my-1 border border-dashed rounded text-[10px] text-center transition-colors '+
-          (dragged?'border-indigo-500 text-indigo-700 min-h-7 py-1':'border-transparent text-slate-400 hover:border-indigo-300')}>
+          (dragged||cutKey?'border-indigo-500 text-indigo-700 min-h-7 py-1':'border-transparent text-transparent h-1 hover:h-5 hover:text-slate-400 hover:border-indigo-300')}>
         {dragged?'여기에 이미지 배치':'이미지 이동 위치'}
         {cutKey&&<button type="button" className="ml-2 rounded bg-indigo-900 px-2 py-1 text-white"
           onClick={e=>{
@@ -219,7 +307,11 @@ export default function ArticleVisualBody({
           }}>여기에 붙여넣기</button>}
       </div>}
       {images.map(imageCard)}
-      {at<parts.length&&<p className="whitespace-pre-wrap break-words min-h-[1em]">{parts[at]?renderText(parts.slice(0,at).reduce((sum,p)=>sum+p.length+1,0),parts.slice(0,at).reduce((sum,p)=>sum+p.length+1,0)+parts[at].length):'\u00a0'}</p>}
+      {at<parts.length&&(editable&&onBodyChange
+        ? <EditableArticleParagraph key={'edit-'+at} index={at} value={parts[at]||''}
+            onEdit={editParagraph} onSplit={splitParagraph} onMerge={mergeParagraph}
+            onCaret={index=>onCaretParagraph?.(index)}/>
+        : <p className="whitespace-pre-wrap break-words min-h-[1em]">{parts[at]?renderText(parts.slice(0,at).reduce((sum,p)=>sum+p.length+1,0),parts.slice(0,at).reduce((sum,p)=>sum+p.length+1,0)+parts[at].length):'\u00a0'}</p>)}
     </React.Fragment>;
   };
   return <div className="flow-root min-w-0" aria-label="본문 및 기자가 지정한 이미지 위치">
