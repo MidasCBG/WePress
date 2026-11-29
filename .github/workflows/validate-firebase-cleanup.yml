@@ -5,6 +5,7 @@ on:
     branches:
       - feature/firebase-classroom-lobby
       - release/classroom-2026-11-27
+      - refactor/remove-retired-d1-demo
   workflow_dispatch:
 
 permissions:
