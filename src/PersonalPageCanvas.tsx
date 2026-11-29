@@ -146,7 +146,18 @@ export default function PersonalPageCanvas({articles,slots,photos,charts={},imag
               원고 길이 확인 필요
             </span>}
             {!disabled&&(['left','right','top','bottom'] as const).map(side=><div key={side}
-              role="separator" aria-label={side==='left'?'왼쪽 경계':side==='right'?'오른쪽 경계':side==='top'?'위쪽 경계':'아래쪽 경계'}
+              role="separator" tabIndex={0}
+              aria-orientation={side==='left'||side==='right'?'vertical':'horizontal'}
+              aria-label={side==='left'?'왼쪽 경계 · 방향키로 조절':side==='right'?'오른쪽 경계 · 방향키로 조절':side==='top'?'위쪽 경계 · 방향키로 조절':'아래쪽 경계 · 방향키로 조절'}
+              onKeyDown={e=>{
+                const axis=side==='left'||side==='right'?'horizontal':'vertical';
+                const delta=axis==='horizontal'?(e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0):
+                  (e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0);
+                if(!delta||disabled)return;
+                e.preventDefault();
+                const next=resizeSlotEdge(slots,slot.slotId,side,delta*(e.shiftKey?2:0.5));
+                if(next!==slots){onChange(next);onCommit?.(next);}
+              }}
               onPointerDown={e=>startEdge(e,slot.slotId,side)}
               onPointerMove={onEdgeMove} onPointerUp={edgeStop} onPointerCancel={edgeStop}
               className={'absolute z-10 hover:bg-indigo-500/30 '+
