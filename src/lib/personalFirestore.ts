@@ -366,18 +366,19 @@ export async function addClassFolder(
  */
 export async function inspectClassFolder(ctx:TeacherFirestore,folder:ClassFolder){
   const root=['teachers',ctx.uid] as const;
-  const [allPapers,lobby,access]=await Promise.all([
+  const [allPapers,lobby,surveys,access]=await Promise.all([
     listPersonalNewspapers(ctx),
     getDocs(collection(ctx.db,...root,'classLobbies',folder.id,'students')),
+    getDocs(collection(ctx.db,...root,'classLobbies',folder.id,'surveys')),
     getDocs(collection(ctx.db,...root,'studentAccess'))
   ]);
   const papers=allPapers.filter(p=>p.classFolderId===folder.id);
   const grants=access.docs.filter(d=>d.data().classFolderId===folder.id).length;
-  return {papers:papers.length,students:lobby.size,grants};
+  return {papers:papers.length,students:lobby.size,surveys:surveys.size,grants};
 }
 export async function deleteEmptyClassFolder(ctx:TeacherFirestore,folder:ClassFolder){
   const state=await inspectClassFolder(ctx,folder);
-  if(state.papers||state.students||state.grants)
+  if(state.papers||state.students||state.surveys||state.grants)
     throw Error('신문사·학생·접속 정보가 있는 보관함은 삭제할 수 없습니다.');
   const ref=doc(ctx.db,'teachers',ctx.uid,'classrooms',folder.id);
   const snapshot=await getDocFromServer(ref);
