@@ -13,18 +13,28 @@ type EdgeSession={
   id:string;side:SlotEdge;pointerId:number;x:number;y:number;original:NewspaperSlot[];
 };
 
-export default function PersonalPageCanvas({articles,slots,photos,charts={},imagePositions={},reporterNames={},page=1,onChange,onCommit,onMediaChange,disabled,design,selected,onSelect}:{
+export default function PersonalPageCanvas({articles,slots,photos,charts={},imagePositions={},reporterNames={},page=1,onChange,onCommit,onMediaChange,onMastheadHeightChange,disabled,design,selected,onSelect}:{
   articles:EditorialArticle[];slots:NewspaperSlot[];photos:Record<string,string>;charts?:Record<string,ArticleChart[]>;imagePositions?:Record<string,ArticleImagePosition[]>;reporterNames?:Record<string,string>;page?:number;
   onChange:(slots:NewspaperSlot[])=>void;onCommit?:(slots:NewspaperSlot[])=>void;
-  onMediaChange?:(articleId:string,key:string,placement:MediaPlacement)=>void;disabled:boolean;
+  onMediaChange?:(articleId:string,key:string,placement:MediaPlacement)=>void;
+  onMastheadHeightChange?:(height:number)=>void;disabled:boolean;
   design:NewspaperDesign;selected:string|null;onSelect:(id:string|null)=>void;
 }){
   const area=useRef<HTMLDivElement|null>(null);
+  const sheet=useRef<HTMLDivElement|null>(null);
+  const mastheadDrag=useRef<number|null>(null);
   const edge=useRef<EdgeSession|null>(null);
   const [keyboardNotice,setKeyboardNotice]=useState('');
   const latest=useRef(slots);
   latest.current=slots;
   const {masthead}=design;
+  const mastheadHeight=masthead.headerHeightPct??24;
+  const resizeMasthead=(clientY:number)=>{
+    if(disabled||!sheet.current||!onMastheadHeightChange)return;
+    const bounds=sheet.current.getBoundingClientRect();
+    if(!bounds.height)return;
+    onMastheadHeightChange(Math.max(15,Math.min(40,Math.round((clientY-bounds.top)/bounds.height*100))));
+  };
   const moveTo=(id:string,target:string)=>{
     if(disabled)return;
     try{
@@ -65,10 +75,10 @@ export default function PersonalPageCanvas({articles,slots,photos,charts={},imag
   };
   return <section className="space-y-2 min-w-0" aria-label="신문 기사 편집 지면">
     <p className="text-xs text-slate-600">{disabled?'신문 지면 읽기':'기사 제목 막대를 잡아 다른 기사 위로 놓으면 순서를 바꾸고 빈틈없이 붙습니다. 경계선에 마우스를 대면 크기를 조절할 수 있습니다.'}</p>
-    <div className={"w-full aspect-[1/1.414] border border-stone-400 shadow-md overflow-hidden relative "+(masthead.background==="#f8f3e8"?"wepress-newsprint-sheet":"")}
+    <div ref={sheet} className={"w-full aspect-[1/1.414] border border-stone-400 shadow-md overflow-hidden relative "+ (masthead.background==="#f8f3e8"?"wepress-newsprint-sheet":"")}
       style={{background:masthead.background}} onDragOver={e=>e.preventDefault()} onDrop={onPageDrop}>
       <div className="absolute inset-x-0 top-0 px-[5%] pt-[4%] pb-[2%] border-b-2" style={{borderColor:masthead.accent,
-        height:'24%',color:masthead.accent,textAlign:masthead.align}}>
+        height:mastheadHeight+'%',color:masthead.accent,textAlign:masthead.align}}>
         {masthead.kicker&&<p className="uppercase tracking-widest font-bold text-[10px]">{masthead.kicker}</p>}
         <div className="flex items-center gap-2" style={{justifyContent:masthead.align==='center'?'center':masthead.align==='right'?'flex-end':'flex-start'}}>
           {masthead.logoDataUrl&&<img src={masthead.logoDataUrl} alt="신문 마크" className="w-10 h-10 sm:w-14 sm:h-14 object-contain shrink-0"/>}
@@ -80,7 +90,20 @@ export default function PersonalPageCanvas({articles,slots,photos,charts={},imag
           {masthead.publishers&&<span>발간 {masthead.publishers}</span>}
         </div>
       </div>
-      <div ref={area} className="absolute left-[3%] right-[3%] top-[25%] bottom-[2%] touch-none"
+      {!disabled&&onMastheadHeightChange&&<div role="separator" aria-label="신문 제목 아래 구분선 높이 조절"
+        aria-orientation="horizontal" aria-valuemin={15} aria-valuemax={40} aria-valuenow={mastheadHeight}
+        tabIndex={0} title="위아래로 끌어 신문 제목 영역의 높이를 바꾸세요"
+        className="absolute z-30 inset-x-0 h-4 -translate-y-1/2 cursor-ns-resize touch-none group print:hidden"
+        style={{top:mastheadHeight+'%'}}
+        onPointerDown={e=>{e.preventDefault();e.stopPropagation();mastheadDrag.current=e.pointerId;e.currentTarget.setPointerCapture(e.pointerId);}}
+        onPointerMove={e=>{if(mastheadDrag.current===e.pointerId)resizeMasthead(e.clientY);}}
+        onPointerUp={e=>{if(mastheadDrag.current===e.pointerId){resizeMasthead(e.clientY);mastheadDrag.current=null;e.currentTarget.releasePointerCapture(e.pointerId);}}}
+        onPointerCancel={()=>{mastheadDrag.current=null;}}
+        onKeyDown={e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();onMastheadHeightChange(Math.max(15,Math.min(40,mastheadHeight+(e.key==='ArrowUp'?-1:1))));}}}>
+        <div className="absolute inset-x-0 top-1/2 border-b-2 border-transparent group-hover:border-indigo-500 group-focus:border-indigo-500"/>
+        <span className="absolute right-3 top-1/2 -translate-y-1/2 rounded bg-indigo-900 px-2 py-0.5 text-[10px] font-bold text-white opacity-0 group-hover:opacity-100 group-focus:opacity-100">↕ 제목 영역 {mastheadHeight}%</span>
+      </div>}
+      <div ref={area} className="absolute left-[3%] right-[3%] bottom-[2%] touch-none" style={{top:(mastheadHeight+1)+'%'}}
         onDragOver={e=>e.preventDefault()} onDrop={onPageDrop}>
         {slots.filter(slot=>(slot.page||1)===page).map(slot=>{
           const item=slot;
