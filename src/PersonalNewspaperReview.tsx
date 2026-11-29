@@ -1,4 +1,4 @@
-import React,{useCallback,useEffect,useState} from 'react';
+import React,{useCallback,useEffect,useMemo,useState} from 'react';
 import {flushSync} from 'react-dom';
 import {toJpeg,toPng} from 'html-to-image';
 import {authorizePersonalArchive,createEditorialDriveBackup,saveEditorialBackupToDrive,savePublishedImageToDrive,listPersonalDriveArchives,loadPersonalEditorialBackup,downloadPersonalDriveFile,type DriveArchiveFile} from './lib/personalPublicationDrive';
@@ -23,10 +23,14 @@ import type {ArticleFormatting} from './lib/personalDesign';
 import PersonalPrintablePage,{personalPrintableCss,PAPER_DIMENSIONS,PAPER_EXPORT_DPI,type NewspaperPaperSize} from './PersonalPrintablePage';
 import {preparePrintableNewspaper} from './lib/personalPrint';
 import {inspectRenderedNewspaper,printOverflowMessage,type PrintOverflowReport} from './lib/personalPrintPreflight';
-import {defaultDesign,compressMastheadLogo,type NewspaperDesign} from './lib/personalDesign';
-import {type NewspaperSlot,createNewspaperSlots,migrateToSlots,slotArticles,assignArticle,vacateSlot,restoreReserved,resizeSlotEdge} from './lib/personalSlots';
+import {defaultDesign,compressMastheadLogo,validateDesign,type NewspaperDesign} from './lib/personalDesign';
+import {type NewspaperSlot,createNewspaperSlots,migrateToSlots,slotArticles,assignArticle,vacateSlot,restoreReserved,resizeSlotEdge,validateSlots} from './lib/personalSlots';
 import {snapLayout,placeArticle,removeArticle,fontSizeForArticle,estimateOverflow} from './lib/personalMagneticLayout';
 import {buildSharedPreview} from './lib/personalSharedPreview';
+import {readTeacherLayoutDraft,writeTeacherLayoutDraft,clearTeacherLayoutDraft,
+  teacherDraftFilename,type TeacherLayoutDraft,type TeacherDraftIdentity}
+  from './lib/classroomRecovery';
+import ClassroomConnectivityBanner from './ClassroomConnectivityBanner';
 import {type EditorAssignment,type EditorCommittedDesign,normalizeSharedView,editingIsActive} from './lib/personalEditorWorkspace';
 import {listTeacherArticlePhotos} from './lib/personalPhotos';
 import {
@@ -73,6 +77,14 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const [publicationRequest,setPublicationRequest]=useState<{editorUid:string;baseVersion:number;revision:number}|null>(null);
   const [invitations,setInvitations]=useState<TeacherInvitationRecord[]>([]);
   const [error,setError]=useState('');
+  const [recoverableTeacher,setRecoverableTeacher]=useState<TeacherLayoutDraft|null>(null);
+  const [staleTeacher,setStaleTeacher]=useState<TeacherLayoutDraft|null>(null);
+  const [teacherDraftWarning,setTeacherDraftWarning]=useState('');
+  const teacherDraftIdentity=useMemo<TeacherDraftIdentity|null>(()=>{
+    const connection=getFirebaseConnection(session.userId);
+    if(!connection?.projectId)return null;
+    return {ownerSub:session.userId,projectId:connection.projectId,paperId:paper.id};
+  },[session.userId,paper.id]);
   const [remoteUpdate,setRemoteUpdate]=useState(false);
   const [editingId,setEditingId]=useState<string|null>(null);
   const [editTitle,setEditTitle]=useState('');
@@ -115,6 +127,12 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         listTeacherImagePositions(ctx,paper.id),
         getDoc(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paper.id)),
       ]);
+      if(teacherDraftIdentity){
+        const local=readTeacherLayoutDraft(teacherDraftIdentity,snapshot.version);
+        setRecoverableTeacher(snapshot.status==='PUBLISHED'?null:local.reason==='ok'?local.draft:null);
+        setStaleTeacher(local.reason==='outdated'?local.draft:null);
+        if(local.reason==='invalid')setTeacherDraftWarning('이 기기에 남은 지면 작업본이 손상되었거나 오래되어 자동 복원할 수 없습니다.');
+      }
       history.reset({slots:snapshot.slots,design:snapshot.design});
       setData(snapshot);setItems(snapshot.items);setDesign(snapshot.design);setRemoteUpdate(false);
       setSlots(snapshot.slots);setSlotCount(snapshot.slots.length||Math.max(2,snapshot.items.length));
@@ -140,7 +158,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         .map(d=>({uid:d.id,active:d.data().active===true,role:String(d.data().role||'WRITER')})));
     }catch(e:any){setError(e.message||'자료를 불러오지 못했습니다.');}
     finally{setBusy(false);}
-  },[paper.id,connect]);
+  },[paper.id,connect,teacherDraftIdentity]);
   useEffect(()=>{void refresh();},[refresh]);
   useEffect(()=>{
     let stopped=false;
@@ -203,7 +221,9 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       const merged=normalizeSharedView(baseline,studentDesign);
       if(!merged.slots?.length)throw Error('저장된 지면 영역이 없습니다.');
       const updatedSlots=merged.slots.map(s=>({...s,reservedArticleId:null}));
-      const updatedDesign={masthead:merged.masthead,fonts:merged.fonts,media:merged.media||{},faces:merged.faces||{},ink:merged.ink||{},proofs:merged.proofs||{},articleStyles:merged.articleStyles||{}};
+      const updatedDesign={masthead:merged.masthead,fonts:merged.fonts,media:merged.media||{},
+        faces:merged.faces||{},ink:merged.ink||{},proofs:merged.proofs||{},
+        articleStyles:merged.articleStyles||{},inlineMarks:merged.inlineMarks||{}};
       const ctx=await connect();
       await saveEditorialLayout(ctx,paper.id,slotArticles(updatedSlots),data.version,updatedDesign,updatedSlots);
       await refresh();
@@ -304,6 +324,8 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       setDesign(cleanDesign);
       setData({...data,items,slots,design:cleanDesign,status:'EDITING',version});
       history.reset({slots,design:cleanDesign});
+      if(teacherDraftIdentity){clearTeacherLayoutDraft(teacherDraftIdentity);
+        setRecoverableTeacher(null);setStaleTeacher(null);setTeacherDraftWarning('');}
       showToast('신문 지면 배치가 개인 Firestore에 저장되었습니다.','success');
     }catch(e:any){setError(e.message||'저장하지 못했습니다.');}
     finally{setBusy(false);}
@@ -621,6 +643,63 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const changed=!!data&&(JSON.stringify(items)!==JSON.stringify(data.items)||
     JSON.stringify(slots)!==JSON.stringify(data.slots)||
     JSON.stringify(design)!==JSON.stringify(data.design));
+  // Stage 4: browser-only recovery is only for changed teacher layout.
+  // No Firestore writes, and a new server version always blocks automatic restoration.
+  useEffect(()=>{
+    if(!changed||!data||!design||!teacherDraftIdentity||data.status==='PUBLISHED')return;
+    const handle=window.setTimeout(()=>{
+      if(!writeTeacherLayoutDraft(teacherDraftIdentity,data.version,slots,design))
+        setTeacherDraftWarning('이 기기에 지면 작업본을 저장하지 못했습니다. 변경 내용을 [배치 저장]으로 확정하세요.');
+      else setTeacherDraftWarning('');
+    },600);
+    return()=>window.clearTimeout(handle);
+  },[changed,data?.version,data?.status,slots,design,teacherDraftIdentity]);
+  useEffect(()=>{
+    if(!changed||!data||!design||!teacherDraftIdentity||data.status==='PUBLISHED')return;
+    const saveLocal=()=>writeTeacherLayoutDraft(teacherDraftIdentity,data.version,slots,design);
+    const warn=(event:BeforeUnloadEvent)=>{
+      saveLocal();event.preventDefault();event.returnValue='';
+    };
+    const hide=()=>{if(document.visibilityState==='hidden')saveLocal();};
+    window.addEventListener('beforeunload',warn);
+    window.addEventListener('pagehide',saveLocal);
+    document.addEventListener('visibilitychange',hide);
+    return()=>{
+      window.removeEventListener('beforeunload',warn);
+      window.removeEventListener('pagehide',saveLocal);
+      document.removeEventListener('visibilitychange',hide);
+    };
+  },[changed,data?.version,data?.status,slots,design,teacherDraftIdentity]);
+  const restoreTeacherLayout=()=>{
+    if(!data||!teacherDraftIdentity||!recoverableTeacher||busy||remoteUpdate||data.status==='PUBLISHED')return;
+    if(changed&&!window.confirm('지금 화면의 미저장 배치를 이 기기의 이전 작업본으로 바꾸시겠습니까?'))return;
+    try{
+      if(recoverableTeacher.baseVersion!==data.version)
+        throw Error('서버 신문 버전이 달라져 이 작업본을 바로 적용할 수 없습니다.');
+      const allowed=new Set(data.articles.filter(a=>a.submitted).map(a=>a.id));
+      const checked=validateSlots(recoverableTeacher.slots,allowed);
+      const safe=validateDesign(recoverableTeacher.design,allowed);
+      setSlots(checked);setItems(slotArticles(checked));setDesign(safe);
+      setSlotCount(checked.length);setCurrentPage(1);
+      history.reset({slots:checked,design:safe});
+      setRecoverableTeacher(null);setTeacherDraftWarning('');
+      showToast('이 기기의 지면 작업본을 복원했습니다. 친구들과 공유하려면 [배치 저장]을 누르세요.','success');
+    }catch(e:any){setTeacherDraftWarning(e?.message||'이전 작업본을 안전하게 복원하지 못했습니다.');}
+  };
+  const downloadTeacherDraft=(draft:TeacherLayoutDraft)=>{
+    if(!teacherDraftIdentity)return;
+    const blob=new Blob([JSON.stringify(draft,null,2)],{type:'application/json'});
+    const uri=URL.createObjectURL(blob);
+    const a=document.createElement('a');a.href=uri;a.download=teacherDraftFilename(teacherDraftIdentity,draft.savedAt);
+    a.click();window.setTimeout(()=>URL.revokeObjectURL(uri),3000);
+  };
+  const discardTeacherDraft=()=>{
+    if(!teacherDraftIdentity)return;
+    if(!window.confirm('이 기기에만 남은 지면 작업본을 버리시겠습니까? 서버에 저장된 지면은 그대로입니다.'))return;
+    clearTeacherLayoutDraft(teacherDraftIdentity);
+    setRecoverableTeacher(null);setStaleTeacher(null);setTeacherDraftWarning('');
+  };
+
   // Stage 4: keep the teacher's read-only review in sync with auto-saved
   // student articles. Never discard unsaved page layout, corrections or
   // feedback. Delay the reload so a burst of writes costs just one read.
@@ -711,6 +790,33 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     <p role="status" className={'wp-status '+(error?'wp-warning':changed?'wp-warning':'')}>
       {busy?'처리 중…':error?'작업 결과를 확인해 주세요.':remoteUpdate?'최신 자료 확인 필요':changed?'저장하지 않은 지면 변경 사항이 있습니다.':data?'저장된 지면을 표시하고 있습니다.':'지면 불러오는 중…'}
     </p>
+    <ClassroomConnectivityBanner
+      label="교사 신문 편집실" onRetry={()=>{if(changed){
+        setError('미저장 지면이 있습니다. [배치 저장]을 누르거나 작업본을 별도로 백업한 뒤 다시 조회해 주세요.');
+        return;
+      }void refresh();}}/>
+    {(recoverableTeacher||staleTeacher||teacherDraftWarning)&&<div
+      className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2" role="status">
+      <h4 className="text-sm font-extrabold text-amber-950">이 기기의 지면 작업본</h4>
+      {recoverableTeacher&&<p className="text-xs text-amber-950">
+        저장하지 않은 지면 변경 사항이 남아 있습니다. 불러오기 전 서버 버전과 기사를 검사합니다.</p>}
+      {staleTeacher&&<p className="text-xs text-amber-950">
+        서버에 더 최신 신문이 있어 이 작업본을 자동 적용하지 않습니다. 이전 작업본은 파일로 내려받아 확인할 수 있습니다.</p>}
+      {teacherDraftWarning&&<p className="text-xs text-rose-900">{teacherDraftWarning}</p>}
+      <div className="flex flex-wrap gap-2">
+        {recoverableTeacher&&<button type="button" disabled={busy||remoteUpdate}
+          onClick={restoreTeacherLayout}
+          className="rounded-lg bg-amber-800 text-white px-3 py-2 text-xs font-bold disabled:opacity-40">
+          미저장 지면 복원</button>}
+        {(recoverableTeacher||staleTeacher)&&<button type="button"
+          onClick={()=>downloadTeacherDraft((recoverableTeacher||staleTeacher)!)}
+          className="rounded-lg border border-amber-400 px-3 py-2 text-xs font-bold">
+          작업본 JSON 다운로드</button>}
+        <button type="button" onClick={discardTeacherDraft}
+          className="rounded-lg border border-amber-400 px-3 py-2 text-xs font-bold">
+          기기 작업본 정리</button>
+      </div>
+    </div>}
     <details className="wp-disclosure">
       <summary>인쇄 및 Drive 보관</summary>
       <div className="flex flex-wrap items-center gap-2 mt-3">
