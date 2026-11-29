@@ -1,4 +1,5 @@
 import type {TypoPatches} from './editorProofs';
+import {validateArticleInlineMarks,type ArticleInlineMark} from './articleInlineFormatting';
 export type MediaPlacement={width:number;align:'left'|'right';order:number};
 export type ArticleFormatting={
   bold?:boolean;italic?:boolean;underline?:boolean;
@@ -8,6 +9,7 @@ export type ArticleFormatting={
 };
 export type NewspaperDesign={
   articleStyles?:Record<string,ArticleFormatting>;
+  inlineMarks?:Record<string,ArticleInlineMark[]>;
   media?:Record<string,Record<string,MediaPlacement>>;
   faces?:Record<string,string>;
   ink?:Record<string,string>;
@@ -29,7 +31,7 @@ export function defaultDesign(title:string):NewspaperDesign{
     paperTitle:clean(title,80)||'우리 반 신문',date:new Date().toISOString().slice(0,10),
     publishers:'',kicker:'',tagline:'',accent:'#1c1917',background:'#f8f3e8',
     align:'center',titleSize:42,logoDataUrl:''
-  },fonts:{},media:{},faces:{},ink:{},proofs:{}};
+  },fonts:{},media:{},faces:{},ink:{},proofs:{},inlineMarks:{}};
 }
 export const MAX_MASTHEAD_LOGO_CHARS=35000;
 export function validateMastheadLogo(value:unknown):string{
@@ -112,6 +114,16 @@ export function validateDesign(raw:NewspaperDesign,allowedIds:Set<string>):Newsp
       paddingMm:style.paddingMm??2
     };
   }
+  const inlineMarks:Record<string,ArticleInlineMark[]>={};
+  if(raw.inlineMarks!==undefined){
+    if(!raw.inlineMarks||typeof raw.inlineMarks!=='object'||Array.isArray(raw.inlineMarks)||
+      Object.keys(raw.inlineMarks).length>36)
+      throw Error('기사의 부분 서식 설정을 확인해 주세요.');
+    for(const [articleId,ranges] of Object.entries(raw.inlineMarks)){
+      if(!allowedIds.has(articleId))throw Error('배치되지 않은 기사의 부분 서식은 저장할 수 없습니다.');
+      inlineMarks[articleId]=validateArticleInlineMarks(ranges);
+    }
+  }
   const proofs:TypoPatches={};
   if(raw.proofs){
     if(Object.keys(raw.proofs).length>36)throw Error('오타 수정 기사 수가 너무 많습니다.');
@@ -151,5 +163,5 @@ export function validateDesign(raw:NewspaperDesign,allowedIds:Set<string>):Newsp
   }
   return {masthead:{paperTitle:title,date:h.date,publishers:h.publishers,
     kicker:h.kicker,tagline:h.tagline,accent:h.accent,
-    background:h.background,align:h.align,titleSize:h.titleSize,logoDataUrl},fonts,media,faces,ink,proofs,...(Object.keys(articleStyles).length?{articleStyles}:{})};
+    background:h.background,align:h.align,titleSize:h.titleSize,logoDataUrl},fonts,media,faces,ink,proofs,inlineMarks,...(Object.keys(articleStyles).length?{articleStyles}:{})};
 }
