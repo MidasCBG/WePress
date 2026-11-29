@@ -37,6 +37,7 @@ jobs:
       # Rebuild: project-level Spark quota overview direct link for teachers.
       # Rebuild: simplify usage popup after personal Firebase setup.
       # Rebuild: responsive paper-count entry and explicit additive newspaper creation.
+      # Rebuild: all-year folder management and safe student-directory link diagnostics.
       - name: Check out classroom entry test version
         uses: actions/checkout@v4
         with:
