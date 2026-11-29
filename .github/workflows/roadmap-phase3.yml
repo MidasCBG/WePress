@@ -24,6 +24,8 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Test phase 3 structured inline text and rendering
         run: node --import tsx --test tests/roadmapPhase3.test.ts
+      - name: Verify identical rendering and HTML escaping
+        run: node --import tsx --test tests/roadmapPhase3.render.test.tsx
       - name: Check editor, preview and print wiring
         run: node --test tests/roadmapPhase3.ui.test.mjs
       - name: Preserve roadmap phase 2 behavior
