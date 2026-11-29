@@ -226,7 +226,8 @@ service cloud.firestore {
         allow list: if roomOwner(parentRoom(),roomUid);
         allow create: if validRoomStudent(parentRoom(),studentUid,'CLASS');
         allow update: if updateRoomStudent(roomUid,studentUid);
-        allow delete: if roomOwner(parentRoom(),roomUid);
+        allow delete: if roomOwner(parentRoom(),roomUid)
+          && get(parentRoom()).data.active == false;
       }
     }
     match /gradeGroups/{groupId}/rooms/{roomUid} {
@@ -249,7 +250,8 @@ service cloud.firestore {
         allow list: if roomOwner(parentRoom(),roomUid);
         allow create: if validRoomStudent(parentRoom(),studentUid,'GRADE');
         allow update: if updateRoomStudent(roomUid,studentUid);
-        allow delete: if roomOwner(parentRoom(),roomUid);
+        allow delete: if roomOwner(parentRoom(),roomUid)
+          && get(parentRoom()).data.active == false;
       }
     }
 
