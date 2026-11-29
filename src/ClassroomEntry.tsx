@@ -52,6 +52,7 @@ export default function ClassroomEntry(){
   // candidate until the restored Firebase UID and server registration match.
   const [joined,setJoined]=useState<YearClassIdentity|null>(null);
   const [restoring,setRestoring]=useState(true);
+  const [restoreNonce,setRestoreNonce]=useState(0);
   const [recoveryError,setRecoveryError]=useState('');
   const [conflict,setConflict]=useState<{registered:YearClassIdentity;requested:YearClassIdentity}|null>(null);
   const [switching,setSwitching]=useState(false);
@@ -109,14 +110,15 @@ export default function ClassroomEntry(){
           // Do not silently fall back to another saved student name on network
           // or permission failures. Keep current identity unverified.
           setRecoveryError('학생 계정 확인에 실패했습니다. 안전한 재입장을 위해 새로고침하거나 로그인 정보를 확인해 주세요. '+(error?.message||''));
-          if(['#/classroom','#/newspaper'].includes(classroomPath()))navigateClassroom('#/home');
+          // A temporary Firebase/network error is not a logout.
+          // Keep the route but do not render an unverified local student.
         }
       }finally{
         if(!cancelled)setRestoring(false);
       }
     })();
     return ()=>{cancelled=true;};
-  },[]);
+  },[restoreNonce]);
   useEffect(()=>{
     const sync=()=>setPath(classroomPath());
     window.addEventListener('popstate',sync);
@@ -184,6 +186,32 @@ export default function ClassroomEntry(){
       <div role="status" className="rounded-2xl border bg-white p-6 text-sm text-indigo-900">
         Firebase 학생 계정과 학급 등록 정보를 확인하고 있습니다.
       </div>
+    </main>;
+  }
+  if((path==='#/classroom'||path==='#/newspaper')&&!joined){
+    return <main className="min-h-screen grid place-items-center bg-slate-50 p-6">
+      <section role="alert" className="w-full max-w-lg rounded-2xl border border-amber-300 bg-white p-6 space-y-4 shadow-sm">
+        <h1 className="font-extrabold text-lg text-indigo-950">학생 계정 확인이 필요합니다</h1>
+        <p className="text-sm text-slate-700">
+          저장된 학생 이름만으로 교실에 입장할 수 없습니다. Firebase 계정과 학급 등록을
+          서버에서 다시 확인한 뒤 기존 화면으로 돌아갑니다.
+        </p>
+        {recoveryError&&<p className="text-xs text-amber-900 whitespace-pre-wrap">{recoveryError}</p>}
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={()=>{
+            setRecoveryError('');setRestoring(true);setRestoreNonce(n=>n+1);
+          }} className="rounded-lg bg-indigo-900 px-4 py-2 text-sm font-bold text-white">
+            기존 학생 연결 다시 확인
+          </button>
+          <button type="button" onClick={()=>navigateClassroom('#/home')}
+            className="rounded-lg border border-slate-300 px-4 py-2 text-sm">
+            처음 화면으로
+          </button>
+        </div>
+        <p className="text-xs text-slate-500">
+          인터넷이 복구되더라도 다른 학생의 계정으로 자동 전환하지 않습니다.
+        </p>
+      </section>
     </main>;
   }
   if((path==='#/classroom'||path==='#/newspaper')&&joined){
