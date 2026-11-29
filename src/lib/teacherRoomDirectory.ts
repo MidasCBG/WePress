@@ -90,11 +90,33 @@ export async function publishTeacherRoom(googleToken:string,route:ClassroomRoute
        (prior.data().route?.classNum!==route.classNum||
         prior.data().route?.projectId!==route.projectId||
         prior.data().route?.teacherUid!==route.teacherUid))
-      throw Error('이 선생님 대기실은 다른 학급 보관함에 이미 연결되어 있습니다. 처음 연결한 보관함을 선택해 주세요.');
+      throw Error('이 선생님 대기실의 기존 연결 정보가 현재 보관함과 다릅니다. 기존 프로젝트: '+
+        String(prior.data().route?.projectId||'확인 필요')+' · 기존 보관함: '+
+        String(prior.data().route?.folderId||'확인 필요')+
+        '. 기존 학생 연결을 보호하기 위해 자동 변경하지 않았습니다. 아래 학급 보관함 관리에서 기존 연결 정보를 확인해 주세요.');
     tx.set(ref,record);
   });
   return {id:user.uid,ownerUid:user.uid,teacherName:teacherName.trim(),
     teacherType,scope,route,active:true};
+}
+/**
+ * Inspect the currently signed-in teacher's own directory record. Never
+ * enumerate or edit other teachers' classrooms.
+ */
+export async function inspectOwnTeacherRoom(googleToken:string,
+  route:Pick<ClassroomRoute,'schoolId'|'year'|'grade'|'classNum'>,
+  scope:TeacherRoomScope):Promise<{room:TeacherRoom|null;studentCount:number}>{
+  const app=directoryApp();
+  const user=(await signInWithCredential(getAuth(app),
+    GoogleAuthProvider.credential(googleToken))).user;
+  if(!user.uid||!user.emailVerified)throw Error('교사 Google 인증을 확인할 수 없습니다.');
+  const ref=roomRef(route,scope,user.uid,true);
+  const snapshot=await getDocFromServer(ref);
+  if(!snapshot.exists())return {room:null,studentCount:0};
+  if(snapshot.data().ownerUid!==user.uid)throw Error('다른 교사의 대기실을 확인할 수 없습니다.');
+  const students=await getDocs(collection(getFirestore(app),
+    ...path(route,scope),'rooms',user.uid,'students'));
+  return {room:{...snapshot.data(),id:user.uid} as TeacherRoom,studentCount:students.size};
 }
 /** Students see only published teacher choices, not another student's name. */
 export function watchTeacherRooms(entry:YearClassIdentity,
