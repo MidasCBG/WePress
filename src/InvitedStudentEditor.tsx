@@ -248,7 +248,15 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
       changeSlots(next);
     }catch(e:any){setError(e?.message||'빈 기사 영역이 없습니다.');}
   };
-  return <section className="wp-workspace wp-editor mt-5 rounded-lg border bg-white p-4 space-y-4" aria-label="학생 편집장 작업실">
+  return <section className="wp-workspace wp-editor mt-5 rounded-lg border bg-white p-4 space-y-4" aria-label="학생 편집장 작업실"
+    onKeyDown={event=>{
+      if(!(event.ctrlKey||event.metaKey))return;
+      const target=event.target as HTMLElement;
+      if(target.closest('input,textarea,select,[contenteditable="true"]'))return;
+      const key=event.key.toLowerCase();
+      if(key==='z'&&!event.shiftKey){event.preventDefault();undoLocal();}
+      else if(key==='y'||(key==='z'&&event.shiftKey)){event.preventDefault();redoLocal();}
+    }}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div><span className="wp-role">학생 편집장</span><h2 className="font-bold text-lg text-indigo-950">신문 디자인</h2></div>
       {!started?
