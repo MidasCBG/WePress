@@ -1,22 +1,24 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
-import {LIVE_API_BASE,LIVE_API_ENABLED,requestWePress} from '../src/lib/wepressApi';
+import {existsSync,readFileSync} from 'node:fs';
 
-test('retired D1 API stays disabled even if VITE URL is present elsewhere',()=>{
-  assert.equal(LIVE_API_BASE,'');
-  assert.equal(LIVE_API_ENABLED,false);
+test('retired D1 API module is gone and main app contains no D1 fallbacks',()=>{
+  assert.equal(existsSync('src/lib/wepressApi.ts'),false);
+  const app=readFileSync('src/App.tsx','utf8');
+  assert.doesNotMatch(app,/requestWePress|LIVE_API_ENABLED|INITIAL_DB|StudentClassLobby|StudentNewspaperWorkspace/);
+  assert.match(app,/TeacherFirebaseSetup/);
+  assert.match(app,/PersonalNewspapersPanel/);
+  assert.match(app,/onClassroomJoin/);
 });
-test('retired network client fails closed without contacting a server',async()=>{
-  let calls=0;
-  const original=globalThis.fetch;
-  globalThis.fetch=(async()=>{calls++;throw Error('unexpected network request');}) as typeof fetch;
-  try{
-    await assert.rejects(requestWePress('student/article',{method:'POST'}),/D1/);
-    assert.equal(calls,0);
-  }finally{globalThis.fetch=original;}
+test('student and editorial Firebase routes are preserved',()=>{
+  const student=readFileSync('src/lib/personalStudent.ts','utf8');
+  const editorial=readFileSync('src/lib/personalEditorial.ts','utf8');
+  assert.match(student,/firebase\/firestore/);
+  assert.match(editorial,/firebase\/firestore/);
+  const entry=readFileSync('src/ClassroomEntry.tsx','utf8');
+  assert.match(entry,/<App onClassroomJoin=/);
 });
-test('school lookup stays on the NEIS-only proxy',()=>{
+test('school lookup remains exclusively routed through NEIS Cloudflare proxy',()=>{
   const source=readFileSync('src/lib/schoolLookupFirebase.ts','utf8');
   assert.match(source,/\/api\/schools/);
   assert.doesNotMatch(source,/requestWePress|\/api\/v1\/student/);

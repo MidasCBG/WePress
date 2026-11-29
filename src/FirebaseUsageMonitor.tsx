@@ -1,7 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {BarChart3,Database,ExternalLink,RefreshCw,X,AlertTriangle} from 'lucide-react';
 import {getFirebaseConnection} from './lib/firebaseProvisioning';
-import {FIRESTORE_SPARK_LIMITS,loadFirestoreUsage,type FirestoreUsage} from './lib/firestoreUsage';
+import {FIRESTORE_SPARK_LIMITS,loadFirestoreUsage,pacificQuotaDayStart,type FirestoreUsage} from './lib/firestoreUsage';
 
 type MetricName='storage'|'reads'|'writes'|'deletes';
 const ITEMS:{key:MetricName;label:string;unit:string}[]=[
@@ -47,10 +47,19 @@ export default function FirebaseUsageMonitor({ownerSub,clientId}:{ownerSub:strin
   const [error,setError]=useState('');
   const [usage,setUsage]=useState<FirestoreUsage|null>(null);
   const [projectId,setProjectId]=useState('');
+  const [quotaDay,setQuotaDay]=useState(()=>pacificQuotaDayStart(new Date()).toISOString());
+  const [hasRead,setHasRead]=useState(false);
+  const [autoNotice,setAutoNotice]=useState('');
   const show=()=>{
     const current=getFirebaseConnection(ownerSub);
     const id=current?.ownerSub===ownerSub?current.projectId:'';
-    if(id!==projectId){setUsage(null);setError('');}
+    if(id!==projectId){setUsage(null);setError('');setHasRead(false);}
+    const day=pacificQuotaDayStart(new Date()).toISOString();
+    if(day!==quotaDay){
+      setQuotaDay(day);
+      setUsage(old=>old?{...old,reads:null,writes:null,deletes:null,windowStart:day}:null);
+      setAutoNotice('집계일이 바뀌어 일일 사용량을 다시 조회합니다.');
+    }
     setProjectId(id);
     setOpen(true);
   };
@@ -60,16 +69,53 @@ export default function FirebaseUsageMonitor({ownerSub,clientId}:{ownerSub:strin
     window.addEventListener('keydown',onKey);
     return()=>window.removeEventListener('keydown',onKey);
   },[open,loading]);
-  const read=async()=>{
+  const read=async(automatic=false)=>{
     if(loading||!projectId)return;
-    setLoading(true);setError('');
+    setLoading(true);
+    if(!automatic)setError('');
     try{
-      setUsage(await loadFirestoreUsage({ownerSub,clientId,projectId}));
+      const latest=await loadFirestoreUsage({ownerSub,clientId,projectId,automatic});
+      const currentDay=pacificQuotaDayStart(new Date()).toISOString();
+      setQuotaDay(currentDay);
+      setUsage(latest.windowStart===currentDay?latest:{
+        ...latest,reads:null,writes:null,deletes:null,windowStart:currentDay
+      });
+      setHasRead(true);
+      setAutoNotice('');setError('');
     }catch(e:any){
-      setUsage(null);
-      setError(e?.message||'사용량을 불러올 수 없습니다. Firebase 콘솔에서 확인해 주세요.');
+      if(automatic)setAutoNotice('자동 갱신 중단: '+(e?.message||'조회 권한을 다시 승인해 주세요.'));
+      else{
+        setUsage(null);
+        setError(e?.message||'사용량을 불러올 수 없습니다. Firebase 콘솔에서 확인해 주세요.');
+      }
     }finally{setLoading(false);}
   };
+  useEffect(()=>{
+    if(!open)return;
+    const checkDay=()=>{
+      const today=pacificQuotaDayStart(new Date()).toISOString();
+      if(today===quotaDay)return;
+      setQuotaDay(today);
+      setUsage(old=>old?{...old,reads:null,writes:null,deletes:null,windowStart:today}:null);
+      setAutoNotice('일일 사용량이 새 집계일로 전환되었습니다. 최신 수치를 조회합니다.');
+      if(hasRead&&!loading)void read(true);
+    };
+    const timer=window.setInterval(checkDay,30_000);
+    const onVisibility=()=>{if(document.visibilityState==='visible')checkDay();};
+    document.addEventListener('visibilitychange',onVisibility);
+    return()=>{window.clearInterval(timer);document.removeEventListener('visibilitychange',onVisibility);};
+  },[open,quotaDay,hasRead,loading,projectId]);
+  useEffect(()=>{
+    if(!open||!hasRead)return;
+    const timer=window.setInterval(()=>{if(!loading)void read(true);},5*60_000);
+    return()=>window.clearInterval(timer);
+  },[open,hasRead,loading,projectId]);
+  const currentUsage=usage&&usage.windowStart!==quotaDay
+    ? {...usage,reads:null,writes:null,deletes:null}:usage;
+  const nextReset=pacificQuotaDayStart(new Date(new Date(quotaDay).getTime()+36*60*60_000));
+  const resetLabel=nextReset.toLocaleString('ko-KR',{
+    timeZone:'Asia/Seoul',month:'numeric',day:'numeric',hour:'numeric',minute:'2-digit'
+  });
   const cloudBase=projectId?'https://console.cloud.google.com/firestore/databases?project='+encodeURIComponent(projectId):'';
   const firebaseBase=projectId?'https://console.firebase.google.com/project/'+encodeURIComponent(projectId)+'/firestore':'';
   const monitoringSettings=projectId?'https://console.cloud.google.com/apis/library/monitoring.googleapis.com?project='+encodeURIComponent(projectId):'';
@@ -98,23 +144,26 @@ export default function FirebaseUsageMonitor({ownerSub,clientId}:{ownerSub:strin
           <div className="rounded-xl bg-indigo-50 border border-indigo-100 p-3 text-xs text-indigo-950 leading-relaxed">
             <strong>실제 Cloud Monitoring 관측값</strong>을 권한 승인 후 불러옵니다.
             저장량은 최신 측정값, 읽기·쓰기·삭제는 <strong>오늘(미국 태평양 시간의 자정 이후)</strong> 관측값 합계입니다.
-            Firestore 무료 한도 재설정 시각과 비슷하지만, 수분의 집계 지연이 있으므로 비율은 참고용입니다.
+            일일 사용량은 미국 태평양 시간 자정 기준으로 새로 집계합니다. 다음 초기화 예상: <strong>{resetLabel}</strong>.
+            팝업을 열어두면 5분 간격으로 자동 조회하며 권한이 만료되면 직접 갱신해야 합니다.
+            Cloud Monitoring의 집계가 지연될 수 있으므로 실제 Firebase 할당량과 차이가 날 수 있습니다.
           </div>
           {!projectId&&<p role="alert" className="rounded-lg bg-amber-50 border border-amber-300 p-3 text-sm text-amber-950">
             교사 설정에서 개인 Firebase 프로젝트를 연결한 뒤 사용할 수 있습니다.
           </p>}
-          <button type="button" disabled={!projectId||loading} onClick={()=>void read()}
+          <button type="button" disabled={!projectId||loading} onClick={()=>void read(false)}
             className="w-full rounded-lg bg-indigo-900 text-white py-2.5 px-4 font-bold text-sm disabled:opacity-40 flex items-center justify-center gap-2">
             <RefreshCw className={'w-4 h-4 '+(loading?'animate-spin':'')}/>
             {loading?'Google Cloud 사용량 조회 중…':usage?'실제 사용량 새로고침':'Google 계정으로 실제 사용량 조회'}
           </button>
+          {autoNotice&&<p role="status" className="rounded-lg bg-amber-50 border border-amber-200 p-2 text-xs text-amber-950">{autoNotice}</p>}
           {error&&<div role="alert" className="p-3 border border-rose-300 rounded-lg bg-rose-50 text-sm text-rose-900">
             <strong>사용량 조회 실패</strong><div className="mt-1 break-words">{error}</div>
             <p className="text-xs mt-2">Google Cloud Monitoring API 활성화 및 프로젝트 조회 권한을 확인해 주세요. 이 오류는 신문 작성 기능과 무관합니다.</p>
           </div>}
           {usage&&<p role="status" className="text-xs text-emerald-800 font-bold">조회 완료 · {observed} (일부 측정항목은 몇 분 늦게 반영될 수 있습니다)</p>}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {ITEMS.map(item=><MetricCard key={item.key} name={item.key} value={usage?.[item.key]??null}/>)}
+            {ITEMS.map(item=><MetricCard key={item.key} name={item.key} value={currentUsage?.[item.key]??null}/>)}
           </div>
           <p className="text-xs text-slate-600 leading-relaxed">
             수치가 비어 있다면 미조회·권한 제한·측정항목 미제공 등일 수 있습니다. <strong>0회 또는 0바이트를 의미하지 않습니다.</strong>
