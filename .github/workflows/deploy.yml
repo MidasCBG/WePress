@@ -55,6 +55,7 @@ jobs:
       # Revision: preserve old design fallbacks and article appearance through draft recovery.
       # Final author-workspace rollout: V12 rules help and recovery-safe style metadata.
       # Guide regression fix: keep teacher Firebase setup steps in original order.
+      # Test-only validation: one in-place reporter manuscript with paragraph-anchored media.
       - name: Check out classroom entry test version
         uses: actions/checkout@v4
         with:
