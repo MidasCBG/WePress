@@ -14,6 +14,7 @@ import PersonalPageCanvas from './PersonalPageCanvas';
 import NewspaperEditToolbar from './NewspaperEditToolbar';
 import NewspaperObjectInspector from './NewspaperObjectInspector';
 import {useEditorialHistory} from './lib/useEditorialHistory';
+import {designForPlacedArticles} from './lib/editorLayoutDesign';
 import type {ArticleFormatting} from './lib/personalDesign';
 import PersonalPrintablePage,{personalPrintableCss,PAPER_DIMENSIONS,PAPER_EXPORT_DPI,type NewspaperPaperSize} from './PersonalPrintablePage';
 import {preparePrintableNewspaper} from './lib/personalPrint';
@@ -84,7 +85,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     if(restored){setSlots(restored.slots);setItems(slotArticles(restored.slots));setDesign(restored.design);}
   };
   const changeArticleStyle=(patch:Partial<ArticleFormatting>)=>{
-    if(!selectedArticle||!editable)return;
+    if(!selectedArticle||!editable||!slots.some(slot=>slot.articleId===selectedArticle))return;
     setDesign(previous=>previous?{...previous,articleStyles:{...(previous.articleStyles||{}),
       [selectedArticle]:{...(previous.articleStyles?.[selectedArticle]||{}),...patch}}}:previous);
   };
@@ -282,11 +283,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     setBusy(true);setError('');
     try{
       const ctx=await connect();
-      const cleanDesign=design?{...design,
-        fonts:Object.fromEntries(Object.entries(design.fonts)
-          .filter(([id])=>items.some(item=>item.articleId===id))),
-        media:Object.fromEntries(Object.entries(design.media||{})
-          .filter(([id])=>items.some(item=>item.articleId===id)))}:data.design;
+      const cleanDesign=designForPlacedArticles(design||data.design,items);
       if(!slots.length)throw Error('신문 지면 영역 수를 먼저 설정해 주세요.');
       const version=await saveEditorialLayout(ctx,paper.id,items,data.version,cleanDesign,slots);
       if(sharing){
