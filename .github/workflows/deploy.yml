@@ -45,6 +45,7 @@ jobs:
       # Final wording: standard classroom room-management labels, no test assumption.
       # Safety: avoid rebind until all former student records are deleted.
       # Show saved newspaper titles/status alongside per-class totals.
+      # UI: plain-language teacher storage guide and confirmation popup for student entry cleanup.
       - name: Check out classroom entry test version
         uses: actions/checkout@v4
         with:
