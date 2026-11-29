@@ -31,7 +31,7 @@ export function defaultDesign(title:string):NewspaperDesign{
     paperTitle:clean(title,80)||'우리 반 신문',date:new Date().toISOString().slice(0,10),
     publishers:'',kicker:'',tagline:'',accent:'#1c1917',background:'#f8f3e8',
     align:'center',titleSize:42,logoDataUrl:''
-  },fonts:{},media:{},faces:{},ink:{},proofs:{},inlineMarks:{}};
+  },fonts:{},media:{},faces:{},ink:{},proofs:{}};
 }
 export const MAX_MASTHEAD_LOGO_CHARS=35000;
 export function validateMastheadLogo(value:unknown):string{
@@ -163,5 +163,7 @@ export function validateDesign(raw:NewspaperDesign,allowedIds:Set<string>):Newsp
   }
   return {masthead:{paperTitle:title,date:h.date,publishers:h.publishers,
     kicker:h.kicker,tagline:h.tagline,accent:h.accent,
-    background:h.background,align:h.align,titleSize:h.titleSize,logoDataUrl},fonts,media,faces,ink,proofs,inlineMarks,...(Object.keys(articleStyles).length?{articleStyles}:{})};
+    background:h.background,align:h.align,titleSize:h.titleSize,logoDataUrl},fonts,media,faces,ink,proofs,
+    ...(Object.keys(inlineMarks).length?{inlineMarks}:{}),
+    ...(Object.keys(articleStyles).length?{articleStyles}:{})};
 }
