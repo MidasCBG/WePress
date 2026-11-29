@@ -1,0 +1,67 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {
+  USER_GUIDE_SECTIONS,QUICK_START,GUIDE_FLOW_STEPS,GUIDE_TROUBLESHOOTING,
+  renderUserGuideHtml
+} from '../src/lib/userGuideContent';
+
+const app=readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8');
+test('guide: first-time teacher sees the exact nontechnical setup location',()=>{
+  assert.match(QUICK_START.teacher,/교사로 시작/);
+  assert.match(QUICK_START.teacher,/내 저장 공간/);
+  assert.match(USER_GUIDE_SECTIONS[4].steps[0].description,/개인 Firebase 설정 시작/);
+  assert.match(USER_GUIDE_SECTIONS[4].steps[0].description,/개인 Firebase 설정 열기/);
+  assert.match(USER_GUIDE_SECTIONS[4].steps[3].description,/보안 규칙·저장 확인/);
+  assert.match(USER_GUIDE_SECTIONS[4].steps[3].description,/학생 승인 보안 규칙 업데이트·점검/);
+  assert.match(USER_GUIDE_SECTIONS[4].steps[4].description,/학급과 신문사/);
+});
+test('guide: student flow and reentry rules are comprehensible',()=>{
+  assert.match(QUICK_START.student,/교사 승인/);
+  assert.match(QUICK_START.student,/4자리 코드/);
+  assert.match(USER_GUIDE_SECTIONS[0].steps[3].description,/최대 7일/);
+  assert.match(USER_GUIDE_SECTIONS[0].steps[3].description,/매번|다시 입력/);
+  assert.match(USER_GUIDE_SECTIONS[0].note||'',/브라우저 프로필/);
+});
+test('guide: phase 3/4 functionality, backup, monitoring and safety are covered',()=>{
+  const all=USER_GUIDE_SECTIONS.map(section=>section.steps.map(step=>step.description).join(' ')+' '+section.note).join(' ');
+  for(const term of ['구절','글꼴','PDF','Google Drive','JSON','미저장','복원',
+    'Firebase 사용량','선생님','교사 개인 Firebase','학급 연결 시스템']){
+    assert.ok(all.includes(term),'Missing current feature: '+term);
+  }
+  assert.match(all,/Google Drive 백업은 선택 사항/);
+  assert.equal(USER_GUIDE_SECTIONS.length,5);
+  assert.equal(Object.keys(GUIDE_FLOW_STEPS).length,5);
+  assert.equal(GUIDE_TROUBLESHOOTING.length,3);
+});
+test('guide: no obsolete V5 notices, demo service, or developer-only entry barrier',()=>{
+  const help=app.slice(app.indexOf('function UserGuideModal'));
+  assert.doesNotMatch(help,/V5 보안 규칙|승인 보호 확인|Cloudflare D1|기능 상태를 명확하게 알리는 공통 안내/);
+  assert.match(help,/처음 사용하나요\? 이렇게 시작하면 됩니다\./);
+  assert.match(help,/설정 위치와 순서 자세히 보기/);
+  assert.match(help,/setSelectedPart\('PART5'\)/);
+  assert.match(help,/GUIDE_TROUBLESHOOTING\.map/);
+  assert.match(help,/role="dialog" aria-modal="true"/);
+});
+test('guide: in-app and HTML download use one set of five sections',()=>{
+  const help=app.slice(app.indexOf('function UserGuideModal'));
+  assert.equal((help.match(/summary: <GuideSummary section=/g)||[]).length,5);
+  assert.equal((help.match(/visual: <GuideFlow steps=/g)||[]).length,5);
+  assert.match(help,/const htmlContent = renderUserGuideHtml\(APP_VERSION\)/);
+  const html=renderUserGuideHtml('v1.4.4');
+  for(const section of USER_GUIDE_SECTIONS){
+    assert.match(html,new RegExp(section.title.replace(/[.*+?^$\{\}()|[\]\\]/g,'\\$&')));
+    for(const step of section.steps)
+      assert.ok(html.includes(step.label),'Downloaded HTML missing '+step.label);
+  }
+  assert.match(html,/v1\.4\.4/);
+  assert.doesNotMatch(html,/\bV5\b/);
+  assert.match(html,/학교·학년·반·이름 입력/);
+});
+test('guide: downloadable HTML escapes input values and supports offline access',()=>{
+  const html=renderUserGuideHtml('v<test>&"');
+  assert.ok(html.includes('v&lt;test&gt;&amp;&quot;'));
+  assert.ok(!html.includes('<script src='));
+  assert.match(html,/<meta charset="utf-8"/);
+  assert.match(html,/@media print/);
+});
