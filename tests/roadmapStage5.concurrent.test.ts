@@ -22,6 +22,9 @@ test('two browsers sharing a student account cannot silently overwrite each othe
   const owner=env.authenticatedContext('stage5-teacher',
     {firebase:{sign_in_provider:'google.com'}}).firestore();
   const teacher={uid:'stage5-teacher',projectId,db:owner,user:{uid:'stage5-teacher'}} as any;
+  await setDoc(doc(owner,'teachers','stage5-teacher','classrooms','2027-g6-c2'),{
+    id:'2027-g6-c2',year:2027,grade:6,classNum:2
+  });
   const [paper]=await createPersonalNewspapers(teacher,{
     schoolId:'stage5-test-school',classFolderId:'2027-g6-c2',
     teacherName:'테스트 교사',teacherType:'HOMEROOM',grade:6,classNum:2
