@@ -1598,8 +1598,8 @@ function UserGuideModal({ onClose, showToast }) {
   const parts = [
     {
       id: 'PART1',
-      badge: 'PART 01 · 시작과 입장',
-      title: '1. 학교 검색 및 역할별(교사·학생) 입장 구조',
+      badge: '1 · 교사와 학생 입장',
+      title: USER_GUIDE_SECTIONS[0].title,
       accent: 'text-indigo-700',
       badgeBg: 'bg-indigo-100 text-indigo-800',
       summary: <GuideSummary section={USER_GUIDE_SECTIONS[0]}/>,
@@ -1607,8 +1607,8 @@ function UserGuideModal({ onClose, showToast }) {
     },
     {
       id: 'PART2',
-      badge: 'PART 02 · 기사 작성 & 설문',
-      title: '2. 기사 작성, 자료 조사용 설문 & 그래프 삽입',
+      badge: '2 · 기사와 설문',
+      title: USER_GUIDE_SECTIONS[1].title,
       accent: 'text-emerald-700',
       badgeBg: 'bg-emerald-100 text-emerald-800',
       summary: <GuideSummary section={USER_GUIDE_SECTIONS[1]}/>,
@@ -1616,8 +1616,8 @@ function UserGuideModal({ onClose, showToast }) {
     },
     {
       id: 'PART3',
-      badge: 'PART 03 · 지면 편집',
-      title: '3. 지면 편집기 구성 및 편집장 권한 이양',
+      badge: '3 · 신문 꾸미기',
+      title: USER_GUIDE_SECTIONS[2].title,
       accent: 'text-amber-700',
       badgeBg: 'bg-amber-100 text-amber-900',
       summary: <GuideSummary section={USER_GUIDE_SECTIONS[2]}/>,
@@ -1625,8 +1625,8 @@ function UserGuideModal({ onClose, showToast }) {
     },
     {
       id: 'PART4',
-      badge: 'PART 04 · 확정 · 교사 검토 · 저장',
-      title: '4. 발간 요청 → 교사 최종 수정 → 최종 발간 및 편집본 저장',
+      badge: '4 · 검토와 발간',
+      title: USER_GUIDE_SECTIONS[3].title,
       accent: 'text-purple-700',
       badgeBg: 'bg-purple-100 text-purple-800',
       summary: <GuideSummary section={USER_GUIDE_SECTIONS[3]}/>,
@@ -1635,8 +1635,8 @@ function UserGuideModal({ onClose, showToast }) {
     // PART 05: 개인 저장 공간과 학년도·학급 보관함
     {
       id: 'PART5',
-      badge: 'PART 05 · 개인 저장 공간',
-      title: '5. 내 저장 공간 한 번 연결하고 학년도·학급별 관리하기',
+      badge: '5 · 첫 설정',
+      title: USER_GUIDE_SECTIONS[4].title,
       accent: 'text-indigo-700',
       badgeBg: 'bg-indigo-100 text-indigo-800',
       summary: <GuideSummary section={USER_GUIDE_SECTIONS[4]}/>,
@@ -1800,7 +1800,7 @@ function UserGuideModal({ onClose, showToast }) {
               <div className="lg:col-span-6">
                 <div className="text-[10px] font-bold text-slate-400 mb-1 flex items-center gap-1">
                   <Layers className="w-3 h-3" />
-                  화면 구성 및 흐름 미리보기
+                  쉽게 보는 이용 순서
                 </div>
                 {part.visual}
               </div>
