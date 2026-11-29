@@ -114,7 +114,12 @@ export default function PersonalPageCanvas({articles,slots,photos,charts={},imag
             {item.articleId&&<div className="p-2 overflow-hidden"
               style={{fontSize:font+'px',lineHeight:1.35,
                 color:design.ink?.[item.articleId]||'#111827',
-                fontFamily:design.faces?.[item.articleId]||'sans-serif'}}>
+                fontFamily:design.faces?.[item.articleId]||'sans-serif',
+                fontWeight:design.articleStyles?.[item.articleId]?.bold?'bold':undefined,
+                fontStyle:design.articleStyles?.[item.articleId]?.italic?'italic':undefined,
+                textDecoration:design.articleStyles?.[item.articleId]?.underline?'underline':undefined,
+                textAlign:design.articleStyles?.[item.articleId]?.align||'left',
+                lineHeight:design.articleStyles?.[item.articleId]?.lineHeight||1.35}}>
               {article?.subtitle&&<p className="font-semibold italic mb-1">{article.subtitle}</p>}
               <ArticleVisualBody body={article?displayTypoPatches(article.content,design.proofs?.[article.id]):''}
                 compact
