@@ -1,47 +1,51 @@
-# WePress (위프레스) v1.1.3
+# WePress (위프레스)
 
-신문사 운영·원고 작성·편집·교사 최종 발간을 위한 학교 신문 플랫폼.
+교사와 학생이 기사 작성, 신문사 편집, 발간을 진행하는 웹앱입니다.
 
-**현재 배포 구분:** GitHub Pages는 정적 프런트엔드입니다. Cloudflare D1 공유 서버는 별도 배포가 필요합니다. 공유 서버 설정 전에는 화면에 **시연 모드** 안내가 표시되고, 교사와 학생의 작업이 다른 브라우저로 전송되지 않습니다.
+## 현재 저장 구조
 
-[Cloudflare D1 공유 서버 설치 안내](cloudflare/README.md)
+- **학교 검색:** 별도로 운영되는 Cloudflare Workers의 NEIS 중계 API만 사용합니다. NEIS 키는 Workers Secret으로 보관하며 학생 기사·명단을 Cloudflare에 저장하지 않습니다.
+- **공용 Firebase 학급 연결 디렉터리:** 학교·학년도·학급·담당 교사와 학생 대기실·승인 경로를 연결합니다. 이는 운영자가 관리하는 *공유 Firebase 프로젝트*입니다. 교사 개인 프로젝트의 사용량과 구별해야 합니다.
+- **교사 개인 Firebase 프로젝트:** 해당 교사 신문사의 기사, 지면 편집 및 발간 자료를 Firestore에 저장합니다. 접근 제어는 Firebase Authentication 및 Firestore Rules로 검증합니다.
+- **교사 Google Drive(선택):** 별도 권한 승인 후 편집본 또는 발간본을 백업합니다.
+- **구형 Cloudflare D1:** 공유 D1 엔드포인트는 연결하지 않으며, 서버·스키마 설치 파일은 제거했습니다. 과거 App.tsx의 D1 조건 분기는 기존 UI 회귀 위험 때문에 호환 코드로 격리돼 있으며 서버 요청은 비활성화되어 있습니다.
 
-## 기능
-- 나이스 실시간 학교 검색: 별도의 Cloudflare NEIS API Worker
-- 교사 Google 계정 선택, 교사 학교·학급 설정 및 신문사 코드 발급
-- D1 서버 코드: 학급 학생 명단, 학생 입장, 편집장 확정, 발간 요청, 최종 교사 발간, 발간 안내
-- 교사 지면 미리보기·원고 수정·최종 발간
-- 실제 PNG/PDF 이미지 파일 출력
-- 편집 가능한 .json 프로젝트 저장/불러오기
-- Google Drive API의 drive.file 권한으로 편집본 저장·재불러오기
+## 교사 Firebase 사용량
 
-## 주의
-학생이 학교·학년·학급·이름을 입력하는 방식은 아직 신원 검증을 제공하지 않습니다. 학급 초대 코드, 개인정보 보존·삭제 정책, 동시 편집 충돌 대응 및 실서비스 부하 검증이 끝날 때까지 실제 학생 개인정보를 사용한 운영을 시작하지 마세요.
+교사 화면 우측 하단의 **[Firebase 사용량]** 버튼에서 개인 프로젝트 사용량을 조회할 수 있습니다.
 
-## 개발
+- Google Cloud Monitoring 읽기 권한을 승인한 경우에만 **실제 관측값**을 조회합니다. 호출 후 OAuth 토큰과 사용량을 영구 저장하지 않습니다.
+- 저장 용량(데이터·인덱스) 및 태평양 시간대 자정부터의 읽기·쓰기·삭제 측정항목을 표시합니다.
+- 기본 Firestore Standard 무료 한도는 **1 GiB / 읽기 50,000회·쓰기 20,000회·삭제 20,000회(일별)** 입니다.
+- Cloud Monitoring 수치는 집계 지연이 있고 실제 청구·할당량과 완전히 같지 않습니다. 조회 실패 또는 값이 없는 항목은 0으로 표시하지 않습니다.
+- Cloud Monitoring API가 비활성화되었거나 권한을 받지 못하면 Firebase 콘솔에서 별도로 확인합니다.
+- 팝업에는 **교사 개인 Firebase 프로젝트**만 표시됩니다. 운영자 공용 Firebase 디렉터리의 사용량은 포함되지 않습니다.
+- 안전을 위해 WePress 사용량 팝업에서 데이터 삭제는 수행하지 않습니다. 백업을 확인한 뒤 연결된 Firebase 관리 콘솔에서 자료를 직접 정리합니다.
+
+## 배포
+
+GitHub Pages: `https://midascbg.github.io/WePress/`
+
+현재 배포 워크플로우는 `main`의 GitHub Actions가 실행될 때
+운영 파일을 `release/classroom-2026-11-27`에서, 테스트 파일을
+`feature/firebase-classroom-lobby`에서 각각 빌드하도록 설정되어 있습니다.
+두 소스 브랜치에 직접 커밋하는 것만으로 GitHub Pages가 자동 갱신되는 것은 아닙니다.
+
+## 개발·검증
+
 ```bash
 npm install
-npm run dev
 npm run build
+node --import tsx --test tests/firestoreUsage.test.ts
+npm run test:teacher-profiles
 ```
 
-## 배포 및 설정
-1. GitHub Pages: `main` 업데이트 시 GitHub Actions 자동 배포
-2. GitHub Repository Variables:
-   - `GOOGLE_CLIENT_ID`: Google 공식 로그인 웹 클라이언트 ID
-   - `WEPRESS_API_BASE_URL`: **D1 연동 Worker 배포 후에만** `https://wepress-neis-api.whiteplus20.workers.dev`를 등록
-3. Cloudflare Worker에는 D1 바인딩과 Google 교사 인증 설정 필요
-4. Google Drive API 활성화 및 Google 계정에서 `drive.file` 권한 승인
+실제 Firebase 교사 프로젝트의 권한·데이터와 Google Drive 저장 기능은 별도의 수동 검증이 필요합니다.
+무단 데이터 삭제나 D1 접속 복구를 위해 기존 변수를 다시 켜지 마세요.
 
-## 버전 관리
-기능 또는 화면 변경 시 `src/App.tsx`의 기리공작소 버전, `VERSION`, `package.json`, `CHANGELOG.md`, 웹 도움말 및 다운로드 설명서를 함께 갱신합니다.
+## 관리 주의
 
-
-## 학생 임시저장 및 이어쓰기 (v1.1.3)
-
-- 학생 기사 작성 3초 중단 시 자동 서버 저장 + 브라우저 복구용 로컬 초안 기록
-- 서버 저장 중/완료/실패 상태 표시, 이미지 길이 최대 1600px·약 950KB JPEG 압축
-- 학생마다 24자리 이어하기 코드가 발급되며, 다음 수업에는 같은 학교를 선택한 다음 코드로 복구합니다. 이름만으로 기존 원고가 자동 복원되지는 않습니다.
-- 개인 JSON 작업본 다운로드/불러오기로 기기 변경 시 수동 복원 가능
-- 학생의 컴퓨터는 공용 기기일 수 있으므로 로컬 저장소에 초안이 남을 수 있습니다. 개인정보 정책과 기기 관리 절차를 마련하세요.
-- **기존 운영 D1 필수 마이그레이션**: [student_recovery 생성 SQL](cloudflare/migration-student-recovery.sql). 새 Worker를 배포하기 전에 실행하세요.
+- 학교·학생 정보를 GitHub나 배포 환경변수에 하드코딩하지 않습니다.
+- 교사 프로젝트 Firebase 사용량과 공용 Firebase 디렉터리 사용량을 구분합니다.
+- 폐기할 학년도/신문 자료는 PDF·JSON 등으로 백업한 뒤 삭제 범위와 하위 컬렉션을 확인합니다.
+- 교사 계정 인증, 학생 승인 규칙, 동시 편집·재접속은 실제 여러 기기를 이용해 검증한 뒤 운영합니다.
