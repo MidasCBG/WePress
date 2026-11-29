@@ -112,7 +112,7 @@ export default function PersonalPageCanvas({articles,slots,photos,charts={},imag
               {slot.reservedArticleId?'수정 중인 기사 자리 · 재제출 대기':'빈 기사 영역 '+slot.slotId.replace('slot-','')}
             </div>}
             {item.articleId&&<div className="p-2 overflow-hidden"
-              style={{fontSize:font+'px',lineHeight:1.35,
+              style={{fontSize:font+'px',padding:(design.articleStyles?.[item.articleId]?.paddingMm??2)+'mm',lineHeight:1.35,
                 color:design.ink?.[item.articleId]||'#111827',
                 fontFamily:design.faces?.[item.articleId]||'sans-serif',
                 fontWeight:design.articleStyles?.[item.articleId]?.bold?'bold':undefined,
