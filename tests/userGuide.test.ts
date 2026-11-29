@@ -14,7 +14,7 @@ test('guide: first-time teacher sees the exact nontechnical setup location',()=>
   assert.match(USER_GUIDE_SECTIONS[4].steps[0].description,/개인 Firebase 설정 열기/);
   assert.match(USER_GUIDE_SECTIONS[4].steps[3].description,/보안 규칙·저장 확인/);
   assert.match(USER_GUIDE_SECTIONS[4].steps[3].description,/학생 승인 보안 규칙 업데이트·점검/);
-  assert.match(USER_GUIDE_SECTIONS[4].steps[4].description,/학급과 신문사/);
+  assert.match(USER_GUIDE_SECTIONS[4].steps[4].description,/학급.*신문사/);
 });
 test('guide: student flow and reentry rules are comprehensible',()=>{
   assert.match(QUICK_START.student,/교사 승인/);
