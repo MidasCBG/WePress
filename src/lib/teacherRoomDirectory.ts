@@ -165,7 +165,13 @@ export async function clearOwnTestTeacherRoom(args:{
   if(students.size!==args.expectedStudents)
     throw Error('등록 인원이 '+args.expectedStudents+'명에서 '+students.size+'명으로 바뀌었습니다. 목록을 다시 확인하세요.');
   if(snapshot.data().active!==false){
-    await updateDoc(ref,{active:false,updatedAt:serverTimestamp()});
+    try{await updateDoc(ref,{active:false,updatedAt:serverTimestamp()});}
+    catch(error){
+      const detail=error instanceof Error?error.message:String(error);
+      if(/permission-denied|missing or insufficient permissions/i.test(detail))
+        throw Error('테스트 대기실 정리 기능을 사용하려면 WePress 공용 Firebase 디렉터리에 새 보안 규칙을 먼저 게시해야 합니다. 기존 학생 자료는 삭제하지 않았습니다. 운영 관리자에게 규칙 업데이트를 요청해 주세요.');
+      throw error;
+    }
   }
   let removed=0;
   while(students.size){
