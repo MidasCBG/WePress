@@ -1,4 +1,4 @@
-import React,{useRef} from 'react';
+import React,{useRef,useState} from 'react';
 import type {EditorialArticle} from './lib/personalEditorial';
 import type {ArticleChart} from './lib/personalArticleCharts';
 import type {NewspaperDesign,MediaPlacement} from './lib/personalDesign';
@@ -6,7 +6,7 @@ import ArticleVisualBody from './ArticleVisualBody';
 import {displayTypoPatches} from './lib/editorProofs';
 import {mapPositions,type ArticleImagePosition} from './lib/articleImagePositions';
 import {estimateOverflow,fontSizeForArticle} from './lib/personalMagneticLayout';
-import {type NewspaperSlot,assignArticle,resizeSlotEdge,type SlotEdge} from './lib/personalSlots';
+import {type NewspaperSlot,assignArticle,resizeSlotEdge,setSlotRectangle,type SlotEdge} from './lib/personalSlots';
 
 type EdgeSession={
   id:string;side:SlotEdge;pointerId:number;x:number;y:number;original:NewspaperSlot[];
@@ -20,6 +20,7 @@ export default function PersonalPageCanvas({articles,slots,photos,charts={},imag
 }){
   const area=useRef<HTMLDivElement|null>(null);
   const edge=useRef<EdgeSession|null>(null);
+  const [keyboardNotice,setKeyboardNotice]=useState('');
   const latest=useRef(slots);
   latest.current=slots;
   const {masthead}=design;
@@ -98,7 +99,24 @@ export default function PersonalPageCanvas({articles,slots,photos,charts={},imag
             }}>
             {item.articleId?<div role="button" tabIndex={0} draggable={!disabled}
               onClick={()=>onSelect(item.articleId)}
-              onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();onSelect(item.articleId);}}}
+              onKeyDown={e=>{
+                if(e.key==='Enter'||e.key===' '){e.preventDefault();onSelect(item.articleId);return;}
+                if(disabled)return;
+                const step=e.shiftKey?2:0.5;
+                const deltaX=e.key==='ArrowLeft'?-step:e.key==='ArrowRight'?step:0;
+                const deltaY=e.key==='ArrowUp'?-step:e.key==='ArrowDown'?step:0;
+                if(!deltaX&&!deltaY)return;
+                e.preventDefault();e.stopPropagation();
+                try{
+                  const next=setSlotRectangle(slots,slot.slotId,{
+                    ...(deltaX?{x:item.x+deltaX}:{}),...(deltaY?{y:item.y+deltaY}:{})
+                  });
+                  if(next!==slots){onChange(next);onCommit?.(next);onSelect(item.articleId);}
+                  setKeyboardNotice('기사 영역을 이동했습니다.');
+                }catch(error){
+                  setKeyboardNotice(error instanceof Error?error.message:'지면 밖이나 다른 기사와 겹쳐 이동할 수 없습니다.');
+                }
+              }}
               onDragStart={e=>{
                 if(disabled){e.preventDefault();return;}
                 e.dataTransfer.setData('application/x-wepress-article',item.articleId||'');
@@ -106,7 +124,7 @@ export default function PersonalPageCanvas({articles,slots,photos,charts={},imag
               }}
               className={'px-2 py-1.5 border-b border-stone-300 bg-stone-100/80 text-xs font-extrabold select-none '+
                 (!disabled?'cursor-grab active:cursor-grabbing':'cursor-default')}
-              title="기사 헤드를 잡아 다른 기사 위로 옮기기">
+              title="기사 선택: Enter · 기사 위치 조절: 방향키(Shift+방향키는 크게 이동) · 다른 기사와 겹치지 않는 범위">
               <span className="line-clamp-2">{article?.title||'원고 없음'}</span>
             </div>:<div className="bg-indigo-50/60 text-indigo-800 p-2 text-[10px] font-bold border-b border-dashed border-indigo-200">
               {slot.reservedArticleId?'수정 중인 기사 자리 · 재제출 대기':'빈 기사 영역 '+slot.slotId.replace('slot-','')}
@@ -171,5 +189,6 @@ export default function PersonalPageCanvas({articles,slots,photos,charts={},imag
         </div>}
       </div>
     </div>
+    <span role="status" aria-live="polite" className="sr-only">{keyboardNotice}</span>
   </section>;
 }
