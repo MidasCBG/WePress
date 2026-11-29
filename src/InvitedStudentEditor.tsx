@@ -16,6 +16,7 @@ import {
 } from './lib/personalEditorWorkspace';
 import PersonalPageCanvas from './PersonalPageCanvas';
 import NewspaperEditToolbar from './NewspaperEditToolbar';
+import ArticleInlineFormattingPanel from './ArticleInlineFormattingPanel';
 import NewspaperObjectInspector from './NewspaperObjectInspector';
 import {useEditorialHistory} from './lib/useEditorialHistory';
 import type {ArticleFormatting} from './lib/personalDesign';
@@ -413,6 +414,16 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
           canUndo={history.canUndo} canRedo={history.canRedo} disabled={!canEdit}
           selectedTitle={articles.find(a=>a.id===selected)?.title}
           formatting={selected?design.articleStyles?.[selected]:undefined} onFormat={changeArticleStyle}/>
+        <ArticleInlineFormattingPanel
+          article={articles.find(a=>a.id===selected)||null}
+          marks={selected?design.inlineMarks?.[selected]:undefined}
+          disabled={!canEdit}
+          onChange={marks=>{
+            if(!selected)return;
+            setDesign(previous=>previous?{...previous,
+              inlineMarks:{...(previous.inlineMarks||{}),[selected]:marks}}:previous);
+            setDirty(true);
+          }}/>
         <NewspaperObjectInspector selected={selected} selectedTitle={articles.find(a=>a.id===selected)?.title}
           slots={slots} design={design} disabled={!canEdit}
           onSlotsChange={changeSlots} onDesignChange={next=>{setDesign(next);setDirty(true);}}/>
