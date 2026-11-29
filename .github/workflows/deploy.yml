@@ -40,6 +40,7 @@ jobs:
       # Rebuild: all-year folder management and safe student-directory link diagnostics.
       # Final revision: never mutate a published folder link or delete an active homeroom.
       # Release: teacher-confirmed test roster purge and actionable classroom conflict guidance.
+      # Final: clear prerequisite error when shared directory rules are not yet published.
       - name: Check out classroom entry test version
         uses: actions/checkout@v4
         with:
