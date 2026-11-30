@@ -12,9 +12,10 @@ const newQuestion=():ClassSurveyQuestion=>({
   id:'q'+crypto.randomUUID().replace(/-/g,'').slice(0,20),
   type:'SINGLE',text:'',required:true,options:['',''],maxSelect:2,allowOther:false
 });
-export default function StudentClassSurveys({ctx,disabled,onChartReady}:{
+export default function StudentClassSurveys({ctx,disabled,onChartReady,onPendingChange}:{
   ctx:StudentPersonalContext;disabled:boolean;
   onChartReady?:(survey:ClassSurvey,question:ClassSurveyQuestion,image:string)=>Promise<void>;
+  onPendingChange?:(count:number)=>void;
 }){
   const [surveys,setSurveys]=useState<ClassSurvey[]>([]);
   const [ownReplies,setOwnReplies]=useState<Record<string,boolean>>({});
@@ -47,6 +48,7 @@ export default function StudentClassSurveys({ctx,disabled,onChartReady}:{
   const received=surveys.filter(s=>s.creatorUid!==ctx.uid&&s.active&&!ownReplies[s.id]
     &&(s.audience!=='NEWSPAPER'||s.newspaperId===ctx.paperId));
   const created=surveys.filter(s=>s.creatorUid===ctx.uid);
+  useEffect(()=>{onPendingChange?.(received.length);},[received.length,onPendingChange]);
   const updateQuestion=(id:string,patch:Partial<ClassSurveyQuestion>)=>
     setQuestions(old=>old.map(q=>q.id===id?{...q,...patch}:q));
   const create=async(e:React.FormEvent)=>{
@@ -95,7 +97,7 @@ export default function StudentClassSurveys({ctx,disabled,onChartReady}:{
   const setAnswer=(q:ClassSurveyQuestion,patch:Partial<ClassSurveyAnswer>)=>
     setAnswers(prev=>({...prev,[q.id]:{id:q.id,...prev[q.id],...patch}}));
   if(!ctx.classroom)return null;
-  return <section className="mt-5 rounded-xl border border-indigo-200 bg-white p-4 space-y-4" aria-label="학생 설문 조사">
+  return <section id="wepress-survey-inbox" className="mt-5 rounded-xl border border-indigo-200 bg-white p-4 space-y-4" aria-label="학생 설문 조사">
     <div className="flex justify-between items-center gap-2">
       <h2 className="text-sm font-extrabold text-indigo-950 flex gap-2 items-center">
         <BarChart3 className="w-5 h-5"/> 기사 자료 조사 · 우리 반 설문
