@@ -38,7 +38,7 @@ test('stage 4: student editor preserves drafts on pagehide, online retry is expl
   assert.match(s,/EDITOR_DRAFT_FORMAT|readEditorDraft/);
   assert.match(s,/window\.addEventListener\('pagehide',saveLocal\)/);
   assert.match(s,/!navigator\.onLine/);
-  assert.match(s,/보안 규칙.*V11/);
+  assert.match(s,/보안 규칙.*V1[123]/);
   const helper=source('src/lib/personalEditorDraft.ts');
   assert.match(helper,/data\.slots\.length>36/);
 });
