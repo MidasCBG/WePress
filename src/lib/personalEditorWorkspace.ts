@@ -37,7 +37,7 @@ export function cleanCommittedDesign(
     if(!slots.some(slot=>slot.slotId===original.slotId))
       throw Error('기존 기사 영역을 삭제할 수 없습니다.');
   }
-  for(const added of slots.filter(slot=>!base.slots!.some(old=>old.slotId===slot.slotId))){
+  for(const added of slots.filter(slot=>!initialSlots.some(old=>old.slotId===slot.slotId))){
     if((added.page||1)<2)throw Error('새 기사 영역은 다음 지면에 추가해 주세요.');
   }
   const allowed=new Set(base.articles.map(a=>a.id));
