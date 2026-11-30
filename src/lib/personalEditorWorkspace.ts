@@ -8,7 +8,7 @@ import {
   doc,runTransaction,serverTimestamp,Timestamp,
 } from 'firebase/firestore';
 import type {StudentPersonalContext} from './personalStudent';
-import {type NewspaperSlot,validateSlots,createNewspaperSlots} from './personalSlots';
+import {type NewspaperSlot,validateSlots} from './personalSlots';
 import {type NewspaperDesign,validateDesign,defaultDesign} from './personalDesign';
 import type {SharedPreview} from './personalSharedPreview';
 
@@ -29,7 +29,9 @@ const designPath=(uid:string,paperId:string)=>['teachers',uid,'editorViews',pape
 export function cleanCommittedDesign(
   base:SharedPreview,slots:NewspaperSlot[],design:NewspaperDesign
 ):{slots:NewspaperSlot[];design:NewspaperDesign}{
-  const initialSlots=base.slots?.length?base.slots:createNewspaperSlots(4);
+  // When the teacher hasn't fixed regions yet, the editor's first valid
+  // saved layout becomes the baseline without replacing teacher-owned data.
+  const initialSlots=base.slots?.length?base.slots:slots;
   if(slots.length<initialSlots.length)
     throw Error('기존 기사 영역은 삭제할 수 없습니다.');
   if(slots.length>36)throw Error('신문은 최대 3면, 36개 기사 영역까지 지원합니다.');
