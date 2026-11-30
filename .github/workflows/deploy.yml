@@ -59,6 +59,7 @@ jobs:
       # Staging UX: simplified image tools and updated reporter writing guide.
       # Production promotion: student editor full canvas, adjustable masthead divider and teacher rules update notice.
       # Compat: editorial regression test accepts WEPRESS_RULES_V13.
+      # Compat: stage 4 UI regression accepts current V13 security text.
       - name: Check out classroom entry test version
         uses: actions/checkout@v4
         with:
