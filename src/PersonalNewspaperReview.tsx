@@ -1060,6 +1060,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
             <div style={{zoom:zoom/100}}>
           <PersonalPageCanvas articles={data.articles} slots={slots} page={currentPage}
             photos={photos} charts={charts} imagePositions={imagePositions} reporterNames={reporterNames} design={design||defaultDesign(data.title)} onMediaChange={updateMedia}
+            onMastheadHeightChange={height=>updateMasthead('headerHeightPct',height)}
             onChange={setSlotPlacement} selected={selectedArticle} onSelect={setSelectedArticle}
             disabled={busy||data.status==='PUBLISHED'||remoteUpdate}/>
             </div>
