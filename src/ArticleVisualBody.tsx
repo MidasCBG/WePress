@@ -9,13 +9,14 @@ import type {ParagraphAlignment,ArticleTextSelection} from './lib/reporterFormat
 /** A plain-text paragraph edited in place. All text remains in the legacy
  * article.content field: no HTML is stored, and image locations stay in their
  * existing stable paragraph-anchor records. */
-function EditableArticleParagraph({value,index,inlineMarks,globalStart,alignment,onEdit,onSplit,onMerge,onCaret}:{
+function EditableArticleParagraph({value,index,inlineMarks,globalStart,alignment,onEdit,onSplit,onMerge,onCaret,onDropImage}:{
   value:string;index:number;inlineMarks:ArticleInlineMark[];globalStart:number;
   alignment?:string;
   onEdit:(index:number,text:string)=>void;
   onSplit:(index:number,offset:number)=>void;
   onMerge:(index:number)=>void;
   onCaret:(index:number)=>void;
+  onDropImage?:(index:number,event:React.DragEvent<HTMLParagraphElement>)=>void;
 }){
   const ref=React.useRef<HTMLParagraphElement|null>(null);
   const signature=React.useRef('');
@@ -69,6 +70,8 @@ function EditableArticleParagraph({value,index,inlineMarks,globalStart,alignment
     data-article-paragraph={index}
     style={{textAlign:alignment as React.CSSProperties['textAlign']}}
     spellCheck={true}
+    onDragOver={event=>{if(event.dataTransfer.types.includes('application/x-wepress-article-image'))event.preventDefault();}}
+    onDrop={event=>onDropImage?.(index,event)}
     onFocus={()=>onCaret(index)}
     onClick={()=>onCaret(index)}
     onKeyUp={()=>onCaret(index)}
@@ -156,7 +159,15 @@ export default function ArticleVisualBody({
     const key=e.dataTransfer.getData('application/x-wepress-article-image')||dragged;
     const image=positioned.find(item=>item.key===key);
     if(!editable||!image||!onPositionChange)return;
-    onPositionChange({...image.position,afterParagraph:position});
+    // The nearest paragraph anchor is stable when the newspaper slot is resized.
+    // Flow side is inferred from where the object was dropped; reporters do not
+    // have to select left/right from an additional menu.
+    const node=e.currentTarget as HTMLElement;
+    const bounds=node.getBoundingClientRect();
+    const side=e.clientX<bounds.left+bounds.width/2?'left':'right';
+    const onText=node.hasAttribute('data-article-paragraph');
+    onPositionChange({...image.position,afterParagraph:position,
+      flow:onText?'WRAP':'ROW',side});
     setDragged(null);
   };
   const sortedAt=(at:number)=>positioned.filter(item=>item.position.afterParagraph===at)
@@ -237,23 +248,10 @@ export default function ArticleVisualBody({
       </div>
       {(editable||(allowWidthEdit&&!!onWidthChange))&&<figcaption className="bg-white border-t p-2 space-y-1 text-[11px]">
         <strong className="block truncate">{item.title}{editable?(simpleEditingControls?' · 사진을 끌어 이동 · 모서리 ↘ 크기 조절':' · 위치를 끌거나 잘라내어 붙이기'):' · 기자 지정 위치 유지'}</strong>
-        {editable&&simpleEditingControls&&<label className="flex items-center gap-2">
-          글 배치
-          <select className="border rounded bg-white px-2 py-1" value={item.position.flow}
-            aria-label={item.title+' 글 배치'} onChange={event=>onPositionChange?.({
-              ...item.position,flow:event.target.value as 'ROW'|'WRAP'
-            })}>
-            <option value="ROW">사진 위·아래</option>
-            <option value="WRAP">사진 옆으로 글 흐름</option>
-          </select>
-          {item.position.flow==='WRAP'&&<select className="border rounded bg-white px-2 py-1"
-            aria-label={item.title+' 사진 방향'} value={side}
-            onChange={event=>onPositionChange?.({...item.position,side:event.target.value as 'left'|'right'})}>
-            <option value="left">왼쪽 사진</option>
-            <option value="right">오른쪽 사진</option>
-          </select>}
-        </label>}
-        {editable&&!simpleEditingControls&&<div className="flex flex-wrap gap-1 text-[11px]">
+        {editable&&simpleEditingControls&&<p className="text-[11px] text-slate-600">
+          사진을 본문의 문단 위에 끌어 놓으면 해당 위치에 배치됩니다. 좌우 방향은 놓은 위치를 따릅니다.
+        </p>}
+                {editable&&!simpleEditingControls&&<div className="flex flex-wrap gap-1 text-[11px]">
           <button type="button" disabled={item.position.afterParagraph<=0}
             aria-label={item.title+' 이전 단락으로 이동'}
             onClick={()=>onPositionChange?.({...item.position,afterParagraph:item.position.afterParagraph-1})}
@@ -400,7 +398,8 @@ export default function ArticleVisualBody({
             globalStart={parts.slice(0,at).reduce((sum,p)=>sum+p.length+1,0)}
             inlineMarks={inlineMarks} alignment={paragraphAlignments.find(x=>x.index===at)?.align}
             onEdit={editParagraph} onSplit={splitParagraph} onMerge={mergeParagraph}
-            onCaret={index=>onCaretParagraph?.(index)}/>
+            onCaret={index=>onCaretParagraph?.(index)}
+            onDropImage={(index,event)=>move(index+1,event)}/>
         : <p className="whitespace-pre-wrap break-words min-h-[1em]"
              style={{textAlign:paragraphAlignments.find(x=>x.index===at)?.align}}>{parts[at]?renderText(parts.slice(0,at).reduce((sum,p)=>sum+p.length+1,0),parts.slice(0,at).reduce((sum,p)=>sum+p.length+1,0)+parts[at].length):'\u00a0'}</p>)}
     </React.Fragment>;
