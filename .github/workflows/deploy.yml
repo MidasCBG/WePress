@@ -21,15 +21,15 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      # Promote the verified v1.4.4 classroom release (roadmap stages 1–5 automation).
+      # Promote verified v1.4.4 editorial release with Firestore V13 rules guidance.
       # The earlier v1.4.3 release remains pinned for quick rollback.
       - name: Check out the classroom release for the official site
         uses: actions/checkout@v4
         with:
-          ref: release/classroom-2026-11-29-v1.4.4
+          ref: release/editor-v13-2026-11-30
           path: production-src
       # /WePress/test/ uses the separate Firebase development branch.
-      # Public release is pinned so later experiments cannot change production.
+      # Public release is independently pinned; later experiments cannot change production.
       # Both builds currently use v1.4.4; versions must stay synchronized.
       # Rebuild 2026-11-29: Spark-safe Firebase console usage link on both sites.
       # Rebuild: single usage link and teacher-friendly database/setup guidance.
@@ -57,7 +57,7 @@ jobs:
       # Guide regression fix: keep teacher Firebase setup steps in original order.
       # Test-only validation: one in-place reporter manuscript with paragraph-anchored media.
       # Staging UX: simplified image tools and updated reporter writing guide.
-      # Staging-only: student editor full canvas and adjustable masthead divider; production remains pinned.
+      # Production promotion: student editor full canvas, adjustable masthead divider and teacher rules update notice.
       - name: Check out classroom entry test version
         uses: actions/checkout@v4
         with:
