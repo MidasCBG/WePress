@@ -4,38 +4,82 @@ import {
 } from './lib/articleImagePositions';
 import type {MediaPlacement} from './lib/personalDesign';
 import {articleTextRuns,type ArticleInlineMark} from './lib/articleInlineFormatting';
+import type {ParagraphAlignment,ArticleTextSelection} from './lib/reporterFormatting';
 
 /** A plain-text paragraph edited in place. All text remains in the legacy
  * article.content field: no HTML is stored, and image locations stay in their
  * existing stable paragraph-anchor records. */
-function EditableArticleParagraph({value,index,onEdit,onSplit,onMerge,onCaret}:{
-  value:string;index:number;
+function EditableArticleParagraph({value,index,inlineMarks,globalStart,alignment,onEdit,onSplit,onMerge,onCaret}:{
+  value:string;index:number;inlineMarks:ArticleInlineMark[];globalStart:number;
+  alignment?:string;
   onEdit:(index:number,text:string)=>void;
   onSplit:(index:number,offset:number)=>void;
   onMerge:(index:number)=>void;
   onCaret:(index:number)=>void;
 }){
   const ref=React.useRef<HTMLParagraphElement|null>(null);
-  React.useLayoutEffect(()=>{
-    const node=ref.current;
-    if(node&&node.textContent!==value)node.textContent=value;
-  },[value]);
+  const signature=React.useRef('');
+  const composing=React.useRef(false);
   const offset=()=>{
-    const node=ref.current;const selection=window.getSelection();
+    const node=ref.current,selection=window.getSelection();
     if(!node||!selection||!selection.rangeCount||!node.contains(selection.anchorNode))return 0;
     const range=selection.getRangeAt(0).cloneRange();
     range.selectNodeContents(node);range.setEnd(selection.anchorNode!,selection.anchorOffset);
     return range.toString().length;
   };
+  React.useLayoutEffect(()=>{
+    const node=ref.current;if(!node||composing.current)return;
+    const runs=articleTextRuns(value,inlineMarks,globalStart,globalStart+value.length);
+    const key=JSON.stringify(runs);
+    if(signature.current===key&&node.textContent===value)return;
+    const selected=window.getSelection();
+    const active=selected?.rangeCount&&selected.anchorNode&&node.contains(selected.anchorNode);
+    const caret=active?offset():null;
+    const fragment=document.createDocumentFragment();
+    for(const run of runs){
+      const text=document.createTextNode(run.text);
+      if(!run.style){fragment.append(text);continue;}
+      const span=document.createElement('span');
+      if(run.style.bold)span.style.fontWeight='bold';
+      if(run.style.italic)span.style.fontStyle='italic';
+      if(run.style.underline)span.style.textDecoration='underline';
+      if(run.style.fontFace)span.style.fontFamily=run.style.fontFace;
+      if(run.style.sizePct)span.style.fontSize=run.style.sizePct+'%';
+      if(run.style.color)span.style.color=run.style.color;
+      span.append(text);fragment.append(span);
+    }
+    node.replaceChildren(fragment);
+    signature.current=key;
+    if(caret!==null&&selected){
+      const walker=document.createTreeWalker(node,NodeFilter.SHOW_TEXT);
+      let remaining=Math.min(caret,value.length),current=walker.nextNode(),last:Node|null=null;
+      while(current){
+        last=current;const length=current.textContent?.length||0;
+        if(remaining<=length)break;
+        remaining-=length;current=walker.nextNode();
+      }
+      const range=document.createRange();
+      if(last&&last.nodeType===Node.TEXT_NODE)range.setStart(last,Math.min(remaining,last.textContent?.length||0));
+      else range.selectNodeContents(node);
+      range.collapse(true);selected.removeAllRanges();selected.addRange(range);
+    }
+  },[value,inlineMarks,globalStart]);
   return <p ref={ref} contentEditable suppressContentEditableWarning
     role="textbox" aria-multiline="true" aria-label={'기사 본문 '+(index+1)+'번째 문단'}
     data-article-paragraph={index}
+    style={{textAlign:alignment as React.CSSProperties['textAlign']}}
     spellCheck={true}
     onFocus={()=>onCaret(index)}
     onClick={()=>onCaret(index)}
     onKeyUp={()=>onCaret(index)}
-    onInput={event=>{onCaret(index);onEdit(index,event.currentTarget.textContent||'');}}
+    onCompositionStart={()=>{composing.current=true;}}
+    onCompositionEnd={event=>{
+      composing.current=false;
+      onCaret(index);onEdit(index,event.currentTarget.textContent||'');
+    }}
+    onInput={event=>{if(composing.current)return;onCaret(index);onEdit(index,event.currentTarget.textContent||'');}}
     onKeyDown={event=>{
+      if(event.nativeEvent.isComposing||event.keyCode===229)return;
       if(event.key==='Enter'&&!event.shiftKey){
         event.preventDefault();onSplit(index,offset());
       }else if(event.key==='Backspace'&&index>0&&offset()===0){
@@ -48,16 +92,17 @@ function EditableArticleParagraph({value,index,onEdit,onSplit,onMerge,onCaret}:{
       const selection=window.getSelection();
       if(!selection||!selection.rangeCount)return;
       const range=selection.getRangeAt(0);range.deleteContents();
-      range.insertNode(document.createTextNode(text.replace(/\r\n?/g,'\n')));
+      range.insertNode(document.createTextNode(text.replace(/\\r\\n?/g,'\\n')));
       range.collapse(false);selection.removeAllRanges();selection.addRange(range);
-      const updated=event.currentTarget.textContent||'';
-      onEdit(index,updated);onCaret(index);
+      onEdit(index,event.currentTarget.textContent||'');onCaret(index);
     }}
     className="whitespace-pre-wrap break-words outline-none min-h-[1.5em] rounded-sm focus:bg-amber-50 focus:ring-1 focus:ring-amber-300 leading-relaxed empty:before:content-['기사_내용을_입력하세요'] empty:before:text-slate-400"/>;
 }
 export type ArticleVisual={key:string;src:string;title:string};
 export type ArticleVisualsProps={
   body:string;visuals:ArticleVisual[];inlineMarks?:ArticleInlineMark[];
+  paragraphAlignments?:ParagraphAlignment[];
+  onTextSelection?:(selection:ArticleTextSelection)=>void;
   positions?:ArticleImagePositionMap;
   widthStyles?:Record<string,MediaPlacement>;
   editable?:boolean;
@@ -79,7 +124,7 @@ export type ArticleVisualsProps={
  * No automatic image rearrangement is performed when the article box resizes.
  */
 export default function ArticleVisualBody({
-  body,visuals,inlineMarks=[],positions={},widthStyles={},editable=false,allowWidthEdit=false,onPositionChange,onWidthChange,onStyleChange,onBodyChange,onCaretParagraph,simpleEditingControls=false,compact=false,printMode=false,printMaxHeight='18mm'
+  body,visuals,inlineMarks=[],paragraphAlignments=[],onTextSelection,positions={},widthStyles={},editable=false,allowWidthEdit=false,onPositionChange,onWidthChange,onStyleChange,onBodyChange,onCaretParagraph,simpleEditingControls=false,compact=false,printMode=false,printMaxHeight='18mm'
 }:ArticleVisualsProps){
   const renderText=(from:number,to:number)=>articleTextRuns(body,inlineMarks,from,to).map(run=>
     run.style?<span key={run.start} style={{
@@ -87,7 +132,8 @@ export default function ArticleVisualBody({
       fontStyle:run.style.italic?'italic':undefined,
       textDecoration:run.style.underline?'underline':undefined,
       fontFamily:run.style.fontFace||undefined,
-      fontSize:run.style.sizePct?run.style.sizePct+'%':undefined
+      fontSize:run.style.sizePct?run.style.sizePct+'%':undefined,
+      color:run.style.color||undefined
     }}>{run.text}</span>:<React.Fragment key={run.start}>{run.text}</React.Fragment>
   );
   const [dragged,setDragged]=React.useState<string|null>(null);
@@ -95,7 +141,7 @@ export default function ArticleVisualBody({
   // Plain-text articles should keep the original one-paragraph print model.
   // Wrapping every line in extra block elements can cause false clipping in
   // short newspaper slots despite the contents being unchanged.
-  if(!visuals.length&&!editable){
+  if(!visuals.length&&!editable&&!paragraphAlignments.length){
     return <p className={printMode?'wepress-print-copy':'whitespace-pre-wrap break-words'}>{renderText(0,body.length)}</p>;
   }
   const parts=paragraphs(body);
@@ -302,6 +348,31 @@ export default function ArticleVisualBody({
     onBodyChange(updated.join('\n'));
     onCaretParagraph?.(index-1);focusParagraph(index-1,offset);
   };
+  const captureSelection=()=>{
+    if(!editable||!onTextSelection)return;
+    const selection=window.getSelection();
+    if(!selection||!selection.anchorNode||!selection.focusNode)return;
+    const find=(node:Node)=>node.nodeType===Node.ELEMENT_NODE?
+      (node as HTMLElement).closest('[data-article-paragraph]'):
+      node.parentElement?.closest('[data-article-paragraph]');
+    const first=find(selection.anchorNode),second=find(selection.focusNode);
+    if(!(first instanceof HTMLElement)||!(second instanceof HTMLElement))return;
+    const locate=(el:HTMLElement,node:Node,offset:number)=>{
+      const index=Number(el.dataset.articleParagraph);
+      if(!Number.isInteger(index)||index<0||index>=parts.length)return null;
+      const range=document.createRange();
+      range.selectNodeContents(el);
+      try{range.setEnd(node,offset);}catch{return null;}
+      const prefix=parts.slice(0,index).reduce((sum,p)=>sum+p.length+1,0);
+      return {offset:prefix+range.toString().length,index};
+    };
+    const anchor=locate(first,selection.anchorNode,selection.anchorOffset);
+    const focus=locate(second,selection.focusNode,selection.focusOffset);
+    if(!anchor||!focus)return;
+    const start=Math.min(anchor.offset,focus.offset);
+    const end=Math.max(anchor.offset,focus.offset);
+    onTextSelection({start,end,paragraph:anchor.index});
+  };
   const slot=(at:number)=>{
     const images=sortedAt(at);
     return <React.Fragment key={'inline-'+at}>
@@ -326,12 +397,16 @@ export default function ArticleVisualBody({
       {images.map(imageCard)}
       {at<parts.length&&(editable&&onBodyChange
         ? <EditableArticleParagraph key={'edit-'+at} index={at} value={parts[at]||''}
+            globalStart={parts.slice(0,at).reduce((sum,p)=>sum+p.length+1,0)}
+            inlineMarks={inlineMarks} alignment={paragraphAlignments.find(x=>x.index===at)?.align}
             onEdit={editParagraph} onSplit={splitParagraph} onMerge={mergeParagraph}
             onCaret={index=>onCaretParagraph?.(index)}/>
-        : <p className="whitespace-pre-wrap break-words min-h-[1em]">{parts[at]?renderText(parts.slice(0,at).reduce((sum,p)=>sum+p.length+1,0),parts.slice(0,at).reduce((sum,p)=>sum+p.length+1,0)+parts[at].length):'\u00a0'}</p>)}
+        : <p className="whitespace-pre-wrap break-words min-h-[1em]"
+             style={{textAlign:paragraphAlignments.find(x=>x.index===at)?.align}}>{parts[at]?renderText(parts.slice(0,at).reduce((sum,p)=>sum+p.length+1,0),parts.slice(0,at).reduce((sum,p)=>sum+p.length+1,0)+parts[at].length):'\u00a0'}</p>)}
     </React.Fragment>;
   };
-  return <div className="flow-root min-w-0" aria-label="본문 및 기자가 지정한 이미지 위치">
+  return <div className="flow-root min-w-0" aria-label="본문 및 기자가 지정한 이미지 위치"
+    onMouseUpCapture={captureSelection} onKeyUpCapture={captureSelection}>
     {Array.from({length:parts.length+1},(_,at)=>slot(at))}
   </div>;
 }
