@@ -29,6 +29,25 @@ import {createTypoPatch,applyTypoPatches} from '../src/lib/editorProofs';
 import {requestArticleUnlock,approveArticleUnlock,watchMyArticleUnlock} from '../src/lib/articleUnlockRequests';
 import {requestEditorTransfer,answerEditorTransfer} from '../src/lib/editorTransferRequests';
 import {sendEditorRevisionRequest,resolveMyEditorRevision} from '../src/lib/editorRevisionRequests';
+import {setWriterTextStyle,setParagraphAlignment,rebaseWriterMarks,rebaseParagraphAlignments} from '../src/lib/reporterFormatting';
+import {activeInlineMarks} from '../src/lib/articleInlineFormatting';
+
+test('reporter format applies only to selected words, and alignment only to selected paragraphs',()=>{
+  const body='학교폭력 예방\n서로 존중하기';
+  const marked=setWriterTextStyle(body,[],{start:0,end:4,paragraph:0},{color:'#1d4ed8'});
+  assert.deepEqual(marked.map(x=>x.anchor),['학교폭력']);
+  assert.equal(marked[0].color,'#1d4ed8');
+  const updated=setWriterTextStyle(body,marked,{start:2,end:4,paragraph:0},{fontFamily:'sans-serif'});
+  assert.equal(updated.some(mark=>mark.anchor==='학교'&&mark.color==='#1d4ed8'),true);
+  assert.equal(updated.some(mark=>mark.anchor==='폭력'&&mark.fontFace==='sans-serif'),true);
+  assert.equal(updated.every(mark=>!mark.anchor.includes('서로')),true);
+  const paragraph=setParagraphAlignment(body,[],{start:8,end:8,paragraph:1},'center');
+  assert.equal(paragraph.find(item=>item.index===1)?.align,'center');
+  assert.equal(paragraph.some(item=>item.index===0),false);
+  assert.equal(rebaseParagraphAlignments(body,'새 단락\n'+body,paragraph)[0]?.index,2);
+  assert.equal(activeInlineMarks('학교폭력 예방\n서로 존중하기',marked).length,1);
+  assert.equal(rebaseWriterMarks(body,'학교폭력 예방!\n서로 존중하기',marked)[0]?.anchor,'학교폭력');
+});
 
 const projectId='demo-wepress-owner-security';
 let env:any;
@@ -383,9 +402,14 @@ test('student draft saves reject stale revisions after teacher edits and another
   await assert.rejects(()=>saveMyPersonalArticle(personal,{...form,content:'Overwritten'},v1),/다른 화면/);
   const latest=await getMyPersonalArticle(personal);
   assert.equal(latest?.title,'Teacher correction');
-  const next=await saveMyPersonalArticle(personal,{...form,title:'Student revision',content:'Revised safely'},latest?.revisionToken||null);
+  const next=await saveMyPersonalArticle(personal,{...form,title:'Student revision',content:'Revised safely',
+    inlineMarks:[{start:0,end:7,anchor:'Revised',color:'#1d4ed8'}],
+    paragraphAlignments:[{index:0,align:'center'}]},latest?.revisionToken||null);
   assert.notEqual(next,v1);
-  assert.equal((await getMyPersonalArticle(personal))?.content,'Revised safely');
+  const formatted=await getMyPersonalArticle(personal);
+  assert.equal(formatted?.content,'Revised safely');
+  assert.equal(formatted?.inlineMarks?.[0].color,'#1d4ed8');
+  assert.equal(formatted?.paragraphAlignments?.[0].align,'center');
 });
 
 test('teacher revokes an unused invite and cannot revoke another paper invite',async()=>{
