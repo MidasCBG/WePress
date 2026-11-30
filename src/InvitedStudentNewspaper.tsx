@@ -40,6 +40,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   const [paragraphAlignments,setParagraphAlignments]=useState<ParagraphAlignment[]>([]);
   const selectionRef=useRef<ArticleTextSelection>({start:0,end:0,paragraph:0});
   const [pendingSurveys,setPendingSurveys]=useState(0);
+  const [notificationsOpen,setNotificationsOpen]=useState(false);
   const handlePendingSurveys=useCallback((count:number)=>setPendingSurveys(count),[]);
   const updateBody=(next:string)=>{
     setInlineMarks(previous=>rebaseWriterMarks(content,next,previous));
@@ -340,6 +341,9 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   const accessExpired=accessExpiresAt!==null&&currentTime>=accessExpiresAt;
   const accessBlocked=revoked||accessExpired;
   const isEditor=assignment?.editorUid===ctx?.uid;
+  const unreadCount=pendingSurveys+(editorRevision?.status==='OPEN'?1:0)+
+    (transferRequest?.status==='PENDING'&&transferRequest.toUid===ctx?.uid?1:0)+
+    (isEditor?pendingUnlocks.filter(item=>item.status==='PENDING').length:0);
   const sharingView=sharedPreview?normalizeSharedView(sharedPreview,committedView):null;
   const editing=editingIsActive(assignment,currentTime);
   const nominate=async()=>{
@@ -576,12 +580,35 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
           <h1 className="text-xl font-bold">WePress · {codeVerified&&isEditor?'학생 편집장':'학생 기자'}</h1>
           {!codeVerified&&<p className="text-xs text-stone-300 mt-1">신문사에 입장하려면 안내받은 학교·학급과 입장 코드를 확인해 주세요.</p>}
         </div>
-        {codeVerified&&ctx?.classroom&&<button type="button" aria-label={'미응답 설문 '+pendingSurveys+'건'}
-          onClick={()=>document.getElementById('wepress-survey-inbox')?.scrollIntoView({behavior:'smooth',block:'start'})}
-          title="새 설문 요청 확인" className="ml-auto relative shrink-0 rounded-xl border border-slate-600 p-2.5 hover:bg-slate-800">
-          <Bell className="w-5 h-5 text-amber-300"/>
-          {pendingSurveys>0&&<span className="absolute -right-2 -top-2 min-w-5 h-5 rounded-full bg-rose-600 px-1 text-xs font-extrabold text-white flex items-center justify-center">{pendingSurveys>99?'99+':pendingSurveys}</span>}
-        </button>}
+        {codeVerified&&ctx&&<div className="relative ml-auto shrink-0">
+          <button type="button" aria-expanded={notificationsOpen}
+            aria-label={'새 메시지 및 요청 '+unreadCount+'건'}
+            onClick={()=>setNotificationsOpen(x=>!x)}
+            title="새 설문 및 요청 확인"
+            className="relative rounded-xl border border-slate-600 p-2.5 hover:bg-slate-800">
+            <Bell className="w-5 h-5 text-amber-300"/>
+            {unreadCount>0&&<span className="absolute -right-2 -top-2 min-w-5 h-5 rounded-full bg-rose-600 px-1 text-xs font-extrabold text-white flex items-center justify-center">{unreadCount>99?'99+':unreadCount}</span>}
+          </button>
+          {notificationsOpen&&<div role="region" aria-label="새 메시지 및 요청"
+            className="absolute right-0 top-12 z-50 w-[min(80vw,330px)] rounded-xl border border-slate-200 bg-white p-3 shadow-xl text-slate-900 space-y-2">
+            <p className="text-sm font-extrabold">새 메시지 및 요청</p>
+            {pendingSurveys>0&&<button type="button" onClick={()=>{
+              setWorkspaceMode('REPORTER');setNotificationsOpen(false);
+              window.setTimeout(()=>document.getElementById('wepress-survey-inbox')?.scrollIntoView({behavior:'smooth',block:'start'}),0);
+            }} className="block w-full rounded-lg bg-indigo-50 p-2 text-left text-xs text-indigo-900">미응답 설문 {pendingSurveys}건 · 응답하기</button>}
+            {editorRevision?.status==='OPEN'&&<button type="button" onClick={()=>{
+              setWorkspaceMode('REPORTER');setNotificationsOpen(false);
+              window.setTimeout(()=>document.getElementById('wepress-editor-revision')?.scrollIntoView({behavior:'smooth',block:'start'}),0);
+            }} className="block w-full rounded-lg bg-amber-50 p-2 text-left text-xs text-amber-900">편집장 수정 요청 1건</button>}
+            {isEditor&&pendingUnlocks.filter(x=>x.status==='PENDING').length>0&&<button type="button" onClick={()=>{
+              setWorkspaceMode('EDITOR');setNotificationsOpen(false);
+              window.setTimeout(()=>document.getElementById('wepress-revision-approvals')?.scrollIntoView({behavior:'smooth',block:'start'}),0);
+            }} className="block w-full rounded-lg bg-indigo-50 p-2 text-left text-xs text-indigo-900">기자 수정 허가 요청 {pendingUnlocks.filter(x=>x.status==='PENDING').length}건</button>}
+            {transferRequest?.status==='PENDING'&&transferRequest.toUid===ctx.uid&&
+              <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900">편집장 권한 양도 요청 1건 · 확인 창에서 응답</p>}
+            {unreadCount===0&&<p className="text-xs text-slate-500">새 요청이 없습니다.</p>}
+          </div>}
+        </div>}
       </header>
       <div className="p-6 space-y-4">
         {loading && <p role="status" className="text-slate-600">초대 확인 및 자료 불러오는 중…</p>}
@@ -754,7 +781,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
               maxLength={250} className="mt-1 block w-full rounded-xl border border-slate-300 p-3 text-sm"
               placeholder="기사를 짧게 소개하는 부제목"/>
           </label>
-          {editorRevision?.status==='OPEN'&&<div role="alert"
+          {editorRevision?.status==='OPEN'&&<div id="wepress-editor-revision" role="alert"
             className="rounded-xl border border-amber-400 bg-amber-50 p-4 space-y-1">
             <h3 className="font-bold text-amber-900 text-sm">편집장이 보낸 수정 요청</h3>
             <p className="whitespace-pre-wrap text-xs text-amber-950">{editorRevision.message}</p>
@@ -924,7 +951,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             </section>}
           {ctx&&isEditor&&!published&&!publicationRequested&&!revoked&&
             <section className="rounded-xl border border-indigo-200 bg-white p-4 space-y-3">
-              <h3 className="font-extrabold text-sm text-indigo-950">기자 기사 수정 허가</h3>
+              <h3 id="wepress-revision-approvals" className="font-extrabold text-sm text-indigo-950">기자 기사 수정 허가</h3>
               {pendingUnlocks.filter(item=>item.status==='PENDING').length===0&&
                 <p className="text-xs text-slate-500">수정 허가를 요청한 기자가 없습니다.</p>}
               {pendingUnlocks.filter(item=>item.status==='PENDING').map(item=>{
