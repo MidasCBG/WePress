@@ -10,7 +10,7 @@ export function ownerPinnedRules(uid: string): string {
   if (!/^[A-Za-z0-9:_-]{1,128}$/.test(uid)) throw Error('잘못된 Firebase 사용자 식별자입니다.');
   return `rules_version = '2';
 // WEPRESS_OWNER_UID:${uid}
-// WEPRESS_RULES_V12: reporter typography with strict validation and previous safeguards
+// WEPRESS_RULES_V13: adjustable newspaper title divider and previous safeguards
 service cloud.firestore {
   match /databases/{database}/documents {
     function teacher() {
@@ -404,7 +404,10 @@ service cloud.firestore {
             && request.resource.data.design.get('inlineMarks',{}) is map
             && request.resource.data.design.get('inlineMarks',{}).size() <= 36
             && request.resource.data.design.masthead is map
-            && request.resource.data.design.masthead.keys().hasOnly(['paperTitle','date','publishers','kicker','tagline','accent','background','align','titleSize','logoDataUrl'])
+            && request.resource.data.design.masthead.keys().hasOnly(['paperTitle','date','publishers','kicker','tagline','accent','background','align','titleSize','headerHeightPct','logoDataUrl'])
+            && request.resource.data.design.masthead.get('headerHeightPct',24) is int
+            && request.resource.data.design.masthead.get('headerHeightPct',24) >= 15
+            && request.resource.data.design.masthead.get('headerHeightPct',24) <= 40
             && request.resource.data.design.masthead.paperTitle is string
             && request.resource.data.design.masthead.paperTitle.size() > 0
             && request.resource.data.design.masthead.paperTitle.size() <= 80
