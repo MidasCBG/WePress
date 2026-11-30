@@ -29,11 +29,11 @@ const designPath=(uid:string,paperId:string)=>['teachers',uid,'editorViews',pape
 export function cleanCommittedDesign(
   base:SharedPreview,slots:NewspaperSlot[],design:NewspaperDesign
 ):{slots:NewspaperSlot[];design:NewspaperDesign}{
-  if(!base.slots?.length)throw Error('신문사에서 고정 영역을 먼저 설정해야 합니다.');
-  if(slots.length<base.slots.length)
+  const initialSlots=base.slots?.length?base.slots:createNewspaperSlots(4);
+  if(slots.length<initialSlots.length)
     throw Error('기존 기사 영역은 삭제할 수 없습니다.');
   if(slots.length>36)throw Error('신문은 최대 3면, 36개 기사 영역까지 지원합니다.');
-  for(const original of base.slots){
+  for(const original of initialSlots){
     if(!slots.some(slot=>slot.slotId===original.slotId))
       throw Error('기존 기사 영역을 삭제할 수 없습니다.');
   }
@@ -43,7 +43,7 @@ export function cleanCommittedDesign(
   const allowed=new Set(base.articles.map(a=>a.id));
   const validated=validateSlots(slots,allowed);
   for(const target of validated){
-    const original=base.slots.find(s=>s.slotId===target.slotId);
+    const original=initialSlots.find(s=>s.slotId===target.slotId);
     if(!original && (target.page||1)===1)throw Error('추가 지면 번호를 확인해 주세요.');
     if(target.reservedArticleId && target.reservedArticleId!==target.articleId)
       throw Error('원고 수정 요청으로 비워 둔 영역은 편집장이 사용할 수 없습니다.');
@@ -197,7 +197,7 @@ export async function requestStudentPublication(
 
 export function normalizeSharedView(preview:SharedPreview,view:EditorCommittedDesign|null):
   SharedPreview{
-  if(!view||!preview.slots?.length||view.baseVersion!==preview.baseVersion)return preview;
+  if(!view||view.baseVersion!==preview.baseVersion)return preview;
   try{
     const {slots,design}=cleanCommittedDesign(preview,view.slots,view.design);
     return {...preview,masthead:design.masthead,fonts:design.fonts,media:design.media||{},
