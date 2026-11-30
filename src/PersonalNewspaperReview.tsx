@@ -118,7 +118,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     setBusy(true);setError('');
     try{
       const ctx=await connect();
-      let [snapshot,access,invitationList,photoList,chartList,positionList,publicDoc]=await Promise.all([
+      const [snapshot,access,invitationList,photoList,chartList,positionList,publicDoc]=await Promise.all([
         loadEditorialSnapshot(ctx,paper.id),
         getDocs(collection(ctx.db,'teachers',ctx.uid,'studentAccess')),
         listStudentInvitations(ctx,paper.id),
@@ -139,16 +139,12 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         try{
           const nextSlots=snapshot.slots.length?snapshot.slots:
             migrateToSlots(snapshot.items,Math.max(4,snapshot.items.length));
-          if(!snapshot.slots.length){
-            const version=await saveEditorialLayout(ctx,paper.id,slotArticles(nextSlots),
-              snapshot.version,snapshot.design,nextSlots);
-            snapshot={...snapshot,slots:nextSlots,items:slotArticles(nextSlots),
-              version,status:'EDITING'};
-          }
+          // Share only a preview: leave the teacher's saved page version,
+          // unpublished layout, and recovery history untouched.
           await updateDoc(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paper.id),{
             sharePreview:true,
             editorPreview:buildSharedPreview(snapshot.articles,snapshot.items,
-              snapshot.design,snapshot.slots,snapshot.version),
+              snapshot.design,nextSlots,snapshot.version),
             previewUpdatedAt:serverTimestamp()
           });
           automaticallyShared=true;
