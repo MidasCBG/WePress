@@ -10,18 +10,18 @@ export type ArticleInlineMark={
   start:number;end:number;anchor:string;
   bold?:boolean;italic?:boolean;underline?:boolean;
   /** Optional per-phrase font and relative size; inherited font/size when absent. */
-  fontFace?:InlineFont;sizePct?:number;
+  fontFace?:InlineFont;sizePct?:number;color?:string;
 };
 export type ArticleTextRun={
   start:number;end:number;text:string;
-  style:Pick<ArticleInlineMark,'bold'|'italic'|'underline'|'fontFace'|'sizePct'>|null;
+  style:Pick<ArticleInlineMark,'bold'|'italic'|'underline'|'fontFace'|'sizePct'|'color'>|null;
 };
 export const MAX_INLINE_MARKS=24;
 export const MAX_INLINE_ANCHOR_CHARS=120;
 export const MAX_INLINE_ARTICLE_CHARS=1500;
 
 const styleKeys:InlineStyleKey[]=['bold','italic','underline'];
-const nonempty=(mark:ArticleInlineMark)=>styleKeys.some(key=>mark[key]===true)||!!mark.fontFace||mark.sizePct!==undefined;
+const nonempty=(mark:ArticleInlineMark)=>styleKeys.some(key=>mark[key]===true)||!!mark.fontFace||mark.sizePct!==undefined||!!mark.color;
 
 /** Reject malformed or overlapping ranges before they reach Firestore. */
 export function validateArticleInlineMarks(input:unknown):ArticleInlineMark[]{
@@ -39,6 +39,7 @@ export function validateArticleInlineMarks(input:unknown):ArticleInlineMark[]{
       item.anchor.includes('\n')||!nonempty(item)||styleKeys.some(key=>
         item[key]!==undefined&&typeof item[key]!=='boolean')||
       (item.fontFace!==undefined&&!INLINE_FONTS.includes(item.fontFace))||
+      (item.color!==undefined&&!['#111827','#374151','#1d4ed8','#991b1b','#166534'].includes(item.color))||
       (item.sizePct!==undefined&&(!Number.isInteger(item.sizePct)||
         item.sizePct<80||item.sizePct>150||item.sizePct%10!==0)))
       throw Error('부분 서식의 위치·길이·글자 효과를 확인해 주세요.');
@@ -47,6 +48,7 @@ export function validateArticleInlineMarks(input:unknown):ArticleInlineMark[]{
       ...(item.italic===true?{italic:true}:{}),
       ...(item.underline===true?{underline:true}:{}),
       ...(item.fontFace?{fontFace:item.fontFace}:{}),
+      ...(item.color?{color:item.color}:{}),
       ...(item.sizePct!==undefined?{sizePct:item.sizePct}:{})};
   }).sort((a,b)=>a.start-b.start||a.end-b.end);
   for(let i=1;i<marks.length;i++)if(marks[i].start<marks[i-1].end)
@@ -83,7 +85,7 @@ export function articleTextRuns(body:string,marks:ArticleInlineMark[]|undefined,
     const mark=active.find(item=>item.start<=start&&item.end>=stop);
     return {start,end:stop,text:body.slice(start,stop),
       style:mark?{bold:mark.bold,italic:mark.italic,underline:mark.underline,
-        fontFace:mark.fontFace,sizePct:mark.sizePct}:null};
+        fontFace:mark.fontFace,sizePct:mark.sizePct,color:mark.color}:null};
   });
 }
 /** Find the requested occurrence instead of guessing when text repeats. */
