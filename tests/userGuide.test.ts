@@ -34,6 +34,12 @@ test('guide: phase 3/4 functionality, backup, monitoring and safety are covered'
   assert.equal(Object.keys(GUIDE_FLOW_STEPS).length,5);
   assert.equal(GUIDE_TROUBLESHOOTING.length,3);
 });
+test('guide: teacher learns when a personal rules update is needed',()=>{
+  const text=USER_GUIDE_SECTIONS.flatMap(section=>section.steps.map(step=>step.description)).join(' ');
+  assert.match(text,/실제 규칙 확인/);
+  assert.match(text,/보안 규칙 업데이트/);
+  assert.match(text,/기존 자료|신문 원고 삭제/);
+});
 test('guide: classroom management, quota and safe deletion match v1.4.4 UI',()=>{
   const all=USER_GUIDE_SECTIONS.flatMap(section=>section.steps.map(step=>step.description)).join(' ');
   for(const term of ['운영할 신문사 총수','신문사 추가','자료·연결 확인','학생 입장·승인 기록',
