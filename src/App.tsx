@@ -1035,9 +1035,17 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
   });
   const [rulesChecking,setRulesChecking]=useState(false);
   const [rulesNotice,setRulesNotice]=useState('');
+  const [rulesBannerDismissed,setRulesBannerDismissed]=useState(false);
+  const [rulesJustUpdated,setRulesJustUpdated]=useState(false);
+  const openRulesWizard=()=>{
+    setRulesBannerDismissed(false);
+    setWizardStep(providerReady||firestoreCheck==='ready'?2:1);
+    setStepDirection('next');
+    setOpen(true);
+  };
   const confirmRulesVersion=async()=>{
     if(!connection||!session.googleCredential||!session.googleEmail||rulesChecking)return;
-    setRulesChecking(true);setRulesNotice('');
+    setRulesChecking(true);setRulesNotice('');setRulesBannerDismissed(false);setRulesJustUpdated(false);
     try{
       const result=await inspectPersonalFirestoreRules({
         connection,clientId:GOOGLE_CLIENT_ID,ownerSub:session.userId,
@@ -1047,6 +1055,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
         try{localStorage.setItem(rulesCheckKey(connection.projectId),'verified');}catch{}
         setRulesStatus('checked-on-device');
         setRulesNotice('Firebase 서버의 보안 규칙 V'+result.version+' 게시를 확인했습니다.');
+        setRulesJustUpdated(true);
       }else{
         try{localStorage.removeItem(rulesCheckKey(connection.projectId));}catch{}
         setRulesStatus(result.status);
@@ -1110,6 +1119,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
         : '현재 연결된 개인 프로젝트에 데이터베이스·인증·보안 규칙을 준비합니다. 기존 사용자 지정 규칙은 덮어쓰지 않습니다. 계속할까요?'
     ))return;
     setPreparingFirestore(true);
+    setRulesBannerDismissed(false);setRulesJustUpdated(false);
     setFirestoreCheck('checking');
     setFirestoreMessage('');
     setProgress(connection.status==='READY'?'기존 저장 공간 인증 및 실제 저장 확인':'Google 권한 요청 및 저장 공간 준비');
@@ -1129,6 +1139,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
       setFirestoreMessage('개인 데이터베이스·보안 규칙 V'+WEPRESS_PERSONAL_RULES_VERSION+'·저장 검증 완료');
       try{localStorage.setItem(rulesCheckKey(ready.projectId),'verified');}catch{}
       setRulesStatus('checked-on-device');setRulesNotice('최신 보안 규칙을 게시하고 실제 저장을 확인했습니다.');
+      setRulesJustUpdated(true);
       onStorageChanged?.();
       try{
         localStorage.setItem('wepress:firebase-security-v4:'+session.userId+':'+ready.projectId,'verified');
@@ -1139,6 +1150,8 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
     }catch(e){
       const message=e?.message||'알 수 없는 설정 오류';
       setFirestoreCheck('error');
+      setRulesStatus('check-failed');setRulesJustUpdated(false);
+      setRulesNotice('업데이트가 완료되지 않았습니다. '+message+' · 기존 자료는 유지됩니다.');
       setFirestoreMessage(message.includes('GOOGLE_PROVIDER_NOT_CONFIGURED')
         ? 'Google 로그인 제공업체 설정이 필요합니다. Firebase에서 [Authentication] → [시작하기](처음인 경우) → [로그인 방법] → [Google]을 설정하고 [익명]도 활성화한 뒤 2단계에서 다시 확인하세요.'
         : '설정 및 검증 중단: '+message);
@@ -1243,35 +1256,60 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
           저장 구조 다시 보기
         </button>
       </div>
-      {connection?.status==='READY'&&<div role="status"
-        className={'rounded-xl border px-4 py-3 space-y-2 '+(rulesStatus==='checked-on-device'?'bg-emerald-50 border-emerald-200':'bg-amber-50 border-amber-300')}>
-        <div className="flex flex-wrap gap-3 items-center justify-between">
-          <div>
-            <p className="font-bold text-sm text-slate-900">
-              {rulesStatus==='checked-on-device'?'✓ 개인 Firebase 보안 규칙 확인됨':'개인 Firebase 보안 규칙 업데이트 확인'}
-            </p>
-            <p className="text-xs text-slate-700 mt-1">
-              {rulesStatus==='checked-on-device'
-                ?'이 기기에서 최신 규칙 V'+WEPRESS_PERSONAL_RULES_VERSION+'을 확인했습니다. 서버 상태가 변경됐는지 언제든 다시 점검할 수 있습니다.'
-                :'WePress 새 기능을 사용하기 위한 보안 규칙 V'+WEPRESS_PERSONAL_RULES_VERSION+' 확인이 필요합니다. 기존 자료는 그대로 보존됩니다.'}
-            </p>
+      {connection?.status==='READY'&&(!rulesBannerDismissed||preparingFirestore||rulesChecking)&&
+        (rulesStatus!=='checked-on-device'||rulesJustUpdated||preparingFirestore||rulesChecking)&&
+        <aside role="status" aria-live="polite" aria-label="WePress 보안 규칙 업데이트"
+          className="fixed bottom-4 right-4 left-4 sm:left-auto sm:w-[380px] z-[120] rounded-2xl border border-slate-200 bg-white shadow-2xl px-4 py-3 space-y-2">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm font-extrabold text-slate-900">
+                {preparingFirestore?'보안 규칙 업데이트 진행 중':
+                  rulesChecking?'Firebase 보안 규칙 확인 중':
+                  rulesJustUpdated&&rulesStatus==='checked-on-device'?'✓ 보안 규칙 확인 완료':
+                  rulesStatus==='check-failed'?'업데이트 상태를 확인해 주세요':
+                  rulesStatus==='outdated'?'새 보안 규칙이 필요합니다':
+                  'WePress 업데이트 안내'}
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-slate-700">
+                {preparingFirestore?'Firebase 서버에 보안 규칙을 적용하고 저장 기능을 확인하고 있습니다.':
+                  rulesChecking?'교사 계정으로 실제 서버에 게시된 규칙을 확인하고 있습니다.':
+                  rulesJustUpdated&&rulesStatus==='checked-on-device'?'최신 규칙 V'+WEPRESS_PERSONAL_RULES_VERSION+' 확인이 완료됐습니다.':
+                  rulesStatus==='custom'?'사용자 지정 규칙을 발견했습니다. 자동으로 덮어쓰지 않습니다.':
+                  rulesStatus==='check-failed'?'실제 확인이나 업데이트를 완료하지 못했습니다. 다시 점검할 수 있습니다.':
+                  '개인 Firebase에 최신 규칙 V'+WEPRESS_PERSONAL_RULES_VERSION+'이 적용됐는지 확인해 주세요. 기존 신문 자료는 유지됩니다.'}
+              </p>
+            </div>
+            {!preparingFirestore&&!rulesChecking&&
+              <button type="button" aria-label="업데이트 알림 닫기"
+                onClick={()=>{setRulesBannerDismissed(true);setRulesJustUpdated(false);}}
+                className="shrink-0 rounded-md border border-slate-200 px-2 py-1 text-slate-600 hover:bg-slate-100">
+                ×
+              </button>}
           </div>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" disabled={rulesChecking||isWorking}
-              onClick={()=>void confirmRulesVersion()}
-              className="rounded-lg border border-indigo-300 bg-white px-3 py-2 text-xs font-extrabold text-indigo-950 disabled:opacity-40">
-              {rulesChecking?'실제 규칙 확인 중…':'실제 규칙 확인'}
-            </button>
-            {rulesStatus!=='checked-on-device'&&<button type="button" disabled={isWorking||rulesChecking}
-              onClick={()=>{setWizardStep(2);setStepDirection('next');setOpen(true);}}
-              className="rounded-lg bg-indigo-900 px-3 py-2 text-xs font-extrabold text-white disabled:opacity-40">
-              {rulesStatus==='custom'?'설정 안내 보기':'보안 규칙 업데이트'}
-            </button>}
-          </div>
-        </div>
-        {rulesNotice&&<p className="text-xs text-slate-800 break-words">{rulesNotice}</p>}
-        <p className="text-[11px] text-slate-600">실제 버전 확인에는 본인 Google 계정의 프로젝트 관리 권한이 필요합니다. 임의의 규칙 변경이나 자동 삭제는 하지 않습니다.</p>
-      </div>}
+          {(preparingFirestore||rulesChecking)&&<>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100" aria-label="업데이트 작업 중">
+              <div className="h-full w-1/2 animate-pulse rounded-full bg-indigo-600"/>
+            </div>
+            <p className="text-xs font-semibold text-amber-800">
+              완료 안내가 나타날 때까지 브라우저를 닫거나 기기를 끄지 마세요.
+            </p>
+            {preparingFirestore&&progress&&<p className="text-[11px] text-slate-600">{progress}</p>}
+          </>}
+          {!preparingFirestore&&!rulesChecking&&rulesNotice&&
+            <p className="text-xs text-slate-700 break-words">{rulesNotice}</p>}
+          {!preparingFirestore&&!rulesChecking&&!(rulesJustUpdated&&rulesStatus==='checked-on-device')&&
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={()=>void confirmRulesVersion()}
+                disabled={isWorking} className="rounded-lg border border-indigo-300 px-3 py-2 text-xs font-bold text-indigo-900 disabled:opacity-40">
+                실제 규칙 확인
+              </button>
+              {rulesStatus!=='checked-on-device'&&
+                <button type="button" onClick={openRulesWizard} disabled={isWorking}
+                  className="rounded-lg bg-indigo-900 px-3 py-2 text-xs font-bold text-white disabled:opacity-40">
+                  {rulesStatus==='custom'?'설정 안내 보기':'업데이트하기'}
+                </button>}
+            </div>}
+        </aside>}
       {open&&<div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/65 p-3 sm:p-6"
           role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)closeWizard();}}>
         <div role="dialog" aria-modal="true" aria-labelledby="wepress-firebase-wizard-title"
