@@ -8,7 +8,7 @@ import {
   doc,runTransaction,serverTimestamp,Timestamp,
 } from 'firebase/firestore';
 import type {StudentPersonalContext} from './personalStudent';
-import {type NewspaperSlot,validateSlots} from './personalSlots';
+import {type NewspaperSlot,validateSlots,createNewspaperSlots} from './personalSlots';
 import {type NewspaperDesign,validateDesign,defaultDesign} from './personalDesign';
 import type {SharedPreview} from './personalSharedPreview';
 
