@@ -16,13 +16,15 @@ export default function PersonalPrintablePage({data,photos,charts={},imagePositi
 }){
   const model=preparePrintableNewspaper(data,photos);
   const header=data.design.masthead;
+  const headerHeightPct=header.headerHeightPct??24;
+  // A3 uses a scaled A4 layout, so calculate dimensions in base A4 mm.
   const maxPage=Math.max(1,...model.slots.map(slot=>slot.page||1));
   return <>{Array.from({length:maxPage},(_,index)=>index+1).map(page=>
   <div key={page} data-sheet-page={page} className={'wepress-print-sheet wepress-print-'+paperSize.toLowerCase()+(header.background==='#f8f3e8'?' wepress-newsprint-sheet':'')}
     role="document" aria-label={model.title+' '+paperSize+' 저장된 신문 지면'}>
     <div className="wepress-print-content">
     <header className="wepress-print-masthead"
-      style={{color:header.accent,borderColor:header.accent,textAlign:header.align,
+      style={{height:(297*headerHeightPct/100-7)+'mm',color:header.accent,borderColor:header.accent,textAlign:header.align,
         background:header.background==='#f8f3e8'?'transparent':header.background}}>
       {header.kicker&&<div className="wepress-print-kicker">{header.kicker}</div>}
       <div className="wepress-print-title-row"
@@ -36,7 +38,8 @@ export default function PersonalPrintablePage({data,photos,charts={},imagePositi
         {header.publishers&&' · 발간 '+header.publishers}
       </p>
     </header>
-    <div className="wepress-print-area">
+    <div className="wepress-print-area" style={{top:(297*(headerHeightPct+1)/100)+'mm',
+      height:(286-297*(headerHeightPct+1)/100)+'mm'}}>
       {model.stories.filter(story=>(story.page||1)===page).map(story=><article key={story.slotId}
         data-print-article-id={story.id}
         className="wepress-print-tile"
