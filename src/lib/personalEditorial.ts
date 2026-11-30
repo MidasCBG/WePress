@@ -11,6 +11,8 @@ import type { TeacherFirestore } from './personalFirestore';
 import {hitTestOverlap} from './personalPageGeometry';
 import {defaultDesign,validateDesign,type NewspaperDesign} from './personalDesign';
 import {normalizeArticleAppearance,type ArticleAppearance} from './articleAppearance';
+import {activeInlineMarks,type ArticleInlineMark} from './articleInlineFormatting';
+import {normalizeParagraphAlignments,type ParagraphAlignment} from './reporterFormatting';
 import {type NewspaperSlot,validateSlots,slotArticles,vacateSlot,isSlotModel} from './personalSlots';
 
 export type NewspaperStatus='WRITING'|'EDITING'|'REVIEW'|'REVISION'|'PUBLISHED';
@@ -26,6 +28,7 @@ export type EditorialSnapshot={
 };
 export type EditorialArticle={
   id:string;authorUid:string;title:string;subtitle:string;content:string;submitted:boolean;appearance?:ArticleAppearance;
+  inlineMarks?:ArticleInlineMark[];paragraphAlignments?:ParagraphAlignment[];
   teacherFeedback?:string;
   /** Teacher-owned snapshot; student documents and permissions are unaffected. */
   teacherCopy?:boolean;copiedFromArticleId?:string;
@@ -85,6 +88,8 @@ export async function loadEditorialSnapshot(ctx:TeacherFirestore,paperId:string)
       title:String(value.title||''),
       subtitle:String(value.subtitle||''),
       ...(value.appearance?{appearance:normalizeArticleAppearance(value.appearance)}:{}),
+      ...(value.inlineMarks?{inlineMarks:activeInlineMarks(String(value.content||''),value.inlineMarks)}:{}),
+      ...(value.paragraphAlignments?{paragraphAlignments:normalizeParagraphAlignments(value.paragraphAlignments)}:{}),
       content:String(value.content||''),
       submitted:value.submitted===true,
       teacherFeedback:typeof value.teacherFeedback==='string'?value.teacherFeedback:undefined,
