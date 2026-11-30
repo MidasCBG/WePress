@@ -1172,7 +1172,7 @@ test('two independent student clients see editor status and only the committed l
     // No layout write occurs as the editor drags/resizes only on the local device.
     assert.ok(subscribers.every(s=>s.read().committed===null));
     const newDesign={...saved.design,masthead:{
-      ...saved.design.masthead,tagline:'학생 편집장이 공유한 신문'
+      ...saved.design.masthead,tagline:'학생 편집장이 공유한 신문',headerHeightPct:31
     }};
     const swapped=assignArticle(slots,'stage2-editor','slot-2');
     await commitEditorDesign(editor,preview,swapped,newDesign,saved.version,0);
@@ -1184,6 +1184,7 @@ test('two independent student clients see editor status and only the committed l
       const visible=normalizeSharedView(preview,state.committed);
       assert.equal(visible.slots?.[0].articleId,'stage2-peer-a');
       assert.equal(visible.masthead.tagline,'학생 편집장이 공유한 신문');
+      assert.equal(visible.masthead.headerHeightPct,31);
       assert.equal(state.committed.revision,1);
     }
   }finally{
