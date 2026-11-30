@@ -671,6 +671,23 @@ test('magnetic design and individual fonts save with the layout and reject out-o
   assert.equal(after.design.fonts['font-article'],14);
 });
 
+test('adjustable newspaper title divider validates and keeps older papers unchanged',()=>{
+  const legacy=defaultDesign('학급신문');
+  assert.equal(legacy.masthead.headerHeightPct,undefined);
+  assert.equal(validateDesign(legacy,new Set()).masthead.headerHeightPct,undefined);
+  for(const pct of [15,24,40]){
+    const changed={...legacy,masthead:{...legacy.masthead,headerHeightPct:pct}};
+    assert.equal(validateDesign(changed,new Set()).masthead.headerHeightPct,pct);
+  }
+  for(const pct of [14,41,24.5]){
+    const changed={...legacy,masthead:{...legacy.masthead,headerHeightPct:pct}};
+    assert.throws(()=>validateDesign(changed,new Set()),/헤드|높이|길이/);
+  }
+  const rules=ownerPinnedRules('test-teacher');
+  assert.match(rules,/WEPRESS_RULES_V13/);
+  assert.match(rules,/headerHeightPct/);
+});
+
 test('initial newspaper regions stay fixed when a story returns for revision',()=>{
   let slots=createNewspaperSlots(5);
   assert.equal(slots.length,5);
