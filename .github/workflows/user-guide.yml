@@ -1,0 +1,47 @@
+name: WePress accessible user guide checks
+
+on:
+  push:
+    branches:
+      - feature/help-guide-v1.4.4
+  pull_request:
+    branches:
+      - feature/firebase-classroom-lobby
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  guide:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Validate guide text, saved HTML and window route
+        run: node --import tsx --test tests/userGuide.test.ts
+      - name: Check previous stage 3 and 4 behavior
+        run: |
+          node --import tsx --test tests/roadmapStage4.test.ts
+          node --import tsx --test tests/roadmapPhase3.test.ts tests/roadmapPhase3.complete.test.tsx
+          node --test tests/roadmapStage4.ui.test.mjs tests/roadmapPhase3.ui.test.mjs
+      - name: Build staging version
+        env:
+          VITE_WEPRESS_API_BASE_URL: ''
+        run: npx vite build --base /WePress/test/
+      - name: Install Chromium browser
+        run: npx playwright install --with-deps chromium
+      - name: Browser verify new help window, independent reload and narrow screen
+        run: node tests/userGuide.browser.mjs
+      - name: Upload help screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wepress-guide-window-screenshots
+          path: artifacts/help/
+          if-no-files-found: ignore

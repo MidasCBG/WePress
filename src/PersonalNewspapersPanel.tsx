@@ -1,13 +1,65 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FolderKanban, RefreshCw, Plus, ShieldCheck } from 'lucide-react';
+import {doc,getDoc,updateDoc,serverTimestamp} from 'firebase/firestore';
+import {loadEditorialSnapshot} from './lib/personalEditorial';
+import {createNewspaperSlots,migrateToSlots} from './lib/personalSlots';
+import {buildSharedPreview} from './lib/personalSharedPreview';
 import {
-  connectTeacherFirestore, listPersonalNewspapers, createPersonalNewspapers, listClassFolders,
-  verifyPersonalNewspaperJoin,
+  connectTeacherFirestore, listPersonalNewspapers, createPersonalNewspapers, listClassFolders, addClassFolder,
+  verifyPersonalNewspaperJoin, isActivePersonalNewspaper, managePersonalNewspaper, schoolClassFolderId,
+  inspectClassFolder, deleteEmptyClassFolder,
   type PersonalNewspaper, type ClassFolder,
 } from './lib/personalFirestore';
 import { getFirebaseConnection } from './lib/firebaseProvisioning';
 import {createStudentInvitation,makeInvitationLink} from './lib/personalInvitations';
 import PersonalNewspaperReview from './PersonalNewspaperReview';
+import TeacherClassLobby from './TeacherClassLobby';
+import {inspectOwnTeacherRoom} from './lib/teacherRoomDirectory';
+import {currentSchoolYear} from './lib/teacherRecentClasses';
+
+
+/** Projection window contains only numbered newsroom titles and 4-digit codes,
+ * never credentials, student data, or private Firebase document content. */
+function renderStudentCodes(win:Window,rows:PersonalNewspaper[],classLabel:string){
+  try{
+    const doc=win.document;
+    if(!doc.getElementById('wepress-projector-grid')){
+      doc.open();
+      doc.write(`<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WePress · 신문사 입장 코드</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101012;color:#fff;font-family:system-ui,'Malgun Gothic',sans-serif}
+header{padding:clamp(18px,2.5vw,40px);display:flex;align-items:center;gap:20px;flex-wrap:wrap;background:#19191d}
+h1{font-size:clamp(27px,3.2vw,64px);margin:0;font-weight:900}header p{font-size:clamp(14px,1.5vw,26px);color:#d0d0d4;margin:6px 0 0}
+.toolbar{margin-left:auto;display:flex;gap:10px}
+button{font:700 15px system-ui;border:1px solid #72727e;background:#292932;color:white;border-radius:10px;padding:12px 18px;cursor:pointer}
+main{padding:clamp(14px,2vw,32px)}#wepress-projector-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:clamp(14px,2vw,28px)}
+.paper{border:3px solid #eab308;border-radius:22px;padding:clamp(22px,3vw,50px);background:#050505;text-align:center;min-height:250px;display:flex;flex-direction:column;justify-content:center;gap:10px}
+.name{font-size:clamp(30px,3.6vw,70px);font-weight:900;color:#fff;line-height:1.2}.code{font-size:clamp(80px,10vw,170px);font-weight:950;letter-spacing:.13em;font-variant-numeric:tabular-nums;color:#fde047;line-height:1.2;white-space:nowrap}
+footer{text-align:center;padding:24px;color:#b5b5bd;font-size:clamp(15px,1.5vw,25px)}
+@media(max-width:540px){.code{font-size:clamp(58px,16vw,105px)}}
+@media print{body{background:white;color:black}.toolbar{display:none}.paper{break-inside:avoid}.name{color:#111}}
+</style></head><body><header><div><h1>신문사 입장 코드</h1><p id="wepress-projector-class"></p></div><div class="toolbar"><button id="wepress-projector-fullscreen" type="button">전체 화면</button></div></header><main><div id="wepress-projector-grid"></div></main><footer>선생님의 승인을 받은 뒤, 자신의 신문사 코드를 입력하세요.</footer>
+<script>document.getElementById('wepress-projector-fullscreen').addEventListener('click',function(){if(document.fullscreenElement){document.exitFullscreen()}else{document.documentElement.requestFullscreen().catch(function(){})}});</script></body></html>`);
+      doc.close();
+    }
+    const grid=doc.getElementById('wepress-projector-grid');
+    if(!grid)return;
+    const title=doc.getElementById('wepress-projector-class');
+    if(title)title.textContent=classLabel;
+    grid.replaceChildren();
+    for(const paper of rows){
+      if(!/^\d{4}$/.test(String(paper.code||'')))continue;
+      const box=doc.createElement('section');box.className='paper';
+      const name=doc.createElement('div');name.className='name';
+      name.textContent=paper.title||'신문사';
+      const code=doc.createElement('div');code.className='code';
+      code.textContent=String(paper.code);
+      box.append(name,code);grid.append(box);
+    }
+  }catch{/* A closed or navigated window should never interrupt newspaper creation. */}
+}
 
 /**
  * Transitional teacher-only personal data view.
@@ -21,7 +73,7 @@ export default function PersonalNewspapersPanel({
 }:{
   session:{
     userId:string;googleCredential?:string;googleEmail?:string;
-    schoolId:string;schoolName?:string;name:string;teacherType:string;grade?:number|null;
+    schoolId:string;schoolName?:string;name:string;teacherType:string;year?:number;grade?:number|null;
     classNum?:number|null;grades?:number[];subjects?:string[];
   };
   showToast:(message:string,kind:string)=>void;
@@ -29,14 +81,80 @@ export default function PersonalNewspapersPanel({
   const [ready,setReady]=useState(false);
   const [papers,setPapers]=useState<PersonalNewspaper[]>([]);
   const [folders,setFolders]=useState<ClassFolder[]>([]);
-  const [selectedFolder,setSelectedFolder]=useState('');
-  const [count,setCount]=useState('2');
+  const [folderYearFilter,setFolderYearFilter]=useState('all');
+  const [folderActionBusy,setFolderActionBusy]=useState<string|null>(null);
+  const [folderDiagnostic,setFolderDiagnostic]=useState<Record<string,string>>({});
+  const [folderContents,setFolderContents]=useState<Record<string,{papers:number;students:number;surveys:number;grants:number}>>({});
+  const selectedYear=session.year||currentSchoolYear();
+  const folderSelectionKey=['wepress-teacher-folder-v2',session.userId,session.schoolId,selectedYear,session.teacherType,session.grade,session.classNum].join(':');
+  const [selectedFolder,setSelectedFolder]=useState(()=>{
+    try{return sessionStorage.getItem(folderSelectionKey)||'';}catch{return '';}
+  });
+  useEffect(()=>{
+    try{
+      if(selectedFolder)sessionStorage.setItem(folderSelectionKey,selectedFolder);
+    }catch{/* storage access not available */}
+  },[folderSelectionKey,selectedFolder]);
+  const [count,setCount]=useState('');
   const [busy,setBusy]=useState(false);
   const [inviteBusy,setInviteBusy]=useState<string|null>(null);
   const [joinCheckBusy,setJoinCheckBusy]=useState<string|null>(null);
+  const [managementBusy,setManagementBusy]=useState<string|null>(null);
+  const [showArchived,setShowArchived]=useState(false);
   const [joinCheckResult,setJoinCheckResult]=useState<Record<string,string>>({});
   const [reviewPaper,setReviewPaper]=useState<PersonalNewspaper|null>(null);
+  const reviewPath=()=>window.location.hash.match(/^#\/teacher\/review\/([A-Za-z0-9_-]{1,128})$/)?.[1]||'';
+  useEffect(()=>{
+    const syncReview=()=>{
+      const id=reviewPath();
+      setReviewPaper(previous=>{
+        if(previous?.id===id)return previous;
+        return papers.find(p=>p.id===id)||null;
+      });
+    };
+    syncReview();
+    window.addEventListener('popstate',syncReview);
+    window.addEventListener('hashchange',syncReview);
+    return ()=>{
+      window.removeEventListener('popstate',syncReview);
+      window.removeEventListener('hashchange',syncReview);
+    };
+  },[papers]);
+  const openReview=(paper:PersonalNewspaper)=>{
+    const path='#/teacher/review/'+paper.id;
+    if(window.location.hash!==path)window.history.pushState({wepressReview:paper.id},'',path);
+    setReviewPaper(paper);
+  };
+  const closeReview=()=>{
+    if(window.history.state?.wepressReview&&window.location.hash.startsWith('#/teacher/review/')){
+      window.history.back();
+    }else{
+      window.history.replaceState({wepressStep:'#/teacher'},'','#/teacher');
+      setReviewPaper(null);
+    }
+  };
   const pendingRef=useRef<string|null>(null);
+  const projectorRef=useRef<Window|null>(null);
+  const openProjector=(items:PersonalNewspaper[],label:string,focus=true)=>{
+    let popup=projectorRef.current;
+    if(!popup||popup.closed){
+      popup=window.open('','wepress-classroom-codes','width=1440,height=900');
+      if(!popup){
+        showToast('새 창이 차단되었습니다. 팝업을 허용하거나 [학생용 코드 화면 열기]를 눌러주세요.','info');
+        return null;
+      }
+      projectorRef.current=popup;
+    }
+    renderStudentCodes(popup,items,label);
+    if(focus)popup.focus();
+    return popup;
+  };
+
+  // Parent toast callbacks may be recreated every render; they must not
+  // restart the teacher's Firestore loading effect or flicker action buttons.
+  const toastRef=useRef(showToast);
+  toastRef.current=showToast;
+  const refreshSeqRef=useRef(0);
   const connect=useCallback(async()=>{
     const connection=getFirebaseConnection(session.userId);
     if(!connection||connection.status!=='READY')
@@ -46,21 +164,43 @@ export default function PersonalNewspapersPanel({
     return connectTeacherFirestore(connection,session.googleCredential,session.googleEmail);
   },[session.userId,session.googleCredential,session.googleEmail]);
   const refresh=useCallback(async()=>{
+    const seq=++refreshSeqRef.current;
     setBusy(true);
     try{
       const ctx=await connect();
-      const [allPapers,allFolders]=await Promise.all([listPersonalNewspapers(ctx),listClassFolders(ctx)]);
+      let [allPapers,allFolders]=await Promise.all([listPersonalNewspapers(ctx),listClassFolders(ctx)]);
+      // Prepare the current homeroom on the first teacher visit.
+      // Stable document IDs make this idempotent; it creates no newspapers.
+      let entranceFolderId='';
+      if(session.grade && session.classNum && session.schoolId) {
+        const year=selectedYear;
+        entranceFolderId=schoolClassFolderId(session.schoolId,year,session.grade,session.classNum);
+        if(!allFolders.some(f=>f.id===entranceFolderId && f.schoolId===session.schoolId)){
+          await addClassFolder(ctx,year,session.grade,session.classNum,session.schoolId);
+          allFolders=await listClassFolders(ctx);
+        }
+      }
+      if(seq!==refreshSeqRef.current)return;
       setPapers(allPapers.filter(x=>x.schoolId===session.schoolId));
+      // Show ALL teacher-owned folders in the management list, including older
+      // school years and legacy test records. The working selector is restricted
+      // to the current school to protect student routing.
+      const schoolFolders=allFolders.filter(f=>f.schoolId===session.schoolId);
       setFolders(allFolders);
-      setSelectedFolder(previous=>allFolders.some(x=>x.id===previous)?previous:(allFolders[0]?.id||''));
+      setSelectedFolder(previous=>schoolFolders.some(x=>x.id===previous)?previous:
+        (schoolFolders.some(x=>x.id===entranceFolderId)?entranceFolderId:schoolFolders[0]?.id||''));
       setReady(true);
     }catch(e:any){
+      if(seq!==refreshSeqRef.current)return;
       setReady(false);
-      showToast('개인 저장 공간 확인 실패: '+e.message,'error');
-    }finally{setBusy(false);}
-  },[connect,session.schoolId,showToast]);
+      toastRef.current('개인 저장 공간 확인 실패: '+e.message,'error');
+    }finally{
+      if(seq===refreshSeqRef.current)setBusy(false);
+    }
+  },[connect,session.schoolId,session.grade,session.classNum,selectedYear]);
   useEffect(()=>{
     if(getFirebaseConnection(session.userId)?.status==='READY')void refresh();
+    return ()=>{refreshSeqRef.current++;};
   },[refresh,session.userId]);
   const verifyJoin=async(paper:PersonalNewspaper)=>{
     if(joinCheckBusy)return;
@@ -93,48 +233,183 @@ export default function PersonalNewspapersPanel({
     }catch(e:any){showToast('초대 링크 발급 실패: '+e.message,'error');}
     finally{setInviteBusy(null);}
   };
+  const selectedPapers=papers.filter(p=>p.classFolderId===selectedFolder&&isActivePersonalNewspaper(p));
+  const archivedPapers=papers.filter(p=>p.classFolderId===selectedFolder&&!isActivePersonalNewspaper(p));
+  useEffect(()=>{
+    const popup=projectorRef.current;
+    if(popup&&!popup.closed)
+      renderStudentCodes(popup,selectedPapers,folders.find(f=>f.id===selectedFolder)?.label||'우리 반');
+  },[papers,selectedFolder,folders]);
+  const showCodes=()=>openProjector(selectedPapers,folders.find(f=>f.id===selectedFolder)?.label||'우리 반');
+
   const create=async()=>{
     if(busy)return;
-    const number=Number(count);
-    if(!Number.isInteger(number)||number<1||number>20){
-      showToast('추가할 신문사 수는 1~20 사이의 정수여야 합니다.','error');return;
+    const amount=Number(count);
+    const adding=selectedPapers.length>0;
+    if(!count.trim()||!Number.isInteger(amount)||amount<1||amount>20){
+      showToast((adding?'추가할':'운영할')+' 신문사 수를 1~20 사이의 숫자로 입력해 주세요.','error');return;
     }
-    if(!selectedFolder){showToast('먼저 학년도·학급 보관함을 만들고 목록을 불러와 선택하세요.','error');return;}
-    if(!window.confirm('선택한 학급 보관함에 새 신문사 '+number+'개를 만듭니다. 이전 시험 신문사와 기사 데이터는 가져오지 않습니다. 계속할까요?'))return;
+    if(!selectedFolder){showToast('학급을 먼저 선택해 주세요.','error');return;}
+    // Open during the actual click/Enter gesture, before any async Firebase call.
+    // Browsers otherwise block the automatic projector window.
+    const projector=openProjector(selectedPapers,folders.find(f=>f.id===selectedFolder)?.label||'우리 반',false);
     setBusy(true);
-    const requestId=pendingRef.current||crypto.randomUUID();
-    pendingRef.current=requestId;
-    try{
+    try {
       const ctx=await connect();
       const folder=folders.find(item=>item.id===selectedFolder);
-      if(!folder)throw Error('선택한 학급 보관함을 찾을 수 없습니다. 목록을 다시 불러와 주세요.');
+      if(!folder)throw Error('선택한 학급 정보를 찾을 수 없습니다.');
+      // Use the server count: multiple teacher sessions may have changed it.
+      const live=(await listPersonalNewspapers(ctx))
+        .filter(p=>p.schoolId===session.schoolId&&p.classFolderId===selectedFolder&&isActivePersonalNewspaper(p));
+      const desired=adding?live.length+amount:amount;
+      const remaining=desired-live.length;
+      if(desired>20){
+        showToast('한 학급에서 운영하는 신문사는 최대 20개입니다. 현재 '+live.length+'개가 있어 '+Math.max(0,20-live.length)+'개까지 추가할 수 있습니다.','error');
+        await refresh();
+        return;
+      }
+      if(remaining<=0){
+        pendingRef.current=null;
+        showToast('현재 '+live.length+'개 신문사가 있습니다. 기존 신문사는 그대로 유지됩니다.','info');
+        await refresh();
+        return;
+      }
+      // A receipt makes retries idempotent if the first submission succeeded
+      // but its response was lost. No extra confirmation is required.
+      const requestId=pendingRef.current||crypto.randomUUID();
+      pendingRef.current=requestId;
       const created=await createPersonalNewspapers(ctx,{
         schoolId:session.schoolId,schoolName:session.schoolName,
         classFolderId:folder.id,teacherName:session.name,
         teacherType:session.teacherType,grade:folder.grade,
         classNum:folder.classNum,grades:[folder.grade],subjects:session.subjects,
-      },number,requestId);
-      if(created.length!==number)throw Error('요청 수량과 응답 결과가 다릅니다.');
-      setPapers((await listPersonalNewspapers(ctx)).filter(x=>x.schoolId===session.schoolId));
+      },remaining,requestId,Math.max(live.length,...live.map(p=>{
+        const match=String(p.title||'').match(/^\s*(\d+)\s*번\s*신문사/);
+        return match?Number(match[1]):0;
+      })));
+      if(created.length!==remaining)throw Error('생성 확인 결과가 요청 수량과 다릅니다.');
       pendingRef.current=null;
-      setReady(true);
-      showToast('개인 저장 공간에 '+number+'개 생성 확인 완료','success');
+      setCount('');
+      if(projector&&!projector.closed){
+        renderStudentCodes(projector,[...live,...created],folder.label);
+        projector.focus();
+      }
+      await refresh();
+      showToast('신문사 '+remaining+'개 '+(adding?'추가':'생성')+' 완료 · 총 '+desired+'개 운영','success');
     }catch(e:any){
-      // Keep the request identifier for retry, so a network timeout cannot
-      // create duplicate documents when the earlier request did commit.
-      showToast('저장 실패 또는 결과 확인 필요: '+e.message+' (재시도 시 같은 요청 ID 유지)','error');
+      showToast('신문사 '+(adding?'추가':'설정')+' 실패: '+e.message+' · 목록을 확인한 뒤 다시 시도해 주세요.','error');
     }finally{setBusy(false);}
+  };
+  const [previewBusy,setPreviewBusy]=useState<string|null>(null);
+  const prepareStudentEditor=async(paper:PersonalNewspaper)=>{
+    if(previewBusy||busy)return;
+    setPreviewBusy(paper.id);
+    try{
+      const ctx=await connect();
+      const ref=doc(ctx.db,'teachers',ctx.uid,'publicPapers',paper.id);
+      const [snapshot,published]=await Promise.all([
+        loadEditorialSnapshot(ctx,paper.id),getDoc(ref)
+      ]);
+      if(!published.exists()||snapshot.status==='PUBLISHED')
+        throw Error('발간된 신문이거나 학생 공유 설정을 확인할 수 없습니다.');
+      if(published.data()?.editorPreview?.slots?.length){
+        showToast('이미 기본 신문 지면이 공유되어 있습니다. 편집장이 [편집 시작]을 누를 수 있습니다.','info');
+        return;
+      }
+      const slots=snapshot.slots.length?snapshot.slots:
+        snapshot.items.length?migrateToSlots(snapshot.items):
+        createNewspaperSlots(4);
+      const preview=buildSharedPreview(snapshot.articles,snapshot.items,snapshot.design,
+        slots,snapshot.version);
+      // Teacher explicitly creates the initial 4-slot layout; existing shared
+      // designs are never overwritten by this quick-start operation.
+      await updateDoc(ref,{editorPreview:preview,sharePreview:true,
+        previewUpdatedAt:serverTimestamp()});
+      showToast('기본 신문 지면을 편집장에게 공유했습니다. [편집 시작]을 눌러 디자인할 수 있습니다.','success');
+    }catch(e:any){
+      showToast('편집장 기본 지면 준비 실패: '+(e?.message||String(e)),'error');
+    }finally{setPreviewBusy(null);}
+  };
+  const checkFolderLink=async(folder:ClassFolder)=>{
+    if(folderActionBusy)return;
+    setFolderActionBusy(folder.id);
+    try{
+      const route={schoolId:folder.schoolId||'',year:folder.year,grade:folder.grade,classNum:folder.classNum};
+      if(!route.schoolId){setFolderDiagnostic(x=>({...x,[folder.id]:'이전 형식의 보관함입니다. 학급 연결 정보가 없어 자동 연결을 변경하지 않습니다.'}));return;}
+      const ctx=await connect();
+      const contents=await inspectClassFolder(ctx,folder);
+      setFolderContents(previous=>({...previous,[folder.id]:contents}));
+      const scope=session.teacherType==='SUBJECT'?'GRADE':'CLASS';
+      const state=await inspectOwnTeacherRoom(session.googleCredential||'',route,scope);
+      const text=state.room
+        ? '학생용 연결: '+String(state.room.route.projectId||'프로젝트 확인 필요')+
+          ' / '+String(state.room.route.folderId||'보관함 확인 필요')+
+          ' · 등록 학생 '+state.studentCount+'명'+
+          (state.room.route.folderId===folder.id?' · 이 보관함과 일치':' · 현재 보관함과 불일치')
+        : '해당 학교·학년도·학급에 이 교사 명의의 학생용 연결이 없습니다.';
+      setFolderDiagnostic(x=>({...x,[folder.id]:text}));
+    }catch(e:any){setFolderDiagnostic(x=>({...x,[folder.id]:'연결 정보 조회 실패: '+e.message}));}
+    finally{setFolderActionBusy(null);}
+  };
+  const removeFolder=async(folder:ClassFolder)=>{
+    if(folderActionBusy||busy)return;
+    setFolderActionBusy(folder.id);
+    try{
+      if(!folder.schoolId)throw Error('이전 형식의 학급 보관함은 연결 관계를 확인하기 전까지 삭제할 수 없습니다.');
+      if(folder.schoolId===session.schoolId&&folder.year===selectedYear&&
+         folder.grade===session.grade&&folder.classNum===session.classNum)
+        throw Error('현재 로그인한 학급은 운영 중이므로 삭제할 수 없습니다. 다른 이전 학급 보관함을 선택해 주세요.');
+      const ctx=await connect();
+      const state=await inspectClassFolder(ctx,folder);
+      if(state.papers||state.students||state.surveys||state.grants)
+        throw Error('신문사 '+state.papers+'개, 학생 '+state.students+'명, 설문 '+state.surveys+'개, 접근 기록 '+state.grants+'건이 있어 삭제할 수 없습니다.');
+      // Never delete the storage backing an existing student directory route,
+      // even if its currently visible waiting-room roster is empty.
+      if(folder.schoolId){
+        const route={schoolId:folder.schoolId,year:folder.year,grade:folder.grade,classNum:folder.classNum};
+        const [classLink,gradeLink]=await Promise.all([
+          inspectOwnTeacherRoom(session.googleCredential||'',route,'CLASS'),
+          inspectOwnTeacherRoom(session.googleCredential||'',route,'GRADE')
+        ]);
+        if((classLink.room?.route.folderId===folder.id)||(gradeLink.room?.route.folderId===folder.id))
+          throw Error('학생용 대기실에 연결된 보관함입니다. 학생 연결을 안전하게 해제하기 전에는 삭제할 수 없습니다.');
+      }
+      if(!window.confirm(folder.label+' 보관함을 삭제할까요? 신문사·학생·설문 자료가 없는 빈 보관함만 삭제됩니다.'))return;
+      await deleteEmptyClassFolder(ctx,folder);
+      if(selectedFolder===folder.id)setSelectedFolder('');
+      setFolderDiagnostic(x=>{const next={...x};delete next[folder.id];return next;});
+      await refresh();
+      showToast('빈 학급 보관함을 삭제했습니다.','success');
+    }catch(e:any){
+      setFolderDiagnostic(x=>({...x,[folder.id]:'삭제할 수 없음: '+e.message}));
+      showToast('학급 보관함 삭제 중단: '+e.message,'error');
+    }finally{setFolderActionBusy(null);}
+  };
+  const manage=async(paper:PersonalNewspaper,action:'ARCHIVE'|'DELETE')=>{
+    if(managementBusy||busy)return;
+    const question=action==='ARCHIVE'
+      ? paper.title+'을(를) 보관할까요? 기존 기사와 지면은 보존되지만 학생 코드는 무효화되고 접속이 종료됩니다.'
+      : paper.title+'을(를) 삭제 목록으로 옮길까요? 학생·원고·발간 자료가 없는 신문사만 삭제할 수 있습니다. 원본 데이터는 안전을 위해 보존됩니다.';
+    if(!window.confirm(question))return;
+    setManagementBusy(paper.id);
+    try{
+      const ctx=await connect();
+      const result=await managePersonalNewspaper(ctx,paper.id,action);
+      await refresh();
+      showToast(paper.title+(action==='ARCHIVE'?' 보관 완료':' 삭제 목록으로 이동 완료')+
+        (result.affectedStudents?' · '+result.affectedStudents+'명 접속 종료':''),'success');
+    }catch(e:any){showToast('신문사 관리 실패: '+e.message,'error');}
+    finally{setManagementBusy(null);}
   };
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
       <div className="flex items-center gap-2">
         <FolderKanban className="w-5 h-5 text-indigo-700"/>
-        <h3 className="font-extrabold text-sm text-slate-900">개인 저장 공간의 신문사</h3>
+        <h3 className="font-extrabold text-sm text-slate-900">우리 반 신문사(모둠)</h3>
         <span className="text-[10px] bg-amber-100 text-amber-900 px-2 py-1 rounded-full">교사 전용</span>
       </div>
       <p className="text-xs text-slate-600 leading-relaxed">
-        선택한 학년도·학급의 신문사를 만들고 학생에게 일회용 링크를 전달할 수 있습니다.
-        학생 원고 제출·교사 피드백·발간은 이 저장 공간에서 연결됩니다. 학생에게는 개인 초대 링크와 해당 신문사의 4자리 코드를 함께 안내해 주세요. 신문사마다 개인 초대 링크와 4자리 확인 코드를 발급합니다.
+        처음에는 운영할 신문사(모둠)의 총수를 입력하세요. 이미 신문사가 있다면 추가할 개수만 입력하면 기존 신문사를 유지한 채 새 신문사가 만들어집니다. 학생은 교사 승인 후 해당 신문사의 4자리 코드로 입장합니다.
       </p>
       <div className="flex flex-wrap gap-2 items-center">
         <button type="button" disabled={busy} onClick={refresh}
@@ -143,52 +418,182 @@ export default function PersonalNewspapersPanel({
         </button>
         <label className="text-xs text-slate-700 font-bold">학년도·학급
           <select className="ml-2 border border-slate-300 rounded-lg px-2 py-2"
-            value={selectedFolder} disabled={busy} onChange={e=>{setSelectedFolder(e.target.value);pendingRef.current=null;}}>
+            value={selectedFolder} disabled={busy} onChange={e=>{setSelectedFolder(e.target.value);setCount('');pendingRef.current=null;}}>
             {!folders.length && <option value="">먼저 학급 보관함 생성</option>}
-            {folders.map(f=><option key={f.id} value={f.id}>{f.label}</option>)}
+            {folders.filter(f=>f.schoolId===session.schoolId).map(f=><option key={f.id} value={f.id}>{f.label}</option>)}
           </select>
         </label>
-        <label className="text-xs text-slate-700 font-bold">
-          추가 수
-          <input type="number" min="1" max="20" value={count} disabled={busy}
-            onChange={e=>{setCount(e.target.value);pendingRef.current=null;}}
-            className="ml-2 w-16 border border-slate-300 rounded-lg px-2 py-2"/>
-        </label>
-        <button type="button" disabled={busy} onClick={create}
-          className="inline-flex gap-1 items-center rounded-lg bg-indigo-800 text-white px-3 py-2 text-xs font-bold disabled:opacity-40">
-          <Plus className="w-4 h-4"/> 개인 보관함에 추가
+      </div>
+      <section aria-label="전체 학급 보관함 관리" className="rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h4 className="font-bold text-sm text-slate-900">학급 자료 관리</h4>
+            <p className="text-xs text-slate-600">이전에 운영한 학급의 신문사와 학생 입장 기록을 살펴보고, 사용하지 않는 자료를 정리할 수 있습니다.</p>
+          </div>
+          <label className="flex items-center gap-2 text-xs text-slate-700 font-bold">
+            학년도
+            <select value={folderYearFilter} onChange={e=>setFolderYearFilter(e.target.value)}
+              className="min-w-[130px] rounded-lg border border-slate-300 bg-white px-2 py-2">
+              <option value="all">전체 학년도</option>
+              {[...new Set(folders.map(f=>f.year))].sort((a,b)=>b-a).map(year=>
+                <option key={year} value={String(year)}>{year}학년도</option>)}
+            </select>
+          </label>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2 text-xs leading-relaxed">
+          <div className="rounded-lg border border-slate-200 bg-white p-3">
+            <p className="font-bold text-indigo-900">학급 자료 보관함</p>
+            <p className="text-slate-600 mt-1">신문사·기사·편집본 등 학급에서 만든 자료를 보관하는 곳입니다.</p>
+          </div>
+          <div className="rounded-lg border border-slate-200 bg-white p-3">
+            <p className="font-bold text-indigo-900">학생 입장·승인 기록</p>
+            <p className="text-slate-600 mt-1">학생이 선생님의 학급을 찾아 입장하고 승인을 받은 기록입니다. 신문 자료와 별도로 관리합니다.</p>
+          </div>
+        </div>
+        <div className="space-y-2 max-h-80 overflow-y-auto">
+          {folders.filter(f=>folderYearFilter==='all'||String(f.year)===folderYearFilter).map(folder=>
+            <div key={folder.id} className="rounded-lg bg-white border border-slate-200 p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-bold text-xs text-slate-900 break-words">{folder.label}</p>
+                  <p className="text-[11px] text-slate-500">
+                    {folder.schoolId===session.schoolId?'현재 학교':'다른 학교·이전 형식'} ·
+                    신문사 {papers.filter(p=>p.classFolderId===folder.id).length}개(보관 포함)
+                    {selectedFolder===folder.id?' · 사용 중':''}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button type="button" disabled={busy||!!folderActionBusy||folder.schoolId!==session.schoolId}
+                    onClick={()=>{setSelectedFolder(folder.id);setCount('');pendingRef.current=null;}}
+                    className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold text-indigo-900 disabled:opacity-40">
+                    {selectedFolder===folder.id?'선택됨':'선택'}
+                  </button>
+                  <button type="button" disabled={busy||!!folderActionBusy} onClick={()=>void checkFolderLink(folder)}
+                    className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold disabled:opacity-40">
+                    자료·연결 확인
+                  </button>
+                  <button type="button" disabled={busy||!!folderActionBusy} onClick={()=>void removeFolder(folder)}
+                    className="rounded-lg border border-red-200 px-3 py-2 text-xs font-bold text-red-800 disabled:opacity-40">
+                    비어 있으면 삭제
+                  </button>
+                </div>
+              </div>
+              {folderContents[folder.id]&&<div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs text-slate-700" aria-label="이 학급에 저장된 자료 현황">
+                <span className="rounded bg-slate-100 px-2 py-2">신문사 <strong>{folderContents[folder.id].papers}개</strong></span>
+                <span className="rounded bg-slate-100 px-2 py-2">학생 연결 <strong>{folderContents[folder.id].students}건</strong></span>
+                <span className="rounded bg-slate-100 px-2 py-2">설문 <strong>{folderContents[folder.id].surveys}개</strong></span>
+                <span className="rounded bg-slate-100 px-2 py-2">접속 권한 <strong>{folderContents[folder.id].grants}건</strong></span>
+              </div>}
+              {folderContents[folder.id]&&papers.some(p=>p.classFolderId===folder.id)&&
+                <div className="rounded-lg border border-indigo-100 bg-indigo-50/40 p-2 space-y-1">
+                  <p className="text-xs font-bold text-indigo-950">저장된 신문사 목록</p>
+                  {papers.filter(p=>p.classFolderId===folder.id).map(p=>
+                    <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-800">
+                      <span className="break-words">{p.title||'제목 없는 신문사'}</span>
+                      <span className="shrink-0 text-slate-600">{isActivePersonalNewspaper(p)?'운영 중':'보관·종료'}</span>
+                    </div>)}
+                  <p className="text-[11px] text-slate-600">신문사의 원고·편집 자료는 자동 삭제하지 않습니다. 해당 학교 학급으로 이동해 신문사별로 관리하세요.</p>
+                </div>}
+              {folderDiagnostic[folder.id]&&<p role="status" className="text-xs text-slate-700 break-all bg-slate-50 p-2 rounded-lg">{folderDiagnostic[folder.id]}</p>}
+            </div>)}
+          {!folders.length&&<p className="text-xs text-slate-600">등록된 보관함이 없습니다.</p>}
+        </div>
+        <p className="text-xs text-slate-600">다른 학교의 학급은 해당 학교로 접속한 뒤 선택할 수 있습니다. [자료·연결 확인]에서 저장 자료를 살펴보세요. 신문·학생 기록이 남은 보관함은 바로 삭제되지 않으며, 자료를 먼저 확인하고 정리해야 합니다.</p>
+      </section>
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-900 px-4 py-3 text-white">
+        <p className="text-xs sm:text-sm">전자칠판에 신문사 번호와 입장 코드를 크게 보여줄 수 있습니다.</p>
+        <button type="button" onClick={()=>showCodes()} disabled={!selectedFolder||busy||!selectedPapers.length}
+          className="shrink-0 rounded-lg border border-yellow-300 bg-yellow-400 px-3 py-2.5 text-xs sm:text-sm font-extrabold text-slate-950 disabled:opacity-40">
+          학생용 코드 화면 열기 ↗
         </button>
       </div>
+      <form onSubmit={event=>{event.preventDefault();void create();}}
+        className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-3 sm:p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="font-bold text-sm text-slate-900">
+            {selectedPapers.length?'신문사 추가':'신문사 처음 만들기'}
+          </div>
+          <span className="text-xs font-bold text-indigo-900 bg-white border border-indigo-200 rounded-full px-3 py-1">
+            현재 신문사 {selectedPapers.length}개
+          </span>
+        </div>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="flex flex-col gap-1.5 min-w-[136px] text-xs text-slate-700 font-bold">
+            <span>{selectedPapers.length?'추가할 신문사 수':'운영할 신문사 총수'}</span>
+            <input type="number" min="1" max={Math.max(1,20-selectedPapers.length)}
+              step="1" inputMode="numeric" placeholder="예: 4" value={count}
+              disabled={busy||!selectedFolder} required
+              onChange={e=>{setCount(e.target.value);pendingRef.current=null;}}
+              className="w-32 min-w-0 border border-slate-300 bg-white rounded-lg px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-500"/>
+          </label>
+          <button type="submit" disabled={busy||!selectedFolder||!count.trim()||!Number.isInteger(Number(count))||Number(count)<1||Number(count)>20-selectedPapers.length}
+            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg bg-indigo-800 text-white px-5 py-2.5 text-sm font-bold disabled:opacity-40">
+            {selectedPapers.length?<><Plus className="w-4 h-4"/> 신문사 추가</>:'확인'}
+          </button>
+        </div>
+        <p className="text-xs text-slate-600 leading-relaxed" aria-live="polite">
+          {count.trim()&&Number.isInteger(Number(count))&&Number(count)>0&&Number(count)<=20-selectedPapers.length
+            ? (selectedPapers.length
+              ? <>기존 <strong>{selectedPapers.length}개</strong> + 추가 <strong>{Number(count)}개</strong> → 총 <strong>{selectedPapers.length+Number(count)}개</strong> 운영</>
+              : <>처음 <strong>{Number(count)}개</strong> 만들기 → 총 <strong>{Number(count)}개</strong> 운영</>)
+            : selectedPapers.length?'기존 신문사는 그대로 두고 입력한 수만큼 추가합니다. (최대 20개 운영)':'처음 만들 신문사의 전체 개수를 입력하세요. (최대 20개)'}
+        </p>
+      </form>
+      {folders.some(folder=>folder.id===selectedFolder)&&<TeacherClassLobby key={selectedFolder} session={session} folder={folders.find(folder=>folder.id===selectedFolder)!} papers={selectedPapers} refreshPapers={refresh} showToast={showToast}/>} 
       {reviewPaper && <PersonalNewspaperReview
         session={session} paper={reviewPaper} showToast={showToast}
-        onClose={()=>setReviewPaper(null)}/>}
+        onClose={closeReview}/>}
       {ready&&<div aria-live="polite" className="space-y-2">
         <p className="flex gap-2 items-center text-xs font-bold text-emerald-900">
-          <ShieldCheck className="w-4 h-4"/> 선택한 학급 보관함 {papers.filter(p=>p.classFolderId===selectedFolder).length}개 · 이 학교 전체 {papers.length}개
+          <ShieldCheck className="w-4 h-4"/> 선택한 학급 보관함 {selectedPapers.length}개 · 보관/삭제 {archivedPapers.length}개
         </p>
         <div className="flex flex-wrap gap-2">
-          {papers.filter(p=>p.classFolderId===selectedFolder).map(p=><div key={p.id}
+          {selectedPapers.map(p=><div key={p.id}
             className="flex flex-wrap items-center gap-2 px-3 py-1.5 text-xs rounded-lg bg-indigo-50 border border-indigo-100 text-indigo-900">
             <span>{p.title}</span>
             <span className="rounded-md border border-indigo-300 bg-white px-2 py-1 font-mono font-extrabold tracking-[0.14em]" title="신문사 입장 코드 (학생에게 별도 안내)">
               {p.code}
             </span>
-            <button type="button" onClick={()=>setReviewPaper(p)}
+            <button type="button" onClick={()=>openReview(p)}
               className="rounded-lg bg-white border border-indigo-200 px-2 py-1 text-xs font-bold">
               원고 검토·발간
+            </button>
+            <button type="button" disabled={busy||!!previewBusy}
+              onClick={()=>void prepareStudentEditor(p)}
+              title="편집장이 처음 편집할 수 있도록 기본 지면을 공유합니다. 기존 편집본은 덮어쓰지 않습니다."
+              className="rounded-lg bg-amber-100 border border-amber-300 text-amber-950 px-2 py-1 text-xs font-bold disabled:opacity-40">
+              {previewBusy===p.id?'기본 지면 준비 중…':'편집장 기본 지면 공유'}
             </button>
             <button type="button" disabled={!!joinCheckBusy} onClick={()=>void verifyJoin(p)}
               className="rounded-lg bg-white border border-indigo-200 px-2 py-1 text-xs font-bold disabled:opacity-40">
               {joinCheckBusy===p.id?'점검 중…':'입장 설정 점검'}
             </button>
-            {joinCheckResult[p.id]&&<span role="status" className="text-[11px] text-indigo-900">{joinCheckResult[p.id]}</span>}
-            <button type="button" disabled={!!inviteBusy} onClick={()=>invite(p)}
-              className="rounded-lg bg-white border border-indigo-200 px-2 py-1 text-xs font-bold disabled:opacity-40">
-              {inviteBusy===p.id?'발급 중…':'학생 일회용 초대 링크'}
+            <button type="button" disabled={!!managementBusy||busy} onClick={()=>void manage(p,'ARCHIVE')}
+              className="rounded-lg bg-amber-50 border border-amber-300 text-amber-950 px-2 py-1 text-xs font-bold disabled:opacity-40">
+              보관
             </button>
+            <button type="button" disabled={!!managementBusy||busy} onClick={()=>void manage(p,'DELETE')}
+              className="rounded-lg bg-rose-50 border border-rose-300 text-rose-800 px-2 py-1 text-xs font-bold disabled:opacity-40">
+              삭제
+            </button>
+            {joinCheckResult[p.id]&&<span role="status" className="text-[11px] text-indigo-900">{joinCheckResult[p.id]}</span>}
+
           </div>)}
-          {!papers.some(p=>p.classFolderId===selectedFolder)&&<span className="text-xs text-slate-500">선택한 학급 보관함에 아직 신문사가 없습니다.</span>}
+          {selectedPapers.length===0&&<span className="text-xs text-slate-500">선택한 학급 보관함에 아직 신문사가 없습니다.</span>}
         </div>
+        {archivedPapers.length>0&&<div className="pt-2 border-t border-slate-200">
+          <button type="button" onClick={()=>setShowArchived(v=>!v)}
+            className="text-xs font-bold text-slate-700 underline">
+            보관·삭제된 신문사 {archivedPapers.length}개 {showArchived?'접기':'보기'}
+          </button>
+          {showArchived&&<div className="mt-2 flex flex-wrap gap-2">
+            {archivedPapers.map(p=><div key={p.id} className="flex items-center gap-2 rounded-lg border bg-stone-100 px-3 py-2 text-xs text-stone-700">
+              <span>{p.title} · {p.status==='ARCHIVED'?'보관됨':'삭제 처리됨'}</span>
+              {p.status==='ARCHIVED'&&<button type="button" onClick={()=>openReview(p)}
+                className="rounded-md bg-white border border-indigo-200 px-2 py-1 font-bold text-indigo-900">지난 신문 보기</button>}
+            </div>)}
+          </div>}
+        </div>}
       </div>}
     </section>
   );

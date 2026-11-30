@@ -81,31 +81,34 @@ export function downloadEditable(backup: any) {
   downloadBlob(blob, `WePress_${name}_편집본.json`);
 }
 
-export async function downloadNewspaperImage(element: HTMLElement, name: string, format: 'png' | 'pdf') {
+export async function createNewspaperExportBlob(element: HTMLElement, format: 'png' | 'pdf'): Promise<Blob> {
   if (!element) throw Error('신문 지면을 찾지 못했습니다.');
   const {toPng} = await import('html-to-image');
   const data = await toPng(element, {
-    pixelRatio: 2,
-    cacheBust: true,
-    backgroundColor: '#ffffff',
+    pixelRatio: 2, cacheBust: true, backgroundColor: '#ffffff',
     filter(node: HTMLElement) { return node?.dataset?.noExport !== 'true'; }
   });
   if (format === 'png') {
     const response = await fetch(data);
-    downloadBlob(await response.blob(), `WePress_${safeFilename(name)}.png`);
-  } else {
-    const {jsPDF} = await import('jspdf');
-    const pdf = new jsPDF({orientation:'portrait', unit:'px', format:[element.offsetWidth,element.offsetHeight]});
-    pdf.addImage(data,'PNG',0,0,element.offsetWidth,element.offsetHeight);
-    pdf.save(`WePress_${safeFilename(name)}.pdf`);
+    return response.blob();
   }
+  const {jsPDF} = await import('jspdf');
+  const pdf = new jsPDF({orientation:'portrait', unit:'px', format:[element.offsetWidth,element.offsetHeight]});
+  pdf.addImage(data,'PNG',0,0,element.offsetWidth,element.offsetHeight);
+  return pdf.output('blob');
 }
+
+export async function downloadNewspaperImage(element: HTMLElement, name: string, format: 'png' | 'pdf') {
+  const blob = await createNewspaperExportBlob(element,format);
+  downloadBlob(blob,`WePress_${safeFilename(name)}.${format}`);
+}
+
 
 declare global {
   interface Window { google?: any; }
 }
 
-const CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
+const CLIENT_ID = import.meta.env?.VITE_GOOGLE_CLIENT_ID || '';
 
 export function requestDriveToken(): Promise<string> {
   if (!CLIENT_ID) return Promise.reject(Error('Google OAuth 클라이언트 ID 설정이 필요합니다.'));
@@ -113,7 +116,7 @@ export function requestDriveToken(): Promise<string> {
   return new Promise((resolve,reject) => {
     const tokenClient = window.google.accounts.oauth2.initTokenClient({
       client_id: CLIENT_ID,
-      scope: 'https://www.googleapis.com/auth/drive.file',
+      scope: 'openid email profile https://www.googleapis.com/auth/drive.file',
       callback: (result: any) => {
         if (result?.error || !result?.access_token) return reject(Error('Google Drive 접근 권한을 얻지 못했습니다.'));
         resolve(result.access_token);
@@ -159,4 +162,42 @@ export async function listDriveBackups(token:string) {
 export async function loadDriveBackup(id:string,token:string) {
   const r=await driveRequest('https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(id)+'?alt=media',token);
   return r.json();
+}
+
+/** Save a published edition in a teacher-owned Drive folder, separate from appDataFolder. */
+async function findOrCreateDriveFolder(name:string,parentId:string|null,token:string):Promise<string> {
+  const escaped=name.replace(/'/g,"\\'");
+  const q="mimeType = 'application/vnd.google-apps.folder' and name = '"+escaped+"' and trashed = false"+(parentId?" and '"+parentId+"' in parents":" and 'root' in parents");
+  const url='https://www.googleapis.com/drive/v3/files?q='+encodeURIComponent(q)+'&fields=files(id,name)&pageSize=100';
+  const found=await driveRequest(url,token);
+  const files=(await found.json()).files || [];
+  if(files.length)return files[0].id;
+  const data:any={name,mimeType:'application/vnd.google-apps.folder'};
+  if(parentId)data.parents=[parentId];
+  const created=await driveRequest('https://www.googleapis.com/drive/v3/files?fields=id',token,{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)
+  });
+  return (await created.json()).id;
+}
+
+export async function savePublishedFilesToDrive(files:Array<{name:string;blob:Blob}>,folders:string[],token:string) {
+  let folderId:string|null=null;
+  for(const part of folders)folderId=await findOrCreateDriveFolder(safeFilename(part),folderId,token);
+  const uploaded:string[]=[];
+  for(const file of files){
+    const boundary='wepress_'+crypto.randomUUID().replaceAll('-','');
+    const metadata={name:safeFilename(file.name),parents:folderId?[folderId]:undefined,appProperties:{wepress:'published'}};
+    const payload=new Blob([
+      '--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n',
+      JSON.stringify(metadata),
+      '\r\n--'+boundary+'\r\nContent-Type: '+(file.blob.type||'application/octet-stream')+'\r\n\r\n',
+      file.blob,
+      '\r\n--'+boundary+'--'
+    ],{type:'multipart/related; boundary='+boundary});
+    const result=await driveRequest('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name',token,{
+      method:'POST',headers:{'Content-Type':payload.type},body:payload
+    });
+    uploaded.push((await result.json()).name);
+  }
+  return uploaded;
 }

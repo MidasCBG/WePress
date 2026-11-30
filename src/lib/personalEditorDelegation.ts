@@ -13,8 +13,8 @@ function editorProposalRef(db:TeacherFirestore['db'],teacherUid:string,paperId:s
   return doc(db,'teachers',teacherUid,'editorProposals',paperId);
 }
 function slotName(name:string){
-  if(!/^slot-([1-9]|1[0-2])$/.test(name))
-    throw Error('지면 영역 번호는 1~12 범위여야 합니다.');
+  if(!/^slot-([1-9]|[12][0-9]|3[0-6])$/.test(name))
+    throw Error('지면 영역 번호는 1~36 범위여야 합니다.');
 }
 export function swapEditorSlots(slots:NewspaperSlot[],fromSlot:string,toSlot:string){
   slotName(fromSlot);slotName(toSlot);

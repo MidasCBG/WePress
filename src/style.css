@@ -35,3 +35,65 @@ button, label {
 @media (max-width: 480px) {
   h1, h2, h3 { text-wrap: balance; }
 }
+
+/*
+ * Newsprint paper stock: warm recycled-paper tone, microscopic ink flecks,
+ * soft cross-grain fibres and subtle uneven sheet shading.
+ * Pure CSS (no stock photo, third-party image fetch, or blurry bitmap).
+ * Used by the actual editor AND shared student preview.
+ */
+.wepress-newsprint-sheet {
+  background-color: #eee6d2 !important;
+  background-image:
+    radial-gradient(ellipse 85% 65% at 20% 4%, rgba(255,255,255,.24), transparent 75%),
+    radial-gradient(ellipse 70% 80% at 91% 95%, rgba(117,91,49,.075), transparent 78%),
+    repeating-linear-gradient(2deg, rgba(72,58,40,.020) 0px, rgba(72,58,40,.020) .4px, transparent .8px, transparent 4px),
+    repeating-linear-gradient(93deg, rgba(255,255,255,.12) 0px, rgba(255,255,255,.12) .7px, transparent 1px, transparent 7px),
+    radial-gradient(circle at 25% 41%, rgba(88,67,38,.090) 0 .55px, transparent .85px),
+    radial-gradient(circle at 70% 76%, rgba(78,59,33,.070) 0 .5px, transparent .9px);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 100% 100%, 17px 19px, 29px 23px;
+}
+.wepress-newsprint-sheet article {
+  background-color: rgba(249,246,236,.84);
+}
+@media print {
+  .wepress-newsprint-sheet {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+
+/* Phase 1: shared workspace chrome. Newspaper canvas typography is unchanged. */
+:root {
+  --wp-ink: #172c3d;
+  --wp-primary: #244d70;
+  --wp-surface: #f3f6f8;
+  --wp-border: #cbd5df;
+  --wp-warning: #805313;
+  --wp-success: #22624c;
+  color: var(--wp-ink);
+}
+.wp-workspace { color: var(--wp-ink); border-color: var(--wp-border); }
+.wp-student { background: var(--wp-surface); }
+.wp-role { display: inline-block; color: var(--wp-primary); font-size: .8rem; font-weight: 700; border-left: 3px solid currentColor; padding-left: .5rem; margin-bottom: .35rem; }
+.wp-editor .wp-role { color: var(--wp-success); }
+.wp-summary { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); border: 1px solid var(--wp-border); border-radius: 8px; overflow: hidden; }
+.wp-summary > div { padding: .8rem; background: var(--wp-surface); }
+.wp-summary > div + div { border-left: 1px solid var(--wp-border); }
+.wp-summary dt { font-size:.8rem; color:#42576a; }
+.wp-summary dd { font-size:1.35rem; font-weight:700; margin: .25rem 0 0; font-variant-numeric: tabular-nums; }
+.wp-status { border-left: 3px solid var(--wp-primary); background: var(--wp-surface); padding: .65rem .85rem; font-size: .85rem; color: var(--wp-ink); }
+.wp-status.wp-warning { border-color: var(--wp-warning); background:#fff7e7; color:#6f4810; }
+.wp-disclosure { border: 1px solid var(--wp-border); border-radius: 8px; padding: .75rem 1rem; background: white; }
+.wp-disclosure > summary { cursor:pointer; font-weight:700; color:var(--wp-primary); }
+.wp-secondary { border:1px solid var(--wp-border); border-radius:6px; padding:.5rem .75rem; font-size:.8rem; font-weight:600; background:white; }
+.wp-workspace button { min-height: 36px; border-radius: 6px; }
+.wp-workspace button[class*="bg-indigo-"][class*="text-white"], .wp-workspace button[class*="bg-emerald-"][class*="text-white"] { background-color: var(--wp-primary); color:white; }
+.wp-workspace button:disabled { cursor:not-allowed; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible { outline:3px solid #277eb5; outline-offset:2px; }
+@media(max-width:640px) {
+  .wp-summary { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .wp-summary > div:nth-child(3) { border-left:0; }
+  .wp-summary > div:nth-child(n+3) { border-top:1px solid var(--wp-border); }
+  .wp-workspace button { min-height:40px; }
+}

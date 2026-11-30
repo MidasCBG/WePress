@@ -1,0 +1,17 @@
+{
+  "firestore": {
+    "rules": "firebase-directory.rules"
+  },
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "wepress-school-search",
+      "ignore": [
+        "node_modules",
+        ".git",
+        "firebase-debug.log",
+        "firebase-debug.*.log"
+      ]
+    }
+  ]
+}

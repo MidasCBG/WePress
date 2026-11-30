@@ -1,23 +1,40 @@
-import React,{useRef} from 'react';
+import React,{useRef,useState} from 'react';
 import type {EditorialArticle} from './lib/personalEditorial';
-import type {NewspaperDesign} from './lib/personalDesign';
+import type {ArticleChart} from './lib/personalArticleCharts';
+import type {NewspaperDesign,MediaPlacement} from './lib/personalDesign';
+import ArticleVisualBody from './ArticleVisualBody';
+import {normalizeArticleAppearance} from './lib/articleAppearance';
+import {displayTypoPatches} from './lib/editorProofs';
+import {mapPositions,type ArticleImagePosition} from './lib/articleImagePositions';
 import {estimateOverflow,fontSizeForArticle} from './lib/personalMagneticLayout';
-import {type NewspaperSlot,assignArticle,resizeSlotEdge,type SlotEdge} from './lib/personalSlots';
+import {type NewspaperSlot,assignArticle,resizeSlotEdge,setSlotRectangle,type SlotEdge} from './lib/personalSlots';
 
 type EdgeSession={
   id:string;side:SlotEdge;pointerId:number;x:number;y:number;original:NewspaperSlot[];
 };
 
-export default function PersonalPageCanvas({articles,slots,photos,onChange,onCommit,disabled,design,selected,onSelect}:{
-  articles:EditorialArticle[];slots:NewspaperSlot[];photos:Record<string,string>;
-  onChange:(slots:NewspaperSlot[])=>void;onCommit?:(slots:NewspaperSlot[])=>void;disabled:boolean;
+export default function PersonalPageCanvas({articles,slots,photos,charts={},imagePositions={},reporterNames={},page=1,onChange,onCommit,onMediaChange,onMastheadHeightChange,disabled,design,selected,onSelect}:{
+  articles:EditorialArticle[];slots:NewspaperSlot[];photos:Record<string,string>;charts?:Record<string,ArticleChart[]>;imagePositions?:Record<string,ArticleImagePosition[]>;reporterNames?:Record<string,string>;page?:number;
+  onChange:(slots:NewspaperSlot[])=>void;onCommit?:(slots:NewspaperSlot[])=>void;
+  onMediaChange?:(articleId:string,key:string,placement:MediaPlacement)=>void;
+  onMastheadHeightChange?:(height:number)=>void;disabled:boolean;
   design:NewspaperDesign;selected:string|null;onSelect:(id:string|null)=>void;
 }){
   const area=useRef<HTMLDivElement|null>(null);
+  const sheet=useRef<HTMLDivElement|null>(null);
+  const mastheadDrag=useRef<number|null>(null);
   const edge=useRef<EdgeSession|null>(null);
+  const [keyboardNotice,setKeyboardNotice]=useState('');
   const latest=useRef(slots);
   latest.current=slots;
   const {masthead}=design;
+  const mastheadHeight=masthead.headerHeightPct??24;
+  const resizeMasthead=(clientY:number)=>{
+    if(disabled||!sheet.current||!onMastheadHeightChange)return;
+    const bounds=sheet.current.getBoundingClientRect();
+    if(!bounds.height)return;
+    onMastheadHeightChange(Math.max(15,Math.min(40,Math.round((clientY-bounds.top)/bounds.height*100))));
+  };
   const moveTo=(id:string,target:string)=>{
     if(disabled)return;
     try{
@@ -29,7 +46,7 @@ export default function PersonalPageCanvas({articles,slots,photos,onChange,onCom
   const onPageDrop=(event:React.DragEvent)=>{
     event.preventDefault();event.stopPropagation();
     const id=event.dataTransfer.getData('application/x-wepress-article');
-    const empty=slots.find(slot=>slot.articleId===null);
+    const empty=slots.find(slot=>(slot.page||1)===page&&slot.articleId===null);
     if(id&&empty&&articles.some(a=>a.id===id&&a.submitted))moveTo(id,empty.slotId);
   };
   const startEdge=(event:React.PointerEvent<HTMLDivElement>,id:string,side:SlotEdge)=>{
@@ -58,10 +75,10 @@ export default function PersonalPageCanvas({articles,slots,photos,onChange,onCom
   };
   return <section className="space-y-2 min-w-0" aria-label="신문 기사 편집 지면">
     <p className="text-xs text-slate-600">{disabled?'신문 지면 읽기':'기사 제목 막대를 잡아 다른 기사 위로 놓으면 순서를 바꾸고 빈틈없이 붙습니다. 경계선에 마우스를 대면 크기를 조절할 수 있습니다.'}</p>
-    <div className="w-full aspect-[1/1.414] border border-stone-400 shadow-md overflow-hidden relative"
+    <div ref={sheet} className={"w-full aspect-[1/1.414] border border-stone-400 shadow-md overflow-hidden relative "+ (masthead.background==="#f8f3e8"?"wepress-newsprint-sheet":"")}
       style={{background:masthead.background}} onDragOver={e=>e.preventDefault()} onDrop={onPageDrop}>
       <div className="absolute inset-x-0 top-0 px-[5%] pt-[4%] pb-[2%] border-b-2" style={{borderColor:masthead.accent,
-        height:'24%',color:masthead.accent,textAlign:masthead.align}}>
+        height:mastheadHeight+'%',color:masthead.accent,textAlign:masthead.align}}>
         {masthead.kicker&&<p className="uppercase tracking-widest font-bold text-[10px]">{masthead.kicker}</p>}
         <div className="flex items-center gap-2" style={{justifyContent:masthead.align==='center'?'center':masthead.align==='right'?'flex-end':'flex-start'}}>
           {masthead.logoDataUrl&&<img src={masthead.logoDataUrl} alt="신문 마크" className="w-10 h-10 sm:w-14 sm:h-14 object-contain shrink-0"/>}
@@ -73,9 +90,22 @@ export default function PersonalPageCanvas({articles,slots,photos,onChange,onCom
           {masthead.publishers&&<span>발간 {masthead.publishers}</span>}
         </div>
       </div>
-      <div ref={area} className="absolute left-[3%] right-[3%] top-[25%] bottom-[2%] touch-none"
+      {!disabled&&onMastheadHeightChange&&<div role="separator" aria-label="신문 제목 아래 구분선 높이 조절"
+        aria-orientation="horizontal" aria-valuemin={15} aria-valuemax={40} aria-valuenow={mastheadHeight}
+        tabIndex={0} title="위아래로 끌어 신문 제목 영역의 높이를 바꾸세요"
+        className="absolute z-30 inset-x-0 h-4 -translate-y-1/2 cursor-ns-resize touch-none group print:hidden"
+        style={{top:mastheadHeight+'%'}}
+        onPointerDown={e=>{e.preventDefault();e.stopPropagation();mastheadDrag.current=e.pointerId;e.currentTarget.setPointerCapture(e.pointerId);}}
+        onPointerMove={e=>{if(mastheadDrag.current===e.pointerId)resizeMasthead(e.clientY);}}
+        onPointerUp={e=>{if(mastheadDrag.current===e.pointerId){resizeMasthead(e.clientY);mastheadDrag.current=null;e.currentTarget.releasePointerCapture(e.pointerId);}}}
+        onPointerCancel={()=>{mastheadDrag.current=null;}}
+        onKeyDown={e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();onMastheadHeightChange(Math.max(15,Math.min(40,mastheadHeight+(e.key==='ArrowUp'?-1:1))));}}}>
+        <div className="absolute inset-x-0 top-1/2 border-b-2 border-transparent group-hover:border-indigo-500 group-focus:border-indigo-500"/>
+        <span className="absolute right-3 top-1/2 -translate-y-1/2 rounded bg-indigo-900 px-2 py-0.5 text-[10px] font-bold text-white opacity-0 group-hover:opacity-100 group-focus:opacity-100">↕ 제목 영역 {mastheadHeight}%</span>
+      </div>}
+      <div ref={area} className="absolute left-[3%] right-[3%] bottom-[2%] touch-none" style={{top:(mastheadHeight+1)+'%'}}
         onDragOver={e=>e.preventDefault()} onDrop={onPageDrop}>
-        {slots.map(slot=>{
+        {slots.filter(slot=>(slot.page||1)===page).map(slot=>{
           const item=slot;
           const article=articles.find(a=>a.id===item.articleId);
           const active=selected===item.articleId;
@@ -93,7 +123,24 @@ export default function PersonalPageCanvas({articles,slots,photos,onChange,onCom
             }}>
             {item.articleId?<div role="button" tabIndex={0} draggable={!disabled}
               onClick={()=>onSelect(item.articleId)}
-              onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();onSelect(item.articleId);}}}
+              onKeyDown={e=>{
+                if(e.key==='Enter'||e.key===' '){e.preventDefault();onSelect(item.articleId);return;}
+                if(disabled)return;
+                const step=e.shiftKey?2:0.5;
+                const deltaX=e.key==='ArrowLeft'?-step:e.key==='ArrowRight'?step:0;
+                const deltaY=e.key==='ArrowUp'?-step:e.key==='ArrowDown'?step:0;
+                if(!deltaX&&!deltaY)return;
+                e.preventDefault();e.stopPropagation();
+                try{
+                  const next=setSlotRectangle(slots,slot.slotId,{
+                    ...(deltaX?{x:item.x+deltaX}:{}),...(deltaY?{y:item.y+deltaY}:{})
+                  });
+                  if(next!==slots){onChange(next);onCommit?.(next);onSelect(item.articleId);}
+                  setKeyboardNotice('기사 영역을 이동했습니다.');
+                }catch(error){
+                  setKeyboardNotice(error instanceof Error?error.message:'지면 밖이나 다른 기사와 겹쳐 이동할 수 없습니다.');
+                }
+              }}
               onDragStart={e=>{
                 if(disabled){e.preventDefault();return;}
                 e.dataTransfer.setData('application/x-wepress-article',item.articleId||'');
@@ -101,23 +148,69 @@ export default function PersonalPageCanvas({articles,slots,photos,onChange,onCom
               }}
               className={'px-2 py-1.5 border-b border-stone-300 bg-stone-100/80 text-xs font-extrabold select-none '+
                 (!disabled?'cursor-grab active:cursor-grabbing':'cursor-default')}
-              title="기사 헤드를 잡아 다른 기사 위로 옮기기">
+              title="기사 선택: Enter · 기사 위치 조절: 방향키(Shift+방향키는 크게 이동) · 다른 기사와 겹치지 않는 범위">
               <span className="line-clamp-2">{article?.title||'원고 없음'}</span>
             </div>:<div className="bg-indigo-50/60 text-indigo-800 p-2 text-[10px] font-bold border-b border-dashed border-indigo-200">
               {slot.reservedArticleId?'수정 중인 기사 자리 · 재제출 대기':'빈 기사 영역 '+slot.slotId.replace('slot-','')}
             </div>}
-            {item.articleId&&<div className="p-2 overflow-hidden" style={{fontSize:font+'px',lineHeight:1.35}}>
+            {item.articleId&&<div className="p-2 overflow-hidden"
+              style={{fontSize:font*(article?.appearance?normalizeArticleAppearance(article.appearance).fontSizePct/100:1)+'px',padding:(design.articleStyles?.[item.articleId]?.paddingMm??2)+'mm',
+                color:article?.appearance?normalizeArticleAppearance(article.appearance).color:(design.ink?.[item.articleId]||'#111827'),
+                fontFamily:article?.appearance?normalizeArticleAppearance(article.appearance).fontFamily:(design.faces?.[item.articleId]||'sans-serif'),
+                fontWeight:design.articleStyles?.[item.articleId]?.bold?'bold':undefined,
+                fontStyle:design.articleStyles?.[item.articleId]?.italic?'italic':undefined,
+                textDecoration:design.articleStyles?.[item.articleId]?.underline?'underline':undefined,
+                textAlign:article?.appearance?normalizeArticleAppearance(article.appearance).textAlign:(design.articleStyles?.[item.articleId]?.align||'left'),
+                lineHeight:design.articleStyles?.[item.articleId]?.lineHeight||1.35}}>
               {article?.subtitle&&<p className="font-semibold italic mb-1">{article.subtitle}</p>}
-              {photos[item.articleId||'']&&<img src={photos[item.articleId||'']} alt="" draggable={false}
-                className="max-h-20 max-w-full object-contain my-1"/>}
-              <p className="whitespace-pre-wrap break-words">{article?.content||''}</p>
+              <ArticleVisualBody body={article?displayTypoPatches(article.content,design.proofs?.[article.id]):''}
+                inlineMarks={article?.inlineMarks?.length?article.inlineMarks:design.inlineMarks?.[item.articleId||'']}
+                paragraphAlignments={article?.paragraphAlignments}
+                compact
+                visuals={[
+                  ...(photos[item.articleId||'']?[{key:'photo',src:photos[item.articleId||''],title:'기사 사진'}]:[]),
+                  ...(charts[item.articleId||'']||[]).map(chart=>({key:chart.id,src:chart.imageData,title:chart.title}))
+                ]}
+                positions={mapPositions(imagePositions[item.articleId||'']||[])}
+                widthStyles={design.media?.[item.articleId||'']||{}}
+                allowWidthEdit={!disabled&&active&&!!onMediaChange}
+                onWidthChange={(key,width)=>{
+                  if(!item.articleId||!onMediaChange)return;
+                  const previous=design.media?.[item.articleId]?.[key];
+                  onMediaChange(item.articleId,key,{width,
+                    align:previous?.align||'left',order:previous?.order||0});
+                }}
+                onStyleChange={!disabled&&active&&onMediaChange?(key,patch)=>{
+                  if(!item.articleId)return;
+                  const previous=design.media?.[item.articleId]?.[key];
+                  onMediaChange(item.articleId,key,{
+                    width:patch.width??previous?.width??75,
+                    align:patch.align??previous?.align??'left',
+                    order:patch.order??previous?.order??0
+                  });
+                }:undefined}/>
             </div>}
+            {item.articleId&&article&&reporterNames[article.authorUid]&&
+              <div className="absolute bottom-1 right-2 bg-white/85 px-1 text-[10px] font-semibold text-stone-800">
+                {reporterNames[article.authorUid]} 기자
+              </div>}
             {item.articleId&&tooLong&&<span title="글이 넘칠 수 있습니다. 왼쪽 글자 크기를 조절하거나 수정 요청하세요."
               className="absolute bottom-1 left-1 right-1 bg-amber-100 text-amber-900 text-[10px] p-1 text-center pointer-events-none">
               원고 길이 확인 필요
             </span>}
             {!disabled&&(['left','right','top','bottom'] as const).map(side=><div key={side}
-              role="separator" aria-label={side==='left'?'왼쪽 경계':side==='right'?'오른쪽 경계':side==='top'?'위쪽 경계':'아래쪽 경계'}
+              role="separator" tabIndex={0}
+              aria-orientation={side==='left'||side==='right'?'vertical':'horizontal'}
+              aria-label={side==='left'?'왼쪽 경계 · 방향키로 조절':side==='right'?'오른쪽 경계 · 방향키로 조절':side==='top'?'위쪽 경계 · 방향키로 조절':'아래쪽 경계 · 방향키로 조절'}
+              onKeyDown={e=>{
+                const axis=side==='left'||side==='right'?'horizontal':'vertical';
+                const delta=axis==='horizontal'?(e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0):
+                  (e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0);
+                if(!delta||disabled)return;
+                e.preventDefault();
+                const next=resizeSlotEdge(slots,slot.slotId,side,delta*(e.shiftKey?2:0.5));
+                if(next!==slots){onChange(next);onCommit?.(next);}
+              }}
               onPointerDown={e=>startEdge(e,slot.slotId,side)}
               onPointerMove={onEdgeMove} onPointerUp={edgeStop} onPointerCancel={edgeStop}
               className={'absolute z-10 hover:bg-indigo-500/30 '+
@@ -126,10 +219,11 @@ export default function PersonalPageCanvas({articles,slots,photos,onChange,onCom
               style={{touchAction:'none'}}/>)}
           </article>;
         })}
-        {slots.length===0&&<div className="absolute inset-0 flex items-center justify-center border-2 border-dashed border-stone-300 text-stone-500 text-sm text-center p-4">
+        {slots.filter(slot=>(slot.page||1)===page).length===0&&<div className="absolute inset-0 flex items-center justify-center border-2 border-dashed border-stone-300 text-stone-500 text-sm text-center p-4">
           오른쪽 제출 기사에서 제목을 잡아 이곳에 놓으세요
         </div>}
       </div>
     </div>
+    <span role="status" aria-live="polite" className="sr-only">{keyboardNotice}</span>
   </section>;
 }

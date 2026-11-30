@@ -1,0 +1,16 @@
+<!doctype html><html lang="ko">
+<head><meta charset="utf-8"><title>WePress 연결 안내 자동 검증</title></head>
+<body><div id="root"></div>
+<script type="module">
+import React from 'react';
+import{createRoot}from'react-dom/client';
+import ClassroomConnectivityBanner from '../../src/ClassroomConnectivityBanner.tsx';
+const el=React.createElement;
+let count=0;
+createRoot(document.getElementById('root')).render(el('main',{},
+  el('h1',{},'연결 상태 검증'),
+  el(ClassroomConnectivityBanner,{label:'테스트 신문사',issue:'테스트 권한 확인 실패',
+    onRetry:()=>{count++;document.getElementById('retry-count').textContent=String(count)}}),
+  el('output',{id:'retry-count'},'0')
+));
+</script></body></html>

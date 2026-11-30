@@ -1,7 +1,23 @@
+import type {TypoPatches} from './editorProofs';
+import {validateArticleInlineMarks,type ArticleInlineMark} from './articleInlineFormatting';
+export type MediaPlacement={width:number;align:'left'|'right';order:number};
+export type ArticleFormatting={
+  bold?:boolean;italic?:boolean;underline?:boolean;
+  align?:'left'|'center'|'right';
+  lineHeight?:number;
+  paddingMm?:number;
+};
 export type NewspaperDesign={
+  articleStyles?:Record<string,ArticleFormatting>;
+  inlineMarks?:Record<string,ArticleInlineMark[]>;
+  media?:Record<string,Record<string,MediaPlacement>>;
+  faces?:Record<string,string>;
+  ink?:Record<string,string>;
+  proofs?:TypoPatches;
   masthead:{
     paperTitle:string;date:string;publishers:string;kicker:string;tagline:string;
     accent:string;background:string;align:'left'|'center'|'right';titleSize:number;
+    headerHeightPct?:number;
     logoDataUrl?:string;
   };
   fonts:Record<string,number>;
@@ -15,8 +31,8 @@ export function defaultDesign(title:string):NewspaperDesign{
   return {masthead:{
     paperTitle:clean(title,80)||'우리 반 신문',date:new Date().toISOString().slice(0,10),
     publishers:'',kicker:'',tagline:'',accent:'#1c1917',background:'#f8f3e8',
-    align:'center',titleSize:28,logoDataUrl:''
-  },fonts:{}};
+    align:'center',titleSize:42,logoDataUrl:''
+  },fonts:{},media:{},faces:{},ink:{},proofs:{}};
 }
 export const MAX_MASTHEAD_LOGO_CHARS=35000;
 export function validateMastheadLogo(value:unknown):string{
@@ -58,7 +74,8 @@ export function validateDesign(raw:NewspaperDesign,allowedIds:Set<string>):Newsp
     clean(h.tagline,140)!==h.tagline||
     !colors.has(h.accent)||!backgrounds.has(h.background)||
     !['left','center','right'].includes(h.align)||
-    !Number.isInteger(h.titleSize)||h.titleSize<18||h.titleSize>52)
+    !Number.isInteger(h.titleSize)||h.titleSize<18||h.titleSize>52||
+    (h.headerHeightPct!==undefined&&(!Number.isInteger(h.headerHeightPct)||h.headerHeightPct<15||h.headerHeightPct>40)))
     throw Error('신문 헤드 디자인의 길이·색상·크기를 확인해 주세요.');
   const logoDataUrl=validateMastheadLogo(h.logoDataUrl);
   const fonts:Record<string,number>={};
@@ -67,7 +84,89 @@ export function validateDesign(raw:NewspaperDesign,allowedIds:Set<string>):Newsp
       throw Error('기사 글자 크기는 8~18px 범위로 지정해 주세요.');
     fonts[id]=size;
   }
+  const faces:Record<string,string>={};
+  const ink:Record<string,string>={};
+  const approvedFonts=new Set(['sans-serif','serif','Georgia','monospace','Noto Serif KR']);
+  const approvedInk=new Set(['#111827','#1e3a8a','#7c2d12','#14532d','#6b21a8','#be123c']);
+  for(const [id,font] of Object.entries(raw.faces||{})){
+    if(!allowedIds.has(id)||!approvedFonts.has(font))throw Error('기사 글꼴을 확인해 주세요.');
+    faces[id]=font;
+  }
+  for(const [id,color] of Object.entries(raw.ink||{})){
+    if(!allowedIds.has(id)||!approvedInk.has(color))throw Error('기사 글자색을 확인해 주세요.');
+    ink[id]=color;
+  }
+  const articleStyles:Record<string,ArticleFormatting>={};
+  for(const [id,value] of Object.entries(raw.articleStyles||{})){
+    if(!allowedIds.has(id)||!value||typeof value!=='object'||Array.isArray(value))
+      throw Error('기사 서식 정보를 확인해 주세요.');
+    const style=value as ArticleFormatting;
+    if(['bold','italic','underline'].some(key=>{
+      const v=style[key as keyof ArticleFormatting];
+      return v!==undefined&&typeof v!=='boolean';
+    })||(style.align!==undefined&&!['left','center','right'].includes(style.align))||
+      (style.lineHeight!==undefined&&(!Number.isFinite(style.lineHeight)||
+        style.lineHeight<1||style.lineHeight>2))||
+      (style.paddingMm!==undefined&&(!Number.isInteger(style.paddingMm)||style.paddingMm<0||style.paddingMm>8)))
+      throw Error('기사 굵게·기울임·밑줄·정렬·줄 간격 설정을 확인해 주세요.');
+    articleStyles[id]={
+      bold:style.bold===true,italic:style.italic===true,
+      underline:style.underline===true,
+      align:style.align||'left',lineHeight:style.lineHeight||1.35,
+      paddingMm:style.paddingMm??2
+    };
+  }
+  const inlineMarks:Record<string,ArticleInlineMark[]>={};
+  if(raw.inlineMarks!==undefined){
+    if(!raw.inlineMarks||typeof raw.inlineMarks!=='object'||Array.isArray(raw.inlineMarks)||
+      Object.keys(raw.inlineMarks).length>36)
+      throw Error('기사의 부분 서식 설정을 확인해 주세요.');
+    for(const [articleId,ranges] of Object.entries(raw.inlineMarks)){
+      if(!allowedIds.has(articleId))throw Error('배치되지 않은 기사의 부분 서식은 저장할 수 없습니다.');
+      inlineMarks[articleId]=validateArticleInlineMarks(ranges);
+    }
+  }
+  const proofs:TypoPatches={};
+  if(raw.proofs){
+    if(Object.keys(raw.proofs).length>36)throw Error('오타 수정 기사 수가 너무 많습니다.');
+    for(const [id,patches] of Object.entries(raw.proofs)){
+      if(!allowedIds.has(id)||!Array.isArray(patches)||patches.length>16)
+        throw Error('오타 수정 기록을 확인해 주세요.');
+      for(const patch of patches){
+        if(!patch||!Number.isInteger(patch.offset)||patch.offset<0||
+          typeof patch.before!=='string'||patch.before.length<1||patch.before.length>30||
+          typeof patch.after!=='string'||patch.after.length>30)
+          throw Error('오타 수정은 짧은 낱말·문장부호만 가능합니다.');
+      }
+      proofs[id]=patches;
+    }
+  }
+    const media:NonNullable<NewspaperDesign['media']>={};
+  if(raw.media!==undefined){
+    if(typeof raw.media!=='object'||raw.media===null||Array.isArray(raw.media)||
+      Object.keys(raw.media).length>36)
+      throw Error('기사 이미지 배치 정보가 올바르지 않습니다.');
+    for(const [articleId,items] of Object.entries(raw.media)){
+      if(!allowedIds.has(articleId)||typeof items!=='object'||items===null||
+        Array.isArray(items)||Object.keys(items).length>5)
+        throw Error('기사별 이미지 설정을 확인해 주세요.');
+      const safe:Record<string,MediaPlacement>={};
+      for(const [key,placement] of Object.entries(items)){
+        if(!/^(photo|chart-[A-Za-z0-9_-]{1,80})$/.test(key)||
+          !placement||!Number.isInteger(placement.width)||
+          placement.width<25||placement.width>100||
+          !['left','right'].includes(placement.align)||
+          !Number.isInteger(placement.order)||placement.order<0||placement.order>10)
+          throw Error('이미지 위치·폭·순서 값이 올바르지 않습니다.');
+        safe[key]={width:placement.width,align:placement.align,order:placement.order};
+      }
+      media[articleId]=safe;
+    }
+  }
   return {masthead:{paperTitle:title,date:h.date,publishers:h.publishers,
     kicker:h.kicker,tagline:h.tagline,accent:h.accent,
-    background:h.background,align:h.align,titleSize:h.titleSize,logoDataUrl},fonts};
+    background:h.background,align:h.align,titleSize:h.titleSize,
+    ...(h.headerHeightPct!==undefined?{headerHeightPct:h.headerHeightPct}:{}),logoDataUrl},fonts,media,faces,ink,proofs,
+    ...(Object.keys(inlineMarks).length?{inlineMarks}:{}),
+    ...(Object.keys(articleStyles).length?{articleStyles}:{})};
 }

@@ -1,0 +1,35 @@
+name: Validate Firebase-only WePress changes
+
+on:
+  push:
+    branches:
+      - feature/firebase-classroom-lobby
+      - release/classroom-2026-11-27
+      - refactor/remove-retired-d1-demo
+  pull_request:
+    branches:
+      - feature/firebase-classroom-lobby
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - name: Verify Cloud Monitoring usage calculations
+        run: node --import tsx --test tests/firestoreUsage.test.ts
+      - name: Confirm retired D1 never makes a network call
+        run: node --import tsx --test tests/noD1Regression.test.ts
+      - name: Verify teacher recent-class routines
+        run: npm run test:teacher-profiles
+      - name: Compile WePress without a D1 API URL
+        env:
+          VITE_WEPRESS_API_BASE_URL: ''
+        run: npm run build

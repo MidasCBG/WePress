@@ -1,3 +1,4 @@
+import {applyTypoPatches} from './editorProofs';
 /**
  * Self-governed newspaper editor election and low-frequency committed design.
  * The editor can save *presentation only*. Student content and teacher-owned
@@ -28,15 +29,31 @@ const designPath=(uid:string,paperId:string)=>['teachers',uid,'editorViews',pape
 export function cleanCommittedDesign(
   base:SharedPreview,slots:NewspaperSlot[],design:NewspaperDesign
 ):{slots:NewspaperSlot[];design:NewspaperDesign}{
-  if(!base.slots?.length)throw Error('신문사에서 고정 영역을 먼저 설정해야 합니다.');
-  if(slots.length!==base.slots.length)throw Error('이미 정해진 지면 영역 수는 변경할 수 없습니다.');
+  // When the teacher hasn't fixed regions yet, the editor's first valid
+  // saved layout becomes the baseline without replacing teacher-owned data.
+  const initialSlots=base.slots?.length?base.slots:slots;
+  if(slots.length<initialSlots.length)
+    throw Error('기존 기사 영역은 삭제할 수 없습니다.');
+  if(slots.length>36)throw Error('신문은 최대 3면, 36개 기사 영역까지 지원합니다.');
+  for(const original of initialSlots){
+    if(!slots.some(slot=>slot.slotId===original.slotId))
+      throw Error('기존 기사 영역을 삭제할 수 없습니다.');
+  }
+  for(const added of slots.filter(slot=>!initialSlots.some(old=>old.slotId===slot.slotId))){
+    if((added.page||1)<2)throw Error('새 기사 영역은 다음 지면에 추가해 주세요.');
+  }
   const allowed=new Set(base.articles.map(a=>a.id));
   const validated=validateSlots(slots,allowed);
   for(const target of validated){
-    const original=base.slots.find(s=>s.slotId===target.slotId);
-    if(!original)throw Error('알 수 없는 지면 영역이 포함되어 있습니다.');
+    const original=initialSlots.find(s=>s.slotId===target.slotId);
+    if(!original && (target.page||1)===1)throw Error('추가 지면 번호를 확인해 주세요.');
     if(target.reservedArticleId && target.reservedArticleId!==target.articleId)
       throw Error('원고 수정 요청으로 비워 둔 영역은 편집장이 사용할 수 없습니다.');
+  }
+  for(const [id,patches] of Object.entries(design.proofs||{})){
+    const original=base.articles.find(article=>article.id===id);
+    if(!original)throw Error('수정할 기사 원고를 찾을 수 없습니다.');
+    applyTypoPatches(original.content,patches);
   }
   return {
     slots:validated.map(s=>({
@@ -45,7 +62,14 @@ export function cleanCommittedDesign(
     design:validateDesign({
       ...design,
       fonts:Object.fromEntries(Object.entries(design.fonts)
-        .filter(([id])=>allowed.has(id)))
+        .filter(([id])=>allowed.has(id))),
+      media:Object.fromEntries(Object.entries(design.media||{})
+        .filter(([id])=>allowed.has(id))),
+      faces:Object.fromEntries(Object.entries(design.faces||{}).filter(([id])=>allowed.has(id))),
+      ink:Object.fromEntries(Object.entries(design.ink||{}).filter(([id])=>allowed.has(id))),
+      proofs:Object.fromEntries(Object.entries(design.proofs||{}).filter(([id])=>allowed.has(id))),
+      articleStyles:Object.fromEntries(Object.entries(design.articleStyles||{}).filter(([id])=>allowed.has(id))),
+      inlineMarks:Object.fromEntries(Object.entries(design.inlineMarks||{}).filter(([id])=>allowed.has(id)))
     },allowed),
   };
 }
@@ -134,14 +158,55 @@ export async function commitEditorDesign(
   return next;
 }
 
+/**
+ * A handoff is separate from save-and-share. Only the appointed editor may
+ * request publication of the exact saved revision; a request freezes student
+ * writes until the owner teacher finishes review or reopens the paper.
+ */
+export async function requestStudentPublication(
+  ctx:StudentPersonalContext,baseVersion:number,revision:number
+):Promise<void>{
+  if(!Number.isInteger(baseVersion)||baseVersion<1||
+     !Number.isInteger(revision)||revision<1)
+    throw Error('먼저 지면을 저장 및 공유해 주세요.');
+  const owner=ctx.link.teacherUid;
+  const requestRef=doc(ctx.db,'teachers',owner,'publicationRequests',ctx.paperId);
+  const assignmentRef=doc(ctx.db,...assignmentPath(owner,ctx.paperId));
+  const viewRef=doc(ctx.db,...designPath(owner,ctx.paperId));
+  const paperRef=doc(ctx.db,'teachers',owner,'publicPapers',ctx.paperId);
+  await runTransaction(ctx.db,async tx=>{
+    const [previous,assignment,view,paper]=await Promise.all([
+      tx.get(requestRef),tx.get(assignmentRef),tx.get(viewRef),tx.get(paperRef)
+    ]);
+    if(previous.exists())throw Error('이미 선생님께 발간 요청을 보냈습니다.');
+    if(!assignment.exists()||assignment.data().editorUid!==ctx.uid||
+       !view.exists()||view.data().editorUid!==ctx.uid)
+      throw Error('마지막 지면을 저장한 편집장만 발간을 요청할 수 있습니다.');
+    if(!paper.exists()||paper.data().status==='PUBLISHED'||
+       paper.data().editorPreview?.baseVersion!==baseVersion||
+       view.data().baseVersion!==baseVersion||
+       view.data().revision!==revision)
+      throw Error('공유된 지면 버전이 변경됐습니다. 다시 확인해 주세요.');
+    tx.set(requestRef,{
+      editorUid:ctx.uid,baseVersion,revision,
+      requestedAt:serverTimestamp()
+    });
+    tx.update(assignmentRef,{
+      editingUntil:EDITOR_IDLE_TIMESTAMP,updatedAt:serverTimestamp()
+    });
+  });
+}
+
 export function normalizeSharedView(preview:SharedPreview,view:EditorCommittedDesign|null):
   SharedPreview{
-  if(!view||!preview.slots?.length||view.baseVersion!==preview.baseVersion)return preview;
+  if(!view||view.baseVersion!==preview.baseVersion)return preview;
   try{
     const {slots,design}=cleanCommittedDesign(preview,view.slots,view.design);
-    return {...preview,masthead:design.masthead,fonts:design.fonts,
-      slots:slots.map(({slotId,articleId,x,y,width,height})=>({
-        slotId,articleId,x,y,width,height,
+    return {...preview,masthead:design.masthead,fonts:design.fonts,media:design.media||{},
+      faces:design.faces||{},ink:design.ink||{},proofs:design.proofs||{},articleStyles:design.articleStyles||{},inlineMarks:design.inlineMarks||{},
+      articles:preview.articles,
+      slots:slots.map(({slotId,articleId,x,y,width,height,page})=>({
+        slotId,articleId,x,y,width,height,...(page&&page>1?{page}:{})
       }))};
   }catch{return preview;}
 }

@@ -1,14 +1,16 @@
 {
   "name": "wepress",
-  "version": "1.2.21",
+  "version": "1.4.4",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "test:firestore": "node --import tsx --test tests/firestore.rules.test.ts",
-    "test:print-browser": "node tests/stage2-print-browser.mjs"
+    "test:firestore": "node --import tsx --test tests/firestore.rules.test.ts tests/firebaseDirectory.rules.test.ts",
+    "test:print-browser": "node tests/stage2-print-browser.mjs",
+    "test:class-picker": "node --import tsx --test tests/classNumberSelect.test.tsx",
+    "test:teacher-profiles": "node --import tsx --test tests/teacherRecentClasses.test.ts"
   },
   "dependencies": {
     "react": "^18.3.1",

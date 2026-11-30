@@ -5,6 +5,9 @@ import {
 } from 'firebase/firestore';
 import { getFirestore } from 'firebase/firestore';
 import { parseInvitationLink, type InvitationLink } from './personalInvitations';
+import {normalizeArticleAppearance,type ArticleAppearance} from './articleAppearance';
+import {validateArticleInlineMarks,type ArticleInlineMark} from './articleInlineFormatting';
+import {normalizeParagraphAlignments,type ParagraphAlignment} from './reporterFormatting';
 
 export type StudentPersonalContext={
   link:InvitationLink;
@@ -12,7 +15,7 @@ export type StudentPersonalContext={
   db:ReturnType<typeof getFirestore>;
   paperId:string;
   invitationId:string;
-  classroom?:{schoolId:string;schoolName:string;year:number;grade:number;classNum:number};
+  classroom?:{schoolId:string;schoolName:string;year:number;grade:number;classNum:number;folderId?:string};
 };
 
 function studentApp(link:InvitationLink){
@@ -106,7 +109,8 @@ export function articleRevisionToken(value:unknown):string|null{
 }
 
 export type MyPersonalArticle={
-  title:string;subtitle?:string;content:string;submitted:boolean;
+  title:string;subtitle?:string;content:string;submitted:boolean;appearance?:ArticleAppearance;
+  inlineMarks?:ArticleInlineMark[];paragraphAlignments?:ParagraphAlignment[];
   teacherFeedback?:string;updatedAt?:unknown;revisionToken:string|null;
 };
 
@@ -126,7 +130,8 @@ export async function getMyPersonalArticle(ctx:StudentPersonalContext):Promise<M
  * browser's saved draft. A clean reload is needed after conflicts.
  */
 export async function saveMyPersonalArticle(ctx:StudentPersonalContext,values:{
-  title:string;subtitle?:string;content:string;submitted:boolean
+  title:string;subtitle?:string;content:string;submitted:boolean;appearance?:ArticleAppearance;
+  inlineMarks?:ArticleInlineMark[];paragraphAlignments?:ParagraphAlignment[]
 },expectedRevision:string|null):Promise<string|null>{
   const title=values.title.trim();
   if(!title||title.length>200)throw Error('기사 제목은 1~200자로 입력해 주세요.');
@@ -142,8 +147,23 @@ export async function saveMyPersonalArticle(ctx:StudentPersonalContext,values:{
     if(currentRevision!==expectedRevision){
       throw Error('다른 화면에서 원고가 변경되었습니다. 작성한 내용은 기기에 보관하고 최신 원고를 확인해 주세요.');
     }
+    // A submitted article stays immutable until the current editor approves
+    // the reporter's request. Resubmission consumes that approval atomically.
+    if(snapshot.exists()&&snapshot.data().submitted===true){
+      if(values.submitted!==true)
+        throw Error('제출 완료된 기사는 편집장 허가 후 다시 제출할 수 있습니다. 임시 수정본은 기기에 보관해 주세요.');
+      const permissionRef=doc(ctx.db,'teachers',ctx.link.teacherUid,
+        'newspapers',ctx.paperId,'articleUnlockRequests',ctx.uid);
+      const approval=await transaction.get(permissionRef);
+      if(!approval.exists()||approval.data().status!=='APPROVED')
+        throw Error('기사 수정에 대한 편집장의 승인이 필요합니다.');
+      transaction.update(permissionRef,{status:'CLOSED',closedAt:serverTimestamp()});
+    }
     transaction.set(ref,{
       authorUid:ctx.uid,title,subtitle,content:values.content,
+      ...(values.appearance?{appearance:normalizeArticleAppearance(values.appearance)}:{}),
+      ...(values.inlineMarks?{inlineMarks:validateArticleInlineMarks(values.inlineMarks)}:{}),
+      ...(values.paragraphAlignments?{paragraphAlignments:normalizeParagraphAlignments(values.paragraphAlignments)}:{}),
       submitted:values.submitted===true,updatedAt:serverTimestamp(),
     },{merge:true});
   });
