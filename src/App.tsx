@@ -1102,6 +1102,18 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
     };
   },[open,isWorking]);
 
+  // Browser best-effort close warning while teacher-approved rules are
+  // being published. The server must still be rechecked after interruption.
+  useEffect(()=>{
+    if(!preparingFirestore)return;
+    const warn=(event)=>{
+      event.preventDefault();
+      event.returnValue='';
+    };
+    window.addEventListener('beforeunload',warn);
+    return ()=>window.removeEventListener('beforeunload',warn);
+  },[preparingFirestore]);
+
   // Initial setup and its real read/write/security smoke check form one step.
   // Reopening an already READY project performs a non-destructive smoke check.
   const runStorageCheck = async () => {
