@@ -118,7 +118,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     setBusy(true);setError('');
     try{
       const ctx=await connect();
-      const [snapshot,access,invitationList,photoList,chartList,positionList,publicDoc]=await Promise.all([
+      let [snapshot,access,invitationList,photoList,chartList,positionList,publicDoc]=await Promise.all([
         loadEditorialSnapshot(ctx,paper.id),
         getDocs(collection(ctx.db,'teachers',ctx.uid,'studentAccess')),
         listStudentInvitations(ctx,paper.id),
@@ -127,6 +127,36 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         listTeacherImagePositions(ctx,paper.id),
         getDoc(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paper.id)),
       ]);
+      // Only the first teacher review initializes a student editor workspace.
+      // Respect intentionally disabled sharing and unsaved teacher drafts.
+      let automaticallyShared=false;
+      const localBeforeSetup=teacherDraftIdentity?readTeacherLayoutDraft(teacherDraftIdentity,snapshot.version):null;
+      if(snapshot.status!=='PUBLISHED' &&
+        snapshot.articles.some(article=>article.submitted) &&
+        publicDoc.data()?.sharePreview===undefined &&
+        !publicDoc.data()?.editorPreview &&
+        localBeforeSetup?.reason!=='ok'){
+        try{
+          const nextSlots=snapshot.slots.length?snapshot.slots:
+            migrateToSlots(snapshot.items,Math.max(4,snapshot.items.length));
+          if(!snapshot.slots.length){
+            const version=await saveEditorialLayout(ctx,paper.id,slotArticles(nextSlots),
+              snapshot.version,snapshot.design,nextSlots);
+            snapshot={...snapshot,slots:nextSlots,items:slotArticles(nextSlots),
+              version,status:'EDITING'};
+          }
+          await updateDoc(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paper.id),{
+            sharePreview:true,
+            editorPreview:buildSharedPreview(snapshot.articles,snapshot.items,
+              snapshot.design,snapshot.slots,snapshot.version),
+            previewUpdatedAt:serverTimestamp()
+          });
+          automaticallyShared=true;
+        }catch(error){
+          setError('편집장 기본 지면 자동 준비 실패: '+
+            (error instanceof Error?error.message:String(error)));
+        }
+      }
       if(teacherDraftIdentity){
         const local=readTeacherLayoutDraft(teacherDraftIdentity,snapshot.version);
         setRecoverableTeacher(snapshot.status==='PUBLISHED'?null:local.reason==='ok'?local.draft:null);
@@ -137,7 +167,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       setData(snapshot);setItems(snapshot.items);setDesign(snapshot.design);setRemoteUpdate(false);
       setSlots(snapshot.slots);setSlotCount(snapshot.slots.length||Math.max(2,snapshot.items.length));
       setInvitations(invitationList);
-      setSharing(publicDoc.data()?.sharePreview===true);
+      setSharing(automaticallyShared||publicDoc.data()?.sharePreview===true);
       const names:Record<string,string>={};
       if(paper.classFolderId){
         try{
