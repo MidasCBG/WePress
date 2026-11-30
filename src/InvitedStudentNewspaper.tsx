@@ -56,7 +56,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
       if(patch.textAlign){
         setParagraphAlignments(old=>setParagraphAlignment(content,old,selectionRef.current,patch.textAlign!));
       }else{
-        setInlineMarks(old=>setWriterTextStyle(content,old,selectionRef.current,patch));
+        setInlineMarks(setWriterTextStyle(content,inlineMarks,selectionRef.current,patch));
       }
       markDirty();setError('');
     }catch(e:any){setError(e?.message||'서식을 적용할 본문 글자를 먼저 선택해 주세요.');}
@@ -244,7 +244,9 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
         dirtyRef.current=false;busyRef.current=false;
         const key=draftKey(result.link.projectId,result.paperId,result.uid);
         const local=loadStudentDraft(key);
-        if(local && (local.title!==article?.title || local.subtitle!==article?.subtitle || local.content!==article?.content || JSON.stringify(local.appearance||null)!==JSON.stringify(article?.appearance||null))){
+        if(local && (local.title!==article?.title || local.subtitle!==article?.subtitle || local.content!==article?.content || JSON.stringify(local.appearance||null)!==JSON.stringify(article?.appearance||null)||
+          JSON.stringify(local.inlineMarks||[])!==JSON.stringify(article?.inlineMarks||[])||
+          JSON.stringify(local.paragraphAlignments||[])!==JSON.stringify(article?.paragraphAlignments||[]))){
           recoveryRef.current=true;
           setLocalRecovery(local);
         }else recoveryRef.current=false;
@@ -404,7 +406,8 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   };
   const exportDraft=()=>{
     if(!ctx)return;
-    downloadStudentDraft({schoolId:ctx.link.projectId,newspaperId:ctx.paperId,title,subtitle,content,appearance:appearanceCustomized?appearance:null});
+    downloadStudentDraft({schoolId:ctx.link.projectId,newspaperId:ctx.paperId,title,subtitle,content,
+      appearance:appearanceCustomized?appearance:null,inlineMarks,paragraphAlignments});
   };
   const importDraft=async(file:File|null)=>{
     if(!ctx||!file||reporterLocked)return;
