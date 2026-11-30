@@ -6,14 +6,14 @@ import type { FirebaseConnection } from './firebaseProvisioning';
 import { connectTeacherFirestore, verifyPersonalFirestoreWrites } from './personalFirestore';
 import {doc,setDoc,serverTimestamp} from 'firebase/firestore';
 
-export const WEPRESS_PERSONAL_RULES_VERSION=13;
+export const WEPRESS_PERSONAL_RULES_VERSION=14;
 export const WEPRESS_PERSONAL_RULES_MARKER='WEPRESS_RULES_V'+WEPRESS_PERSONAL_RULES_VERSION;
 
 export function ownerPinnedRules(uid: string): string {
   if (!/^[A-Za-z0-9:_-]{1,128}$/.test(uid)) throw Error('잘못된 Firebase 사용자 식별자입니다.');
   return `rules_version = '2';
 // WEPRESS_OWNER_UID:${uid}
-// WEPRESS_RULES_V13: adjustable newspaper title divider and previous safeguards
+// WEPRESS_RULES_V14: scoped reporter text spans and paragraph alignment, prior safeguards
 service cloud.firestore {
   match /databases/{database}/documents {
     function teacher() {
@@ -677,6 +677,12 @@ service cloud.firestore {
               && request.resource.data.appearance.textAlign in ['left','center','right','justify']
             );
           }
+          function validWriterScopedFormatting() {
+            return request.resource.data.get('inlineMarks',[]) is list
+              && request.resource.data.get('inlineMarks',[]).size() <= 24
+              && request.resource.data.get('paragraphAlignments',[]) is list
+              && request.resource.data.get('paragraphAlignments',[]).size() <= 100;
+          }
           allow get: if teacher() || (
             hasPaperAccess(paperId) && articleId == request.auth.uid
             && (resource == null || resource.data.authorUid == request.auth.uid)
@@ -685,7 +691,7 @@ service cloud.firestore {
           allow create: if teacher() || (
             hasPaperAccess(paperId) && paperEditable(paperId)
             && articleId == request.auth.uid
-            && request.resource.data.keys().hasOnly(['authorUid','title','subtitle','content','appearance','submitted','updatedAt'])
+            && request.resource.data.keys().hasOnly(['authorUid','title','subtitle','content','appearance','inlineMarks','paragraphAlignments','submitted','updatedAt'])
             && request.resource.data.authorUid == request.auth.uid
             && request.resource.data.title is string
             && request.resource.data.title.size() <= 200
@@ -694,6 +700,7 @@ service cloud.firestore {
             && request.resource.data.content is string
             && request.resource.data.content.size() <= 100000
             && validWriterAppearance()
+            && validWriterScopedFormatting()
             && request.resource.data.submitted is bool
             && request.resource.data.updatedAt == request.time
           );
@@ -716,7 +723,7 @@ service cloud.firestore {
             && resource.data.authorUid == request.auth.uid
             && request.resource.data.authorUid == request.auth.uid
             && request.resource.data.diff(resource.data).affectedKeys()
-              .hasOnly(['title','subtitle','content','appearance','submitted','updatedAt'])
+              .hasOnly(['title','subtitle','content','appearance','inlineMarks','paragraphAlignments','submitted','updatedAt'])
             && request.resource.data.title is string
             && request.resource.data.title.size() <= 200
             && request.resource.data.get('subtitle','') is string
@@ -724,6 +731,7 @@ service cloud.firestore {
             && request.resource.data.content is string
             && request.resource.data.content.size() <= 100000
             && validWriterAppearance()
+            && validWriterScopedFormatting()
             && request.resource.data.submitted is bool
             && request.resource.data.updatedAt == request.time
           );
