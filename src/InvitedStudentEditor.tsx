@@ -61,7 +61,8 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
       [selected]:{...(previous.articleStyles?.[selected]||{}),...patch}}}:previous);
     setDirty(true);
   };
-  const current=preview?normalizeSharedView(preview,committed):null;
+  const preparedPreview=preview?{...preview,slots:preview.slots?.length?preview.slots:createNewspaperSlots(4)}:null;
+  const current=preparedPreview?normalizeSharedView(preparedPreview,committed):null;
   const baseVersion=preview?.baseVersion||0;
   const committedRevision=committed?.baseVersion===baseVersion?committed.revision:0;
   const draftIdentity=useMemo(()=>({
@@ -195,8 +196,8 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
   };
   const start=async()=>{
     if(disabled||busy)return;
-    if(!preview?.slots?.length){
-      setError('편집을 시작하려면 선생님이 [원고 검토·발간]에서 신문 영역을 나누고 [친구들과 지면 공유]를 먼저 해야 합니다. 편집장 권한은 정상이며 기본 지면만 준비되지 않았습니다.');
+    if(!preparedPreview?.baseVersion){
+      setError('학생 편집장이 작업할 기본 신문 지면을 찾지 못했습니다. 선생님께 신문사 지면이 공유됐는지 확인해 주세요.');
       return;
     }
     setBusy(true);setError('');setNotice('');
@@ -208,7 +209,7 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
     finally{setBusy(false);}
   };
   const save=async()=>{
-    if(!preview||!design||!started||disabled||busy)return false;
+    if(!preparedPreview||!design||!started||disabled||busy)return false;
     if(!navigator.onLine){
       writeEditorDraft(draftIdentity,baseVersion,committedRevision,slots,design);
       setError('기기의 인터넷 연결이 끊겼습니다. 지면은 이 기기에 임시 보관되며, 연결 복원 후 [저장 및 공유]를 다시 눌러야 합니다.');
@@ -217,7 +218,7 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
     setBusy(true);setError('');setNotice('');
     try{
       const revision=committed?.baseVersion===preview.baseVersion?committed.revision:0;
-      await commitEditorDesign(ctx,preview,slots,design,preview.baseVersion||1,revision);
+      await commitEditorDesign(ctx,preparedPreview,slots,design,preparedPreview.baseVersion||1,revision);
       setStarted(false);setDirty(false);
       history.reset({slots,design});
       clearEditorDraft(draftIdentity);setRecoverable(null);setDraftWarning('');
@@ -325,7 +326,7 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
       {started?'드래그·경계선·글자 크기 조절은 이 화면에만 적용됩니다. 마지막에 [저장 및 공유]를 한 번 눌러 친구들과 공유하세요.':
         '편집을 시작하면 친구들에게 편집 중 상태가 표시됩니다. 최종 저장 전까지 친구들은 마지막 저장본을 봅니다.'}
     </p>
-    {!preview?.slots?.length&&<p className="text-xs text-amber-900">편집장 등록은 완료됐습니다. 신문 영역을 아직 공유받지 못했으므로 선생님께 [원고 검토·발간]에서 기본 지면을 저장·공유해 달라고 요청하세요. [편집 시작]을 눌러도 준비 절차를 확인할 수 있습니다.</p>}
+    {!preparedPreview?.baseVersion&&<p className="text-xs text-amber-900">편집장 권한은 등록돼 있습니다. 교사가 신문 지면을 한 번 공유하면 [편집 시작]을 눌러 바로 편집할 수 있습니다.</p>}
     {error&&<p role="alert" className="text-sm text-rose-900">{error}</p>}
     <p role="status" className={'wp-status '+(dirty?'wp-warning':'')}>
       {busy?'처리 중…':error?'작업 결과를 확인해 주세요.':notice|| (dirty?'저장하지 않은 변경 사항이 있습니다.':started?'편집 중 · 저장 및 공유로 확정하세요.':'저장된 지면을 표시합니다.')}
@@ -471,6 +472,7 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
           aria-label="편집장 신문 지면 확대 보기">
           <div style={{zoom:zoom/100}}>
         <PersonalPageCanvas articles={articles} slots={slots} photos={photos} charts={charts} imagePositions={imagePositions} design={design} page={currentPage} onMediaChange={changeMedia}
+          onMastheadHeightChange={height=>changeHeader('headerHeightPct',height)}
           selected={selected} onSelect={setSelected} onChange={changeSlots}
           disabled={!started||busy||disabled}/>
           </div>
