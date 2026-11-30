@@ -52,7 +52,8 @@ export default function InvitedStudentSharedPreview({preview,charts={},photos={}
                 color:article?.appearance?normalizeArticleAppearance(article.appearance).color:(preview.ink?.[item.articleId||'']||'#111827')}}>
               {article?.subtitle&&<p className="italic font-bold">{article.subtitle}</p>}
               <ArticleVisualBody body={article?displayTypoPatches(article.content,preview.proofs?.[article.id]):''}
-                inlineMarks={preview.inlineMarks?.[item.articleId||'']} compact
+                inlineMarks={article?.inlineMarks?.length?article.inlineMarks:preview.inlineMarks?.[item.articleId||'']}
+                paragraphAlignments={article?.paragraphAlignments} compact
                 visuals={[
                   ...(photos[item.articleId||'']?[{key:'photo',src:photos[item.articleId||''],title:'기사 사진'}]:[]),
                   ...(charts[item.articleId||'']||[]).map(chart=>({key:chart.id,src:chart.imageData,title:chart.title}))
