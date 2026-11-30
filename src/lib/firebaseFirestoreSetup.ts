@@ -6,6 +6,9 @@ import type { FirebaseConnection } from './firebaseProvisioning';
 import { connectTeacherFirestore, verifyPersonalFirestoreWrites } from './personalFirestore';
 import {doc,setDoc,serverTimestamp} from 'firebase/firestore';
 
+export const WEPRESS_PERSONAL_RULES_VERSION=13;
+export const WEPRESS_PERSONAL_RULES_MARKER='WEPRESS_RULES_V'+WEPRESS_PERSONAL_RULES_VERSION;
+
 export function ownerPinnedRules(uid: string): string {
   if (!/^[A-Za-z0-9:_-]{1,128}$/.test(uid)) throw Error('잘못된 Firebase 사용자 식별자입니다.');
   return `rules_version = '2';
@@ -936,6 +939,33 @@ export function makeReleasePatchRequest(releaseName:string,rulesetName:string){
   };
 }
 
+/** User-triggered, read-only inspection of the ACTUALLY published Firestore
+ * ruleset. Never infer server state solely from a previous local setup flag.
+ * Google Cloud management access is requested only after a teacher clicks.
+ */
+export async function inspectPersonalFirestoreRules(args:{
+  connection:FirebaseConnection;clientId:string;ownerSub:string;
+  googleIdToken:string;email:string;
+}):Promise<{status:'current'|'outdated'|'custom'|'unconfigured';version:number|null}>{
+  if(args.connection.ownerSub!==args.ownerSub)
+    throw Error('다른 교사 계정의 Firebase 규칙을 확인할 수 없습니다.');
+  const token=await authorize(args.clientId,args.ownerSub);
+  const teacher=await connectTeacherFirestore(args.connection,args.googleIdToken,args.email);
+  const projectId=args.connection.projectId;
+  const release=await api(token,'https://firebaserules.googleapis.com/v1/projects/'+projectId+'/releases/cloud.firestore');
+  if(release.notFound)return {status:'unconfigured',version:null};
+  const rulesetName=String(release.rulesetName||'');
+  if(!/^projects\/[^/]+\/rulesets\/[^/]+$/.test(rulesetName)
+     ||rulesetName.split('/')[1]!==projectId)
+    throw Error('규칙 게시 위치가 연결된 Firebase 프로젝트와 일치하지 않습니다.');
+  const ruleset=await api(token,'https://firebaserules.googleapis.com/v1/'+rulesetName);
+  const content=String(ruleset.source?.files?.find((file:any)=>file.name==='firestore.rules')?.content||'');
+  if(!content.includes('WEPRESS_OWNER_UID:'+teacher.uid))
+    return {status:'custom',version:null};
+  const matches=[...content.matchAll(/WEPRESS_RULES_V(\d+)/g)];
+  const found=matches.length?Number(matches[matches.length-1][1]):null;
+  return {status:found!==null&&found>=WEPRESS_PERSONAL_RULES_VERSION?'current':'outdated',version:found};
+}
 async function releaseRules(token:string,projectId:string,uid:string){
   const releaseName=`projects/${projectId}/releases/cloud.firestore`;
   const current=await api(token,'https://firebaserules.googleapis.com/v1/'+releaseName);
