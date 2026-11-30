@@ -701,7 +701,21 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
           <section className="border-t border-slate-200 pt-4 space-y-2" aria-label="기사 사진">
             <h2 className="text-sm font-extrabold">기사 사진 (작은 미리보기 1장)</h2>
             <p className="text-xs text-slate-600">이미지는 자동으로 작은 JPEG 미리보기로 줄여 저장합니다. 원본 화질·용량 그대로 보관하는 기능은 아닙니다. 사진에 다른 학생의 얼굴이나 개인정보가 있다면 동의를 먼저 확인해 주세요.</p>
-            {photo&&<p className="text-xs text-indigo-700 font-semibold">사진이 기사 미리보기의 맨 아래에 추가되었습니다. 위 미리보기에서 위치를 조정할 수 있습니다.</p>}
+            {!!articleVisuals.length&&<div className="space-y-2 rounded-lg border border-indigo-200 bg-indigo-50 p-2">
+              <p className="text-xs font-semibold text-indigo-950">사진·설문 개체를 오른쪽 본문에 끌어 놓으세요.</p>
+              <div className="flex flex-wrap gap-2">
+                {articleVisuals.map(item=><div key={item.key} draggable={!reporterLocked&&!published&&!revoked}
+                  onDragStart={event=>{
+                    event.dataTransfer.setData('application/x-wepress-article-image',item.key);
+                    event.dataTransfer.effectAllowed='move';
+                  }}
+                  className="w-[92px] cursor-grab rounded-md border border-indigo-300 bg-white p-1 shadow-sm"
+                  title={item.title+' · 본문으로 끌어 넣기'}>
+                  <img src={item.src} draggable={false} alt={item.title} className="h-14 w-full rounded object-contain"/>
+                  <span className="block truncate text-[10px] text-indigo-900">{item.title}</span>
+                </div>)}
+              </div>
+            </div>}
             <div className="flex gap-2 flex-wrap">
               <button type="button" disabled={photoBusy||reporterLocked||publicationRequested||published||revoked} onClick={()=>photoInput.current?.click()}
                 className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold disabled:opacity-40">
@@ -762,7 +776,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
 
 
                 </section>
-                <p className="text-[11px] text-slate-500">이미지 크기와 글 배치는 오른쪽 기사 미리보기에서 조정합니다.</p>
+                <p className="text-[11px] text-slate-500">첨부한 사진·설문 개체를 오른쪽 본문의 문단으로 드래그하세요. 모서리 손잡이로 크기를 조절할 수 있습니다.</p>
               </div>
             </aside>
             <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3" aria-label="내 기사 작성 및 미리보기">
@@ -825,7 +839,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
           <section className="rounded-xl border border-amber-200 bg-[#f5eedb] p-3 sm:p-5 space-y-3 min-w-0" aria-label="기사 본문 직접 편집">
             <div>
               <h3 className="font-bold text-sm text-stone-900">기사 본문 · 실제 지면에서 바로 작성</h3>
-              <p className="text-xs text-stone-700 mt-1">본문을 클릭해 작성하세요. 왼쪽에서 사진을 첨부하면 마지막으로 선택한 문단 아래에 나타납니다. 사진은 끌어 이동하거나 오른쪽 아래 ↘ 손잡이로 크기를 조절할 수 있습니다.</p>
+              <p className="text-xs text-stone-700 mt-1">본문을 클릭해 작성하고, 왼쪽의 사진·설문 개체를 원하는 문단으로 끌어 놓으세요. 개체의 좌우 위치는 내려놓은 방향에 따라 정해지며 ↘ 손잡이로 크기를 조절합니다.</p>
             </div>
             <div className="bg-white rounded-xl border border-stone-300 p-4 sm:p-6 min-h-[34rem] text-[16px] leading-relaxed shadow-sm"
               style={articleAppearanceStyle(appearance)}>
