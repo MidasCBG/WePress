@@ -16,7 +16,7 @@ function EditableArticleParagraph({value,index,inlineMarks,globalStart,alignment
   onSplit:(index:number,offset:number)=>void;
   onMerge:(index:number)=>void;
   onCaret:(index:number)=>void;
-  onDropImage?:(index:number,event:React.DragEvent<HTMLParagraphElement>)=>void;
+  onDropImage?:(index:number,offset:number,event:React.DragEvent<HTMLParagraphElement>)=>void;
 }){
   const ref=React.useRef<HTMLParagraphElement|null>(null);
   const signature=React.useRef('');
@@ -71,7 +71,24 @@ function EditableArticleParagraph({value,index,inlineMarks,globalStart,alignment
     style={{textAlign:alignment as React.CSSProperties['textAlign']}}
     spellCheck={true}
     onDragOver={event=>{if(event.dataTransfer.types.includes('application/x-wepress-article-image'))event.preventDefault();}}
-    onDrop={event=>onDropImage?.(index,event)}
+    onDrop={event=>{
+      const node=event.currentTarget;
+      const doc=document as Document & {
+        caretRangeFromPoint?:(x:number,y:number)=>Range|null;
+        caretPositionFromPoint?:(x:number,y:number)=>{offsetNode:Node;offset:number}|null;
+      };
+      const point=doc.caretRangeFromPoint?.(event.clientX,event.clientY);
+      const caret=point?{node:point.startContainer,offset:point.startOffset}:
+        doc.caretPositionFromPoint?.(event.clientX,event.clientY);
+      let offset=value.length;
+      if(caret&&node.contains('node' in caret?caret.node:caret.offsetNode)){
+        const range=document.createRange();
+        range.selectNodeContents(node);
+        const inside='node' in caret?caret.node:caret.offsetNode;
+        try{range.setEnd(inside,caret.offset);offset=range.toString().length;}catch{}
+      }
+      onDropImage?.(index,Math.max(0,Math.min(value.length,offset)),event);
+    }}
     onFocus={()=>onCaret(index)}
     onClick={()=>onCaret(index)}
     onKeyUp={()=>onCaret(index)}
@@ -110,7 +127,7 @@ export type ArticleVisualsProps={
   widthStyles?:Record<string,MediaPlacement>;
   editable?:boolean;
   allowWidthEdit?:boolean;
-  onPositionChange?:(item:ArticleImagePosition)=>void;
+  onPositionChange?:(item:ArticleImagePosition,update?:{body:string;allPositions:ArticleImagePosition[]})=>void;
   onWidthChange?:(key:string,width:number)=>void;
   /** Teacher/editor order changes are presentation-only. Reporter paragraph anchors stay untouched. */
   onStyleChange?:(key:string,patch:Partial<MediaPlacement>)=>void;
@@ -399,7 +416,31 @@ export default function ArticleVisualBody({
             inlineMarks={inlineMarks} alignment={paragraphAlignments.find(x=>x.index===at)?.align}
             onEdit={editParagraph} onSplit={splitParagraph} onMerge={mergeParagraph}
             onCaret={index=>onCaretParagraph?.(index)}
-            onDropImage={(index,event)=>move(index+1,event)}/>
+            onDropImage={(index,offset,event)=>{
+              const key=event.dataTransfer.getData('application/x-wepress-article-image')||dragged;
+              const image=positioned.find(item=>item.key===key);
+              if(!editable||!image||!onPositionChange)return;
+              const current=parts[index]||'';
+              const bounds=event.currentTarget.getBoundingClientRect();
+              const side=event.clientX<bounds.left+bounds.width/2?'left':'right';
+              event.preventDefault();event.stopPropagation();
+              if(!onBodyChange||offset===0||offset>=current.length){
+                onPositionChange({...image.position,afterParagraph:index+(offset>0?1:0),flow:'WRAP',side});
+              }else{
+                // Split at the actual caret point, rather than snapping to the
+                // end of a paragraph. Existing image anchors are rebased.
+                const updated=[...parts];
+                updated.splice(index,1,current.slice(0,offset),current.slice(offset));
+                const nextBody=updated.join('\n');
+                const nextPositions=Object.values(positions).filter(item=>item.key!==image.key)
+                  .map(item=>item.afterParagraph>index
+                    ?{...item,afterParagraph:item.afterParagraph+1}:item);
+                const placed={...image.position,afterParagraph:index+1,flow:'WRAP' as const,side};
+                onBodyChange(nextBody);
+                onPositionChange(placed,{body:nextBody,allPositions:[...nextPositions,placed]});
+              }
+              setDragged(null);
+            }}/>
         : <p className="whitespace-pre-wrap break-words min-h-[1em]"
              style={{textAlign:paragraphAlignments.find(x=>x.index===at)?.align}}>{parts[at]?renderText(parts.slice(0,at).reduce((sum,p)=>sum+p.length+1,0),parts.slice(0,at).reduce((sum,p)=>sum+p.length+1,0)+parts[at].length):'\u00a0'}</p>)}
     </React.Fragment>;
