@@ -57,6 +57,7 @@ jobs:
       # Guide regression fix: keep teacher Firebase setup steps in original order.
       # Test-only validation: one in-place reporter manuscript with paragraph-anchored media.
       # Staging UX: simplified image tools and updated reporter writing guide.
+      # Staging-only: student editor full canvas and adjustable masthead divider; production remains pinned.
       - name: Check out classroom entry test version
         uses: actions/checkout@v4
         with:
