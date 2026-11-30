@@ -425,13 +425,14 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
     ...(photo?[{key:'photo',src:photo,title:'기사 사진'}]:[]),
     ...myCharts.map(chart=>({key:chart.id,src:chart.imageData,title:chart.title}))
   ];
-  const updateImagePosition=async(position:ArticleImagePosition)=>{
+  const updateImagePosition=async(position:ArticleImagePosition,
+    rewrite?:{body:string;allPositions:ArticleImagePosition[]})=>{
     if(!ctx||imagePositionBusy||reporterLocked||published||publicationRequested||revoked||busy)return;
-    const next=[...imagePositions.filter(item=>item.key!==position.key),position];
+    const next=rewrite?.allPositions||[...imagePositions.filter(item=>item.key!==position.key),position];
     const keys=articleVisuals.map(item=>item.key);
     setImagePositionBusy(true);setError('');
     try{
-      await saveMyImagePositions(ctx,next,content,keys);
+      await saveMyImagePositions(ctx,next,rewrite?.body??content,keys);
       setImagePositions(next);
       setSaveMessage('기자 지정 이미지 위치와 배치 방식이 저장되었습니다.');
     }catch(e:any){setError('이미지 위치 저장 실패: '+(e?.message||'다시 시도해 주세요.'));}
@@ -853,7 +854,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
                 editable={!published&&!publicationRequested&&!reporterLocked&&!revoked&&!busy&&!imagePositionBusy}
                 onBodyChange={updateBody}
                 onCaretParagraph={index=>{cursorParagraphRef.current=index;}}
-                onPositionChange={position=>void updateImagePosition(position)}/>
+                onPositionChange={(position,rewrite)=>void updateImagePosition(position,rewrite)}/>
             </div>
             {!!articleVisuals.length&&<div className="flex flex-wrap gap-2">
               {articleVisuals.map(item=><button key={item.key} type="button"
