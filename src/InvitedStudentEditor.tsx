@@ -224,7 +224,7 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
       clearEditorDraft(draftIdentity);setRecoverable(null);setDraftWarning('');
       setNotice('신문 지면 전체를 저장하고 친구들에게 공유했습니다.');
       return true;
-    }catch(e:any){setError(e?.code==='permission-denied'||/permission/i.test(e?.message||'')?'서식 저장 권한을 확인할 수 없습니다. 선생님께 개인 Firebase 설정의 학생 승인 보안 규칙·저장 확인을 다시 실행해 최신 V11 규칙을 적용해 달라고 요청하세요. 작업본은 이 기기에 유지됩니다.':e?.message||'신문 디자인을 저장하지 못했습니다. 변경 내용을 유지한 채 다시 확인해 주세요.');return false;}
+    }catch(e:any){setError(e?.code==='permission-denied'||/permission/i.test(e?.message||'')?'서식 저장 권한을 확인할 수 없습니다. 선생님께 개인 Firebase 설정의 학생 승인 보안 규칙·저장 확인을 다시 실행해 최신 V13 보안 규칙을 확인해 달라고 요청하세요. 작업본은 이 기기에 유지됩니다.':e?.message||'신문 디자인을 저장하지 못했습니다. 변경 내용을 유지한 채 다시 확인해 주세요.');return false;}
     finally{setBusy(false);}
   };
   const returnToMyArticle=async()=>{
