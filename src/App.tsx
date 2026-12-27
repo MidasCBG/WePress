@@ -13,6 +13,7 @@ import {getFirebaseConnection, saveFirebaseConnection, startTeacherFirebaseSetup
 import {storeConnectionInDrive, restoreConnectionFromDrive} from './lib/firebaseConnectionDrive';
 import {connectTeacherFirestore, listPersonalNewspapers, verifyPersonalFirestoreWrites} from './lib/personalFirestore';
 import {preparePersonalFirestore,verifyPersonalGoogleAuthProvider,inspectPersonalFirestoreRules,WEPRESS_PERSONAL_RULES_VERSION} from './lib/firebaseFirestoreSetup';
+import TeacherSetupHelp from './TeacherSetupHelp';
 import PersonalClassFolders, {StorageTip} from './PersonalClassFolders';
 import PersonalNewspapersPanel from './PersonalNewspapersPanel';
 import ClassNumberSelect,{isValidClassNumber} from './ClassNumberSelect';
@@ -588,7 +589,7 @@ function OnboardingLanding({ onCompleteSession, showToast, onClassroomJoin }) {
           <div className="space-y-3 pt-2 border-t border-stone-800 text-xs text-stone-300">
             <div className="flex items-start gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-              <span>교사 개인 Firebase 저장 공간에서 학급별 신문사·4자리 코드 발급</span>
+              <span>학급별로 신문사를 만들고 모둠마다 입장 코드 4자리 받기</span>
             </div>
             <div className="flex items-start gap-2.5">
               <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
@@ -916,7 +917,7 @@ function OnboardingLanding({ onCompleteSession, showToast, onClassroomJoin }) {
                 <label className="block text-xs font-semibold text-slate-600">교사 성함</label>
                 <input type="text" value={userName} onChange={e=>setUserName(e.target.value)}
                   placeholder="예: 홍길동 선생님" className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"/>
-                <p className="text-xs text-slate-500">신문사 생성은 교사 로그인 후 개인 Firebase 작업실에서 학년도·학급을 선택해 진행합니다.</p>
+                <p className="text-xs text-slate-500">교사로 로그인한 후 학년도와 학급을 선택해 신문사를 만드세요.</p>
               </div>
               <div className="pt-3 border-t border-slate-100 space-y-3">
                 <p className="text-xs font-semibold text-emerald-800">Google 교사 계정 인증 완료 · {googleUser.email}</p>
@@ -995,7 +996,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
   const [open,setOpen] = useState(false);
   const [wizardStep,setWizardStep] = useState(-1);
   const [stepDirection,setStepDirection] = useState('next');
-  const steps=['먼저 읽어보기','프로젝트 연결','Drive·로그인 설정','보안 규칙·저장 확인','학급 보관함'];
+  const steps=['먼저 읽어보기','저장 공간 연결','로그인 설정','보안 규칙·저장 확인','학급 보관함'];
 
   const [mode,setMode] = useState('create');
   const [projectId,setProjectId] = useState(()=>'wepress-'+crypto.randomUUID().slice(0,12));
@@ -1211,7 +1212,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
     try{
       await verifyPersonalGoogleAuthProvider({connection,clientId:GOOGLE_CLIENT_ID,ownerSub:session.userId,googleIdToken:session.googleCredential,email:session.googleEmail});
       setProviderReady(true);
-      setProviderMessage('교사용 Google 로그인·학생용 익명 로그인이 활성화되어 있고, WePress Google 토큰으로 이 Firebase 프로젝트에 실제 로그인하는 데 성공했습니다. 3단계로 진행할 수 있습니다.');
+      setProviderMessage('선생님과 학생의 로그인 준비가 끝났습니다. 3단계에서 저장을 확인하세요.');
       setProgress('Google·익명 로그인 및 교사 Firebase 실제 인증 점검 통과');
     }catch(e){
       setProviderMessage(e?.message||'Google·익명 로그인 설정 확인 실패');
@@ -1253,7 +1254,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
         <div>
           <h3 className="font-extrabold text-sm text-indigo-950">내 저장 공간 <StorageTip topic="project"/></h3>
           <p className="text-xs text-indigo-800 mt-1">
-            교사 개인 Firebase 프로젝트 · 시작 안내 + 설정 4단계
+            학생과 기사를 주고받을 공간입니다. 처음 한 번만 설정하세요.
           </p>
           {connection&&<p className="mt-1 font-mono text-xs text-slate-700 break-all">
             {connection.projectId} · {connection.status==='READY'?'저장 공간 연결됨':'보안 설정 확인 필요'}
@@ -1330,7 +1331,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h2 id="wepress-firebase-wizard-title" className="font-extrabold text-base text-indigo-950">개인 Firebase 설정</h2>
-                <p className="text-xs text-slate-600">전체 {steps.length}단계 · 현재 {wizardStep+2}단계</p>
+                <p className="text-xs text-slate-600">{wizardStep===-1?'시작 안내 · 설정은 네 단계로 진행해요':(wizardStep+1)+' / 4단계 · '+steps[wizardStep+1]}</p>
               </div>
               <button type="button" aria-label="설정 창 닫기" disabled={isWorking}
                 onClick={closeWizard} className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-bold disabled:opacity-40">닫기 ×</button>
@@ -1359,11 +1360,8 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
           <div className="relative flex-1 overflow-y-auto overflow-x-hidden px-4 sm:px-6 py-5" aria-live="polite">
             <div key={wizardStep}
               className={stepDirection==='next'?'wepress-wizard-next':'wepress-wizard-previous'}>
+              <TeacherSetupHelp step={wizardStep}/>
               {wizardStep===-1&&<div className="space-y-4">
-                <div className="space-y-1">
-                  <h3 className="font-extrabold text-base text-indigo-950">먼저 읽어보기 · WePress 저장 구조</h3>
-                  <p className="text-sm text-slate-700">학생의 기사와 신문은 선생님이 연결한 개인 Firebase에서 관리합니다.</p>
-                </div>
                 <div aria-label="WePress 자료 저장 구조" className="rounded-2xl border border-slate-200 bg-slate-50 p-3 sm:p-4 space-y-3">
                   <div className="rounded-xl bg-white border border-slate-200 p-3 text-center">
                     <span className="block font-extrabold text-sm text-slate-900">WePress 웹앱</span>
@@ -1378,15 +1376,10 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
                     </div>
                     <div className="rounded-xl border-2 border-emerald-200 bg-white p-3 space-y-2">
                       <p className="font-extrabold text-sm text-emerald-950">내 Google Drive <span className="text-[11px] font-bold text-emerald-700">(선택)</span></p>
-                      <p className="text-xs leading-relaxed text-slate-700">최종 신문 PNG · 재편집용 JSON 보관 (PDF는 컴퓨터 저장)</p>
+                      <p className="text-xs leading-relaxed text-slate-700">신문 이미지(PNG)와 다시 편집할 파일(JSON) 보관</p>
                       <p className="rounded-lg bg-emerald-50 p-2 text-xs font-bold text-emerald-950">완성본과 편집본을 백업하는 공간</p>
                     </div>
                   </div>
-                </div>
-                <div className="rounded-xl bg-indigo-50 border border-indigo-200 p-3 space-y-1">
-                  <p className="font-extrabold text-sm text-indigo-950">왜 연결해야 하나요?</p>
-                  <p className="text-xs leading-relaxed text-indigo-950"><strong>Firebase:</strong> 학생들이 작성한 기사와 신문 지면을 안전하게 저장하고 다른 기기에서도 이어서 작업하기 위해 연결합니다.</p>
-                  <p className="text-xs leading-relaxed text-indigo-950"><strong>Google Drive:</strong> 발간본과 JSON 편집본을 별도로 보관할 때 선택해 연결합니다. 연결하지 않아도 Firebase에서 수업할 수 있습니다.</p>
                 </div>
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 space-y-1">
                   <p className="font-extrabold text-sm text-emerald-950">학생 작업물은 누구의 공간에 저장되나요?</p>
@@ -1399,16 +1392,20 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
             {!connection && <div className="flex flex-wrap gap-2">
               <button type="button" onClick={()=>setMode('create')} disabled={busy}
                 className={`rounded-lg px-3 py-2 text-xs font-bold border ${mode==='create'?'bg-indigo-900 text-white border-indigo-900':'bg-white text-slate-700 border-slate-300'}`}>
-                새 프로젝트 생성
+                처음 사용 · 새로 만들기
               </button>
               <button type="button" onClick={()=>setMode('existing')} disabled={busy}
                 className={`rounded-lg px-3 py-2 text-xs font-bold border ${mode==='existing'?'bg-indigo-900 text-white border-indigo-900':'bg-white text-slate-700 border-slate-300'}`}>
-                기존 프로젝트 연결
+                이전에 쓰던 공간 연결
+              </button>
+              <button type="button" disabled={busy||driveBusy} onClick={restoreLinkFromDrive}
+                className="rounded-lg border px-3 py-2 text-xs font-bold disabled:opacity-50">
+                Google Drive에 저장한 연결 정보 불러오기
               </button>
             </div>}
             <p className="text-xs leading-relaxed text-slate-600 break-keep">
-              Google Cloud 프로젝트 관리 권한을 별도로 승인합니다. Google 계정 정책 또는 OAuth 검증 상태에 따라 자동 생성이 제한될 수 있습니다.
-              새 프로젝트 생성은 Google 프로젝트 할당량을 사용합니다.
+              선생님 계정에 저장 공간을 만들거나 연결하려면 Google의 관리 권한을 허용해야 합니다. 학교 계정 설정에 따라 자동으로 만들 수 없는 경우도 있습니다.
+              Google 계정마다 만들 수 있는 공간 수에 제한이 있습니다. 새 학년에는 기존 공간에서 학급만 추가하세요.
             </p>
             {!connection && mode==='create' && (
               <fieldset className="space-y-2">
@@ -1489,27 +1486,11 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
           </div></div>}
               {wizardStep===1&&<div>
                 <div className="space-y-3">
-            <h3 className="font-extrabold text-sm text-slate-900">2 · Drive 연결 및 Google·익명 로그인 설정 확인 <StorageTip topic="drive"/></h3>
-            <p className="text-xs leading-relaxed text-slate-600 break-keep">
-              개인 Google Drive의 비공개 앱 데이터 영역에 Firebase 연결 정보만 보관합니다.
-              학생 원고나 Google 관리자 토큰은 저장하지 않습니다. 최초 1회 Drive 권한 승인이 필요합니다.
-              이전에 WePress 저장 공간을 연결했던 교사가 다른 컴퓨터나 브라우저에서 같은 공간을 사용하려는 경우 아래의 불러오기를 이용하세요. 처음 사용하는 교사는 1단계에서 저장 공간을 먼저 준비합니다.
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={!connection||busy||driveBusy} onClick={saveLinkToDrive}
-                className="rounded-lg bg-emerald-800 px-4 py-2 text-white text-xs font-bold disabled:opacity-40">
-                내 Drive에 연결 정보 저장
-              </button>
-              <button type="button" disabled={busy||driveBusy} onClick={restoreLinkFromDrive}
-                className="rounded-lg bg-white border border-slate-300 px-4 py-2 text-slate-800 text-xs font-bold disabled:opacity-40">
-                다른 기기에서 저장 공간 불러오기
-              </button>
-            </div>
+            <h3 className="font-extrabold text-sm text-slate-900">2 · 선생님과 학생 로그인 설정 <StorageTip topic="drive"/></h3>
           </div>
-                <p className="mt-3 text-xs text-slate-500">Drive 연결 정보 백업은 다른 기기에서 설정을 복원하기 위한 선택 단계입니다. 백업을 건너뛰어도 되지만 Google·익명 로그인 검증은 통과해야 다음 단계로 진행할 수 있습니다.</p>
                 <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 space-y-3">
-                  <h4 className="text-sm font-extrabold text-amber-950">필수 사전 확인 · Firebase Google·익명 로그인</h4>
-                  <p className="text-xs text-amber-950">Firebase Authentication을 처음 이용한다면 [시작하기]를 누릅니다. 교사용 Google·학생용 익명 로그인을 준비하고 WePress의 Google OAuth 클라이언트 ID까지 허용해야 실제 로그인이 됩니다.</p>
+                  <h4 className="text-sm font-extrabold text-amber-950">필수 · Google에서 두 가지 로그인 방법 켜기</h4>
+                  <p className="text-xs text-amber-950">아래 링크로 설정 화면을 열고 순서대로 따라 하세요. 완료 후 이 창으로 돌아오세요.</p>
                   <ol className="list-decimal pl-5 text-xs text-amber-950 space-y-1.5">
                     <li>
                       <span>아래 링크로 연결한 Firebase 프로젝트를 엽니다.</span>
@@ -1518,14 +1499,14 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
                         내 Firebase 프로젝트 [로그인 방법] 열기 ↗
                       </a></div>}
                     </li>
-                    <li>왼쪽 <strong>[Authentication]</strong> 메뉴를 누릅니다. 처음 사용하는 프로젝트라면 <strong>[시작하기]</strong>를 먼저 누릅니다.</li>
+                    <li>왼쪽 <strong>[Authentication]</strong>(로그인 관리) 메뉴를 누릅니다. 처음 사용하는 프로젝트라면 <strong>[시작하기]</strong>를 먼저 누릅니다.</li>
                     <li>
                       <strong>Google 로그인 설정</strong> — <strong>[로그인 방법]</strong> 탭에서 <strong>[Google]</strong>을 선택하여 아래 두 가지를 한 번에 완료합니다.
                       <div className="mt-2 space-y-2">
                         <div><strong>3-1.</strong> <strong>[사용 설정]</strong>을 켜고 프로젝트 지원 이메일을 선택한 다음, 화면 아래 <strong>[저장]</strong>을 누릅니다. 제공업체 목록으로 돌아오면 <strong>[Google]</strong>을 다시 클릭하여 설정 화면을 엽니다.</div>
                         <div><strong>3-2.</strong> 다시 연 Google 설정 화면에서 <strong>[외부 프로젝트의 클라이언트 ID 허용 목록]</strong>(Safelist client IDs from external projects)을 펼쳐 아래 WePress OAuth 클라이언트 ID를 추가하고 <strong>[저장]</strong>을 누릅니다.
                           <div className="mt-2 rounded-lg bg-white border border-amber-300 p-2">
-                            <p className="font-bold mb-1">추가할 WePress OAuth 클라이언트 ID</p>
+                            <p className="font-bold mb-1">아래 ID를 복사해 붙여 넣으세요. 위프레스를 로그인 가능한 앱으로 등록하는 값입니다.</p>
                             <code className="block break-all select-all text-[11px]">{GOOGLE_CLIENT_ID}</code>
                             <button type="button" className="mt-2 rounded bg-indigo-900 px-2 py-1.5 text-white font-bold"
                               onClick={()=>navigator.clipboard?.writeText(GOOGLE_CLIENT_ID).then(()=>showToast('OAuth 클라이언트 ID를 복사했습니다.','success')).catch(()=>showToast('클라이언트 ID를 직접 선택해 복사해 주세요.','info'))}>ID 복사</button>
@@ -1534,7 +1515,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
                       </div>
                     </li>
                     <li><strong>[Google]</strong> 저장 후 제공업체 목록에서 <strong>[새 제공업체 추가]</strong>를 누릅니다. 선택 화면에서 <strong>[익명]</strong>을 선택하고 <strong>[사용 설정] → [저장]</strong>합니다. 이미 활성화되어 있으면 건너뜁니다.</li>
-                    <li>WePress로 돌아와 아래 <strong>[Google·익명 로그인 설정 확인]</strong>을 누릅니다. 제공업체 상태뿐 아니라 교사 Google 계정으로 Firebase에 실제 로그인하는지도 검증합니다.</li>
+                    <li>WePress로 돌아와 아래 <strong>[Google·익명 로그인 설정 확인]</strong>을 누릅니다. 선생님 계정으로 실제로 들어갈 수 있는지 확인합니다.</li>
                   </ol>
 
                   <div><button type="button" disabled={!connection||isWorking} onClick={verifyGoogleProvider}
@@ -1544,12 +1525,20 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged }) {
                   {providerMessage&&<div role="status" aria-live="polite" className={'rounded-lg border p-3 text-sm font-semibold leading-relaxed break-words '+(providerReady?'border-emerald-300 bg-emerald-50 text-emerald-900':'border-rose-300 bg-rose-50 text-rose-900')}><strong className="block mb-1">{providerReady?'✓ 로그인 설정 확인 완료':'⚠ 로그인 설정 확인 실패'}</strong>{providerMessage}</div>}
                   {!providerReady&&firestoreCheck!=='ready'&&<p className="text-xs font-semibold text-amber-950">Google·익명 로그인 확인 완료 후 다음 단계로 이동할 수 있습니다.</p>}
                 </div>
+                <details className="mt-3 rounded-xl border p-3 text-xs leading-relaxed">
+                  <summary className="cursor-pointer font-bold text-indigo-900">선택 · 다른 컴퓨터에서 연결 정보를 다시 쓰려면</summary>
+                  <p className="my-2">내 Google Drive에 저장 공간을 찾는 정보만 보관합니다. 다른 컴퓨터에서 같은 계정으로 로그인하고 1단계에서 불러오세요. 이 과정은 건너뛰어도 됩니다.</p>
+                  <button type="button" disabled={!connection||busy||driveBusy} onClick={saveLinkToDrive}
+                    className="rounded-lg bg-emerald-800 px-4 py-2 text-white font-bold disabled:opacity-40">
+                    내 Drive에 연결 정보 저장
+                  </button>
+                </details>
               </div>}
               {wizardStep===2&&<div><div className="space-y-3">
             <h3 className="font-extrabold text-sm text-slate-900">3 · 저장 공간 준비 및 연결 확인 <StorageTip topic="firestore"/></h3>
             <p className="text-xs text-slate-600 leading-relaxed">
-              Google 계정 승인 후 내 프로젝트에 Firestore 데이터베이스·Google 인증·교사 본인 전용 보안 규칙을 설정합니다.
-              처음 한 번만 실행하면 데이터베이스·인증·보안 설정과 저장 테스트를 함께 진행합니다. 새 데이터베이스의 저장 위치는 서울로 고정되며, 이미 생성된 데이터베이스의 지역은 변경하지 않습니다. 기존 보안 규칙을 무단 변경하지 않습니다.
+              Google 승인 창이 뜨면 저장 공간을 만든 계정을 선택하세요. 기사와 지면을 기록하는 곳을 Google에서 Firestore라고 부릅니다.
+              처음 만드는 저장 공간의 위치는 서울입니다. 기존 저장 공간의 위치는 바뀌지 않습니다.
             </p>
             <p className="text-xs font-semibold text-slate-700">데이터 저장 위치: 서울 (고정)</p>
             <button type="button" disabled={!connection||!session.googleCredential||preparingFirestore}

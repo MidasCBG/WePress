@@ -6,20 +6,40 @@ import ArticleVisualBody from './ArticleVisualBody';
 import {normalizeArticleAppearance} from './lib/articleAppearance';
 import {displayTypoPatches} from './lib/editorProofs';
 import {mapPositions,type ArticleImagePosition} from './lib/articleImagePositions';
-import {estimateOverflow,fontSizeForArticle} from './lib/personalMagneticLayout';
+import {usePrintFit} from './PrintFitProbe';
+import {fontSizeForArticle} from './lib/personalMagneticLayout';
 import {type NewspaperSlot,assignArticle,resizeSlotEdge,setSlotRectangle,type SlotEdge} from './lib/personalSlots';
 
 type EdgeSession={
   id:string;side:SlotEdge;pointerId:number;x:number;y:number;original:NewspaperSlot[];
 };
 
-export default function PersonalPageCanvas({articles,slots,photos,charts={},imagePositions={},reporterNames={},page=1,onChange,onCommit,onMediaChange,onMastheadHeightChange,disabled,design,selected,onSelect}:{
-  articles:EditorialArticle[];slots:NewspaperSlot[];photos:Record<string,string>;charts?:Record<string,ArticleChart[]>;imagePositions?:Record<string,ArticleImagePosition[]>;reporterNames?:Record<string,string>;page?:number;
+const noPhotos:Record<string,string>={};
+const noExtras:Record<string,ArticleChart[]>={};
+const noPositions:Record<string,ArticleImagePosition[]>={};
+
+export default function PersonalPageCanvas({articles,slots,photos,charts=noExtras,imagePositions=noPositions,reporterNames=noPhotos,mediaReady=true,page=1,onChange,onCommit,onMediaChange,onMastheadHeightChange,disabled,design,selected,onSelect}:{
+  articles:EditorialArticle[];slots:NewspaperSlot[];photos:Record<string,string>;charts?:Record<string,ArticleChart[]>;imagePositions?:Record<string,ArticleImagePosition[]>;reporterNames?:Record<string,string>;mediaReady?:boolean;page?:number;
   onChange:(slots:NewspaperSlot[])=>void;onCommit?:(slots:NewspaperSlot[])=>void;
   onMediaChange?:(articleId:string,key:string,placement:MediaPlacement)=>void;
   onMastheadHeightChange?:(height:number)=>void;disabled:boolean;
   design:NewspaperDesign;selected:string|null;onSelect:(id:string|null)=>void;
 }){
+  const input=React.useMemo(()=>({
+    data:{paperId:'local',title:design.masthead.paperTitle,status:'EDITING' as const,
+      version:1,items:[],articles,design,
+      slots:slots.filter(s=>(s.page||1)===page).map(s=>({...s,page:1}))},
+    photos,charts,imagePositions,reporterNames
+  }),[articles,slots,design,page,photos,charts,imagePositions,reporterNames]);
+  const {values,probe}=usePrintFit(input,mediaReady);
+  const placed=input.data.slots.flatMap(s=>articles.filter(a=>a.id===s.articleId&&a.submitted));
+  const overflow=placed.filter(a=>values[a.id]==='overflow');
+  const failed=placed.filter(a=>values[a.id]==='error');
+  const selectedId=placed.find(a=>a.id===selected)?.id;
+  const visuals=selectedId?[
+    ...(photos[selectedId]?[{key:'photo',name:'사진 1'}]:[]),
+    ...(charts[selectedId]||[]).map(v=>({key:v.id,name:v.id==='photo-2'?'사진 2':'설문 · '+v.title}))
+  ]:[];
   const area=useRef<HTMLDivElement|null>(null);
   const sheet=useRef<HTMLDivElement|null>(null);
   const mastheadDrag=useRef<number|null>(null);
@@ -74,6 +94,7 @@ export default function PersonalPageCanvas({articles,slots,photos,charts={},imag
     }
   };
   return <section className="space-y-2 min-w-0" aria-label="신문 기사 편집 지면">
+    {probe}
     <p className="text-xs text-slate-600">{disabled?'신문 지면 읽기':'기사 제목 막대를 잡아 다른 기사 위로 놓으면 순서를 바꾸고 빈틈없이 붙습니다. 경계선에 마우스를 대면 크기를 조절할 수 있습니다.'}</p>
     <div ref={sheet} className={"w-full aspect-[1/1.414] border border-stone-400 shadow-md overflow-hidden relative "+ (masthead.background==="#f8f3e8"?"wepress-newsprint-sheet":"")}
       style={{background:masthead.background}} onDragOver={e=>e.preventDefault()} onDrop={onPageDrop}>
@@ -110,11 +131,15 @@ export default function PersonalPageCanvas({articles,slots,photos,charts={},imag
           const article=articles.find(a=>a.id===item.articleId);
           const active=selected===item.articleId;
           const font=fontSizeForArticle(design.fonts,item.articleId||'');
-          const tooLong=estimateOverflow(article?.content||'',item.height,item.width,font);
+          const state=article?.submitted?values[article.id]:undefined;
+          const border=state==='safe'?'#047857':state==='overflow'?'#be123c':undefined;
           return <article key={slot.slotId} data-slot={slot.slotId}
+            data-print-fit={article?.submitted?state||'checking':undefined}
             className={'absolute bg-white/90 border shadow-sm overflow-hidden transition-[left,top,width,height] duration-150 '+
               (active?'border-indigo-500 ring-1 ring-indigo-300':'border-stone-400')}
-            style={{left:item.x+'%',top:item.y+'%',width:item.width+'%',height:item.height+'%'}}
+            style={{left:item.x+'%',top:item.y+'%',width:item.width+'%',height:item.height+'%',
+              borderColor:border,boxShadow:border?'inset 0 0 0 2px '+border:undefined,
+              outline:active?'2px dashed #4338ca':undefined,outlineOffset:2}}
             onDragOver={e=>{e.preventDefault();e.stopPropagation();}}
             onDrop={e=>{
               e.preventDefault();e.stopPropagation();
@@ -149,6 +174,8 @@ export default function PersonalPageCanvas({articles,slots,photos,charts={},imag
               className={'px-2 py-1.5 border-b border-stone-300 bg-stone-100/80 text-xs font-extrabold select-none '+
                 (!disabled?'cursor-grab active:cursor-grabbing':'cursor-default')}
               title="기사 선택: Enter · 기사 위치 조절: 방향키(Shift+방향키는 크게 이동) · 다른 기사와 겹치지 않는 범위">
+              {article?.submitted&&<span className="float-right ml-1 text-[11px] font-bold"
+                style={{color:border||'#475569'}}>{state==='safe'?'✓ 인쇄 안전':state==='overflow'?'! 넘침':state==='error'?'이미지 오류':'확인 중'}</span>}
               <span className="line-clamp-2">{article?.title||'원고 없음'}</span>
             </div>:<div className="bg-indigo-50/60 text-indigo-800 p-2 text-[10px] font-bold border-b border-dashed border-indigo-200">
               {slot.reservedArticleId?'수정 중인 기사 자리 · 재제출 대기':'빈 기사 영역 '+slot.slotId.replace('slot-','')}
@@ -193,10 +220,7 @@ export default function PersonalPageCanvas({articles,slots,photos,charts={},imag
               <div className="absolute bottom-1 right-2 bg-white/85 px-1 text-[10px] font-semibold text-stone-800">
                 {reporterNames[article.authorUid]} 기자
               </div>}
-            {item.articleId&&tooLong&&<span title="글이 넘칠 수 있습니다. 왼쪽 글자 크기를 조절하거나 수정 요청하세요."
-              className="absolute bottom-1 left-1 right-1 bg-amber-100 text-amber-900 text-[10px] p-1 text-center pointer-events-none">
-              원고 길이 확인 필요
-            </span>}
+            {border&&<span aria-hidden="true" className="pointer-events-none absolute inset-0 z-10" style={{boxShadow:'inset 0 0 0 2px '+border}}/>}
             {!disabled&&(['left','right','top','bottom'] as const).map(side=><div key={side}
               role="separator" tabIndex={0}
               aria-orientation={side==='left'||side==='right'?'vertical':'horizontal'}
@@ -223,6 +247,32 @@ export default function PersonalPageCanvas({articles,slots,photos,charts={},imag
         </div>}
       </div>
     </div>
+    {!!placed.length&&<div role="status" aria-live="polite" className="sticky bottom-0 z-20 rounded-xl border bg-white p-3 text-xs leading-relaxed shadow-sm">
+      {overflow.length>0&&<div className="text-rose-900">
+        <strong>인쇄할 때 잘리는 기사 {overflow.length}개</strong>
+        <div className="flex flex-wrap gap-2 my-1">{overflow.map(a=>
+          <button type="button" className="rounded border border-rose-300 bg-rose-50 px-2 py-1 font-bold break-all"
+            key={a.id} onClick={()=>onSelect(a.id)}>{a.title}</button>)}</div>
+        기사 칸을 넓히거나 글자 크기, 사진·설문 그래프의 크기를 줄여 보세요. 그래도 넘치면 기자에게 분량을 줄여 달라고 요청하세요.
+      </div>}
+      {failed.length>0&&<p className="text-amber-900">이미지를 열지 못했어요. 사진과 그래프를 다시 확인하세요. {failed.map(a=>a.title).join(' · ')}</p>}
+      {placed.some(a=>!values[a.id])?<p className="text-slate-700">{mediaReady?'인쇄 크기로 확인 중…':'첨부 자료를 모두 받아야 인쇄 크기를 확인할 수 있어요.'}</p>:
+        !overflow.length&&!failed.length&&<strong className="text-emerald-800">✓ 이 면의 기사 {placed.length}개가 모두 인쇄 칸에 들어갑니다.</strong>}
+    </div>}
+    {!disabled&&selectedId&&onMediaChange&&visuals.length>0&&<fieldset className="rounded-xl border p-3 bg-white space-y-2">
+      <legend className="px-1 font-bold text-xs">선택 기사 · 사진과 그래프 크기</legend>
+      {visuals.map(({key,name},index)=>{
+        const style=design.media?.[selectedId]?.[key];
+        const position=imagePositions[selectedId]?.find(p=>p.key===key);
+        const width=style?.width??position?.width??75;
+        return <label key={key} className="flex gap-2 items-center text-xs">
+          <span className="w-1/3 truncate" title={name}>{name}</span>
+          <input aria-label={name+' 너비'} type="range" className="min-w-0 flex-1" min={25} max={100} value={width}
+            onChange={e=>onMediaChange(selectedId,key,{width:Number(e.target.value),align:style?.align??position?.side??'left',order:style?.order??index})}/>
+          <span className="w-10 text-right">{width}%</span>
+        </label>;
+      })}
+    </fieldset>}
     <span role="status" aria-live="polite" className="sr-only">{keyboardNotice}</span>
   </section>;
 }

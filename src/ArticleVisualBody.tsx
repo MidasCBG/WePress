@@ -92,6 +92,7 @@ export default function ArticleVisualBody({
   );
   const [dragged,setDragged]=React.useState<string|null>(null);
   const [cutKey,setCutKey]=React.useState<string|null>(null);
+  const resizeRef=React.useRef<{key:string;startX:number;startWidth:number;containerWidth:number;position:ArticleImagePosition}|null>(null);
   // Plain-text articles should keep the original one-paragraph print model.
   // Wrapping every line in extra block elements can cause false clipping in
   // short newspaper slots despite the contents being unchanged.
@@ -134,7 +135,6 @@ export default function ArticleVisualBody({
     [revised[index],revised[destination]]=[revised[destination],revised[index]];
     revised.forEach((entry,position)=>onStyleChange(entry.key,{order:position}));
   };
-  const resizeRef=React.useRef<{key:string;startX:number;startWidth:number;containerWidth:number;position:ArticleImagePosition}|null>(null);
   const startResize=(event:React.PointerEvent<HTMLButtonElement>,item:typeof positioned[number])=>{
     if(!editable||!onPositionChange)return;
     event.stopPropagation();event.preventDefault();

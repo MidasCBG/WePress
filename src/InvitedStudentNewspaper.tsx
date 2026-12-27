@@ -112,21 +112,34 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   const [currentTime,setCurrentTime]=useState(Date.now());
   const isEditor=!!ctx&&assignment?.editorUid===ctx.uid;
   const attaching=photoBusy||imagePositionBusy;
+  const [loadedMedia,setLoadedMedia]=useState('');
+  const paperMembers=React.useMemo(()=>classmates.filter(c=>c.paperId===ctx?.paperId),[classmates,ctx?.paperId]);
   const [mediaWarning,setMediaWarning]=useState('');
   const mediaIds=workspaceMode==='EDITOR'&&accessReady&&codeVerified&&!revoked
     ?JSON.stringify(sharedPreview?.articles.map(article=>article.id).sort()||[]):'[]';
   useEffect(()=>{
+    setLoadedMedia('');
     setAllCharts({});setAllPhotos({});setAllImagePositions({});setMediaWarning('');
     const ids:string[]=JSON.parse(mediaIds);
     if(!ctx||!ids.length)return;
     const stops:Array<()=>void>=[];
-    const failed=()=>setMediaWarning('사진이나 설문을 불러오지 못했어요. 연결을 확인한 뒤 지면을 다시 열어 주세요.');
+    const received=new Set<string>();
+    let disposed=false;
+    const failed=()=>!disposed&&setMediaWarning('사진이나 설문을 불러오지 못했어요. 연결을 확인한 뒤 지면을 다시 열어 주세요.');
     const root=['teachers',ctx.link.teacherUid,'newspapers',ctx.paperId] as const;
     for(let i=0;i<ids.length;i+=30){
       const batch=ids.slice(i,i+30);
       const watch=<T,>(path:string,extract:(d:Record<string,any>)=>T,
         set:React.Dispatch<React.SetStateAction<Record<string,T>>>)=>
-        onSnapshot(query(collection(ctx.db,...root,path),where(documentId(),'in',batch)),snap=>{
+        onSnapshot(query(collection(ctx.db,...root,path),where(documentId(),'in',batch)),{includeMetadataChanges:true},snap=>{
+          if(disposed)return;
+          if(snap.metadata.fromCache||snap.metadata.hasPendingWrites){
+            received.delete(path+'-'+i);
+            setLoadedMedia('');
+            return;
+          }
+          received.add(path+'-'+i);
+          if(received.size===3*Math.ceil(ids.length/30))setLoadedMedia(mediaIds);
           const latest=Object.fromEntries(snap.docs.map(d=>[d.id,extract(d.data())]));
           set(old=>{
             const next={...old};
@@ -138,7 +151,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
         watch('articleCharts',d=>Array.isArray(d.charts)?d.charts:[],setAllCharts),
         watch('articleMedia',d=>Array.isArray(d.items)?d.items:[],setAllImagePositions));
     }
-    return ()=>stops.forEach(stop=>stop());
+    return ()=>{disposed=true;stops.forEach(stop=>stop());};
   },[ctx,mediaIds,connectionEpoch]);
   useEffect(()=>{
     if(!ctx||!accessReady||revoked)return;
@@ -913,7 +926,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
           </div>}
           {!revoked&&<InvitedStudentSharedPreview preview={sharingView} charts={allCharts} photos={allPhotos} imagePositions={allImagePositions} published={published}/>}
           {ctx&&isEditor&&submitted&&!revoked&&
-            <InvitedStudentEditor ctx={ctx} preview={sharedPreview} committed={committedView} charts={allCharts} photos={allPhotos} imagePositions={allImagePositions} publicationRequested={publicationRequested}
+            <InvitedStudentEditor ctx={ctx} classmates={paperMembers} mediaReady={loadedMedia===mediaIds&&!mediaWarning&&deviceOnline&&!connectionIssue} preview={sharedPreview} committed={committedView} charts={allCharts} photos={allPhotos} imagePositions={allImagePositions} publicationRequested={publicationRequested}
               disabled={busy||editorBusy||published||publicationRequested||revoked||!deviceOnline||!!connectionIssue}
               onReturnToArticle={returnEditorArticle} onRegisterReturn={registerEditorReturn}/>}
 

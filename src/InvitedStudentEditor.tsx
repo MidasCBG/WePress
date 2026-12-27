@@ -24,8 +24,9 @@ import {useEditorialHistory} from './lib/useEditorialHistory';
 import type {ArticleFormatting} from './lib/personalDesign';
 import {readEditorDraft,writeEditorDraft,clearEditorDraft,type EditorDraft} from './lib/personalEditorDraft';
 
-export default function InvitedStudentEditor({ctx,preview,committed,disabled,charts={},photos={},imagePositions={},publicationRequested=false,onReturnToArticle,onRegisterReturn}:{
+export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,preview,committed,disabled,charts={},photos={},imagePositions={},publicationRequested=false,onReturnToArticle,onRegisterReturn}:{
   ctx:StudentPersonalContext;preview:SharedPreview|null;
+  mediaReady?:boolean;classmates?:Array<{uid:string;name:string}>;
   committed:EditorCommittedDesign|null;disabled:boolean;charts?:Record<string,ArticleChart[]>;photos?:Record<string,string>;imagePositions?:Record<string,ArticleImagePosition[]>;publicationRequested?:boolean;
   onReturnToArticle?:()=>Promise<boolean>;onRegisterReturn?:(callback:(()=>Promise<void>)|null)=>void;
 }){
@@ -135,9 +136,12 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
     setNotice('이 기기에 남은 이전 지면 작업본을 정리했습니다.');
   };
 
-  const articles:EditorialArticle[]=(preview?.articles||[]).map(a=>({
-    ...a,authorUid:'',submitted:true,updatedAtToken:null
-  }));
+  const articles=useMemo<EditorialArticle[]>(()=>(preview?.articles||[]).map(a=>({
+    ...a,authorUid:a.id,submitted:true,updatedAtToken:null
+  })),[preview]);
+  const reporterNames=useMemo(()=>Object.fromEntries((preview?.articles||[]).map(a=>
+    [a.id,a.authorName||classmates?.find(student=>student.uid===a.id)?.name||'']
+  )),[preview,classmates]);
   const maxPage=Math.max(1,...slots.map(slot=>slot.page||1));
   const addPage=()=>{
     if(!started||disabled||busy||maxPage>=3)return;
@@ -404,7 +408,7 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
           onClick={()=>changeHeader('logoDataUrl','')}
           className="border rounded px-2 py-1 text-xs">신문 마크 삭제</button>}
         {selected&&slots.some(s=>s.articleId===selected)&&<label className="block text-xs font-bold">
-          선택 기사 글자 크기 {design.fonts[selected]||11}px
+          선택 기사 인쇄 글자 크기 {design.fonts[selected]||11}pt
           <input type="range" min="8" max="18" value={design.fonts[selected]||11}
             disabled={!started||busy||disabled} onChange={e=>changeFont(selected,Number(e.target.value))}
             className="w-full"/>
@@ -482,7 +486,7 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
         <div className="max-h-[75vh] overflow-auto rounded-lg border border-slate-200 bg-slate-100 p-2"
           aria-label="편집장 신문 지면 확대 보기">
           <div style={{zoom:zoom/100}}>
-        <PersonalPageCanvas articles={articles} slots={slots} photos={photos} charts={charts} imagePositions={imagePositions} design={design} page={currentPage} onMediaChange={changeMedia}
+        <PersonalPageCanvas articles={articles} reporterNames={reporterNames} mediaReady={mediaReady} slots={slots} photos={photos} charts={charts} imagePositions={imagePositions} design={design} page={currentPage} onMediaChange={changeMedia}
           onMastheadHeightChange={height=>changeHeader('headerHeightPct',height)}
           selected={selected} onSelect={setSelected} onChange={changeSlots}
           disabled={!started||busy||disabled}/>
@@ -496,6 +500,8 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
           draggable={started&&!disabled} onDragStart={e=>e.dataTransfer.setData('application/x-wepress-article',article.id)}>
           <p className="font-bold text-xs">{article.title}</p>
           <p className="text-[11px] text-slate-500 line-clamp-2">{article.content.slice(0,140)}</p>
+          <p className="text-[11px] text-slate-700">{mediaReady?
+            '사진 '+(Number(!!photos[article.id])+(charts[article.id]||[]).filter(v=>v.id==='photo-2').length)+'장 · 설문 그래프 '+(charts[article.id]||[]).filter(v=>v.id!=='photo-2').length+'개':'첨부 확인 중'}</p>
           <button type="button" className="my-1 block w-full rounded-lg bg-indigo-50 px-2 py-2 text-xs font-bold text-indigo-900 hover:bg-indigo-100"
             onClick={()=>setReading(article.id)}>원문 전체 보기 · {article.content.length.toLocaleString()}자</button>
           <button type="button" disabled={!started||busy||disabled}

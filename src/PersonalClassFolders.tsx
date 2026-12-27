@@ -6,8 +6,8 @@ import { connectTeacherFirestore, listClassFolders, addClassFolder, type ClassFo
 import type { FirebaseConnection } from './lib/firebaseProvisioning';
 
 const tips: Record<string,string> = {
-  project:'Firebase 프로젝트는 교사 개인 데이터 저장 공간의 최상위 단위입니다. 학년마다 새로 만들 필요가 없습니다.',
-  firestore:'Firestore는 신문사 설정, 기사, 편집 상태 같은 정보를 저장하는 데이터베이스입니다.',
+  project:'선생님 계정으로 만든 학급 신문 저장 공간을 Firebase 프로젝트라고 부릅니다. 학년마다 새로 만들 필요가 없습니다.',
+  firestore:'Firestore는 학생이 보낸 기사와 편집장이 꾸민 지면을 기록해 두는 곳입니다.',
   folders:'학급 보관함은 학년도·학급 기준으로 하나만 만들면 됩니다. 같은 보관함에서 여러 회차의 신문사를 별도로 발간할 수 있으며, 기존 발간본은 유지됩니다.',
   drive:'Google Drive는 연결 설정을 다른 기기에서 복원하고 완성본·백업 파일을 보관하는 용도입니다.',
 };

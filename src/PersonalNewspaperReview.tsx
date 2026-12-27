@@ -24,7 +24,7 @@ import {preparePrintableNewspaper} from './lib/personalPrint';
 import {readyForOutput,inspectRenderedNewspaper,printOverflowMessage,type PrintOverflowReport} from './lib/personalPrintPreflight';
 import {defaultDesign,compressMastheadLogo,validateDesign,type NewspaperDesign} from './lib/personalDesign';
 import {type NewspaperSlot,createNewspaperSlots,migrateToSlots,slotArticles,assignArticle,vacateSlot,restoreReserved,resizeSlotEdge,validateSlots} from './lib/personalSlots';
-import {snapLayout,placeArticle,removeArticle,fontSizeForArticle,estimateOverflow} from './lib/personalMagneticLayout';
+import {snapLayout,placeArticle,removeArticle,fontSizeForArticle} from './lib/personalMagneticLayout';
 import {buildSharedPreview} from './lib/personalSharedPreview';
 import {readTeacherLayoutDraft,writeTeacherLayoutDraft,clearTeacherLayoutDraft,
   teacherDraftFilename,type TeacherLayoutDraft,type TeacherDraftIdentity}
@@ -768,7 +768,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
             </button>)}
         </div>
         <div className="max-w-4xl mx-auto">
-          <PersonalPageCanvas articles={data.articles} slots={slots} page={currentPage}
+          <PersonalPageCanvas mediaReady={mediaReady&&!incoming} articles={data.articles} slots={slots} page={currentPage}
             photos={photos} charts={charts} imagePositions={imagePositions} reporterNames={reporterNames}
             disabled={true} onChange={()=>{}} selected={null} onSelect={()=>{}}
             design={design||defaultDesign(data.title)}/>
@@ -929,12 +929,6 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       </div>
     </div>}
     {error&&<p role="alert" className="p-3 text-xs rounded-lg bg-red-50 text-red-800">{error} 필요하면 새로고침 후 다시 확인해 주세요.</p>}
-    {printModel&&printModel.possibleOverflowIds.length>0&&<p role="status"
-      className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
-      지면 인쇄 주의: {printModel.possibleOverflowIds.length}개 기사는 현재 칸보다 내용이 길 수 있습니다.
-      기사 크기·글자 크기를 조정하거나 원고를 줄인 뒤 [배치 저장]을 눌러 주세요.
-      이 검사는 예상치이므로 PDF 저장 후 실제 지면에서 글자가 잘리지 않았는지 확인해야 합니다.
-    </p>}
     {printModel&&!printModel.stories.length&&<p className="text-xs text-slate-600">신문 지면을 인쇄하려면 기사를 배치하고 저장해 주세요.</p>}
     {printReport&&(printReport.mastheadOverflow||printReport.articleIds.length>0)&&
       <p role="alert" className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs text-rose-900">
@@ -1028,13 +1022,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
                 value={fontSizeForArticle(design.fonts,selectedArticle)}
                 onChange={e=>updateFont(selectedArticle,Number(e.target.value))}
                 className="w-full"/>
-              <span className="text-[11px]">{fontSizeForArticle(design.fonts,selectedArticle)}px</span>
-              {(()=>{const article=data.articles.find(a=>a.id===selectedArticle);
-                const placement=items.find(a=>a.articleId===selectedArticle);
-                return article&&placement&&estimateOverflow(article.content,placement.height,
-                  placement.width,fontSizeForArticle(design.fonts,selectedArticle))
-                  ?<p className="text-[11px] text-amber-800">본문이 넘칠 수 있습니다. 폰트 크기를 줄이거나 오른쪽 기사에서 수정 요청을 보내세요.</p>
-                  :null;})()}
+              <span className="text-[11px]">{fontSizeForArticle(design.fonts,selectedArticle)}pt</span>
             </div>}
           </>}
           <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-3 space-y-2">
@@ -1088,7 +1076,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
           <div className="overflow-auto max-h-[75vh] rounded-lg border border-slate-200 bg-slate-100 p-2"
             aria-label="신문 편집 지면 확대 보기">
             <div style={{zoom:zoom/100}}>
-          <PersonalPageCanvas articles={data.articles} slots={slots} page={currentPage}
+          <PersonalPageCanvas mediaReady={mediaReady&&!incoming} articles={data.articles} slots={slots} page={currentPage}
             photos={photos} charts={charts} imagePositions={imagePositions} reporterNames={reporterNames} design={design||defaultDesign(data.title)} onMediaChange={updateMedia}
             onMastheadHeightChange={height=>updateMasthead('headerHeightPct',height)}
             onChange={setSlotPlacement} selected={selectedArticle} onSelect={setSelectedArticle}
