@@ -1,0 +1,55 @@
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {buildSharedPreview} from '../src/lib/personalSharedPreview';
+import {defaultDesign} from '../src/lib/personalDesign';
+import {articleTextRuns,toggleArticleInlineStyle} from '../src/lib/articleInlineFormatting';
+import {SECOND_PHOTO,surveyImage,updateAttachments} from '../src/lib/personalArticleCharts';
+import ManuscriptReader from '../src/ManuscriptReader';
+
+const design=defaultDesign('우리 반 신문');
+const story=(length:number,id='reporter')=>({
+  id,authorUid:id,submitted:true,title:'취재 기사',subtitle:'부제목',updatedAtToken:null,
+  content:'한'.repeat(length-4)+'\n끝문장',teacherFeedback:'비공개 의견'
+});
+for(const length of [1499,1500,1501,5000,10000,100000]){
+  test('preserves full manuscript and last phrase styling at '+length,()=>{
+    const article=story(length);
+    const preview=buildSharedPreview([article,{...story(1800,'other'),submitted:false}],[],design);
+    assert.equal(preview.articles.length,1);
+    const [copy]=preview.articles;
+    assert.equal(copy.content,article.content);
+    assert.equal('teacherFeedback' in copy,false);
+    const marks=toggleArticleInlineStyle(copy.content,[],'끝문장',1,'bold');
+    const last=articleTextRuns(copy.content,marks).at(-1);
+    assert.equal(last?.end,length);
+    assert.equal(last?.text,'끝문장');
+    assert.equal(last?.style?.bold,true);
+  });
+}
+
+test('full text reader includes both photos, both graphs and final sentence',()=>{
+  const jpeg='data:image/jpeg;base64,AAAA';
+  const chart=()=>surveyImage('우리 반 설문','data:image/png;base64,AAAA');
+  const photo={id:SECOND_PHOTO,title:'사진 2',imageData:jpeg};
+  let extras=updateAttachments([],photo.id,photo);
+  for(const graph of [chart(),chart()])extras=updateAttachments(extras,graph.id,graph);
+  const third=chart();
+  assert.throws(()=>updateAttachments(extras,third.id,third),/두 개/);
+  const [article]=buildSharedPreview([story(100000)],[],design).articles;
+  const html=renderToStaticMarkup(<ManuscriptReader article={article} photo={jpeg}
+    extras={extras} positions={[]} onClose={()=>{}}/>);
+  assert.equal(html.match(/<img\b/g)?.length,4);
+  assert.ok(html.includes('한'.repeat(99996)));
+  assert.match(html,/끝문장/);
+  assert.equal(updateAttachments(extras,photo.id,photo).length,3);
+  assert.equal(updateAttachments(extras,photo.id,null).length,2);
+});
+
+test('oversize issues fail explicitly and never shorten the source',()=>{
+  const articles=['one','two','three'].map(id=>story(100000,id));
+  assert.throws(()=>buildSharedPreview(articles,[],design),/용량/);
+  assert.equal(articles[2].content.length,100000);
+  assert.throws(()=>buildSharedPreview(Array.from({length:37},(_,i)=>story(100,String(i))),[],design),/36/);
+});

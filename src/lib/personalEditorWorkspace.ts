@@ -8,7 +8,7 @@ import {
   doc,runTransaction,serverTimestamp,Timestamp,
 } from 'firebase/firestore';
 import type {StudentPersonalContext} from './personalStudent';
-import {type NewspaperSlot,validateSlots} from './personalSlots';
+import {type NewspaperSlot,validateSlots,slotArticles} from './personalSlots';
 import {type NewspaperDesign,validateDesign,defaultDesign} from './personalDesign';
 import type {SharedPreview} from './personalSharedPreview';
 
@@ -142,7 +142,7 @@ export async function commitEditorDesign(
     if(!assignment.exists()||assignment.data().editorUid!==ctx.uid)
       throw Error('현재 편집장 권한이 없습니다.');
     if(!paper.exists()||paper.data().status==='PUBLISHED'||
-       paper.data().editorPreview?.baseVersion!==baseVersion)
+       paper.data().editorPreview?.baseVersion!==baseVersion||paper.data().sharePreview!==true)
       throw Error('교사가 신문을 갱신했습니다. 최신 신문을 불러와 다시 편집해 주세요.');
     const revision=current.exists()?Number(current.data().revision||0):0;
     if(revision!==expectedRevision)
@@ -204,7 +204,7 @@ export function normalizeSharedView(preview:SharedPreview,view:EditorCommittedDe
     const {slots,design}=cleanCommittedDesign(preview,view.slots,view.design);
     return {...preview,masthead:design.masthead,fonts:design.fonts,media:design.media||{},
       faces:design.faces||{},ink:design.ink||{},proofs:design.proofs||{},articleStyles:design.articleStyles||{},inlineMarks:design.inlineMarks||{},
-      articles:preview.articles,
+      articles:preview.articles,items:slotArticles(slots),
       slots:slots.map(({slotId,articleId,x,y,width,height,page})=>({
         slotId,articleId,x,y,width,height,...(page&&page>1?{page}:{})
       }))};

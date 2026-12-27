@@ -99,6 +99,13 @@ export default function ArticleVisualBody({
     return <p className={printMode?'wepress-print-copy':'whitespace-pre-wrap break-words'}>{renderText(0,body.length)}</p>;
   }
   const parts=paragraphs(body);
+  // Compute paragraph offsets once, including each separating newline.
+  let offset=0;
+  const starts=parts.map(part=>{
+    const start=offset;
+    offset+=part.length+1;
+    return start;
+  });
   const positioned=visuals.map((item,index)=>{
     const saved=positions[item.key]||defaultImagePosition(item.key,body);
     const at=Math.max(0,Math.min(parts.length,saved.afterParagraph));
@@ -328,7 +335,7 @@ export default function ArticleVisualBody({
         ? <EditableArticleParagraph key={'edit-'+at} index={at} value={parts[at]||''}
             onEdit={editParagraph} onSplit={splitParagraph} onMerge={mergeParagraph}
             onCaret={index=>onCaretParagraph?.(index)}/>
-        : <p className="whitespace-pre-wrap break-words min-h-[1em]">{parts[at]?renderText(parts.slice(0,at).reduce((sum,p)=>sum+p.length+1,0),parts.slice(0,at).reduce((sum,p)=>sum+p.length+1,0)+parts[at].length):'\u00a0'}</p>)}
+        : <p className="whitespace-pre-wrap break-words min-h-[1em]">{parts[at]?renderText(starts[at],starts[at]+parts[at].length):'\u00a0'}</p>)}
     </React.Fragment>;
   };
   return <div className="flow-root min-w-0" aria-label="본문 및 기자가 지정한 이미지 위치">

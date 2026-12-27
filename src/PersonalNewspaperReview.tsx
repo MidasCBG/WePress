@@ -8,8 +8,7 @@ import {connectTeacherFirestore,type PersonalNewspaper} from './lib/personalFire
 import {getFirebaseConnection} from './lib/firebaseProvisioning';
 import {listStudentInvitations,revokeStudentInvitation,type TeacherInvitationRecord} from './lib/personalInvitations';
 import type {ArticleChart} from './lib/personalArticleCharts';
-import {listTeacherArticleCharts} from './lib/personalArticleCharts';
-import {listTeacherImagePositions,type ArticleImagePosition} from './lib/articleImagePositions';
+import type {ArticleImagePosition} from './lib/articleImagePositions';
 import PersonalPageCanvas from './PersonalPageCanvas';
 import ArticleVisualBody from './ArticleVisualBody';
 import {mapPositions} from './lib/articleImagePositions';
@@ -22,7 +21,7 @@ import {designForPlacedArticles} from './lib/editorLayoutDesign';
 import type {ArticleFormatting} from './lib/personalDesign';
 import PersonalPrintablePage,{personalPrintableCss,PAPER_DIMENSIONS,PAPER_EXPORT_DPI,type NewspaperPaperSize} from './PersonalPrintablePage';
 import {preparePrintableNewspaper} from './lib/personalPrint';
-import {inspectRenderedNewspaper,printOverflowMessage,type PrintOverflowReport} from './lib/personalPrintPreflight';
+import {readyForOutput,inspectRenderedNewspaper,printOverflowMessage,type PrintOverflowReport} from './lib/personalPrintPreflight';
 import {defaultDesign,compressMastheadLogo,validateDesign,type NewspaperDesign} from './lib/personalDesign';
 import {type NewspaperSlot,createNewspaperSlots,migrateToSlots,slotArticles,assignArticle,vacateSlot,restoreReserved,resizeSlotEdge,validateSlots} from './lib/personalSlots';
 import {snapLayout,placeArticle,removeArticle,fontSizeForArticle,estimateOverflow} from './lib/personalMagneticLayout';
@@ -32,9 +31,8 @@ import {readTeacherLayoutDraft,writeTeacherLayoutDraft,clearTeacherLayoutDraft,
   from './lib/classroomRecovery';
 import ClassroomConnectivityBanner from './ClassroomConnectivityBanner';
 import {type EditorAssignment,type EditorCommittedDesign,normalizeSharedView,editingIsActive} from './lib/personalEditorWorkspace';
-import {listTeacherArticlePhotos} from './lib/personalPhotos';
 import {
-  loadEditorialSnapshot,saveEditorialLayout,publishEditorial,initialLayout,correctEditorialArticle,requestArticleRevision,
+  editorialArticle,loadEditorialSnapshot,saveEditorialLayout,publishEditorial,initialLayout,correctEditorialArticle,requestArticleRevision,
   duplicateEditorialArticle,deleteDuplicatedEditorialArticle,
   type EditorialSnapshot,type PaperLayoutItem,
 } from './lib/personalEditorial';
@@ -118,13 +116,10 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     setBusy(true);setError('');
     try{
       const ctx=await connect();
-      const [snapshot,access,invitationList,photoList,chartList,positionList,publicDoc]=await Promise.all([
+      const [snapshot,access,invitationList,publicDoc]=await Promise.all([
         loadEditorialSnapshot(ctx,paper.id),
         getDocs(collection(ctx.db,'teachers',ctx.uid,'studentAccess')),
         listStudentInvitations(ctx,paper.id),
-        listTeacherArticlePhotos(ctx,paper.id),
-        listTeacherArticleCharts(ctx,paper.id),
-        listTeacherImagePositions(ctx,paper.id),
         getDoc(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paper.id)),
       ]);
       // Only the first teacher review initializes a student editor workspace.
@@ -176,9 +171,6 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         }catch{/* Older invitation-only newspapers may not have a classroom roster. */}
       }
       setReporterNames(names);
-      setPhotos(Object.fromEntries(photoList.map(photo=>[photo.articleId,photo.dataUrl])));
-      setCharts(chartList);
-      setImagePositions(positionList);
       setEditingId(null);setFeedbackId(null);
       setSessions(access.docs.filter(d=>d.data().newspaperId===paper.id)
         .map(d=>({uid:d.id,active:d.data().active===true,role:String(d.data().role||'WRITER')})));
@@ -186,31 +178,57 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     finally{setBusy(false);}
   },[paper.id,connect,teacherDraftIdentity]);
   useEffect(()=>{void refresh();},[refresh]);
+  const [incoming,setIncoming]=useState<EditorialSnapshot['articles']|null>(null);
+  const [mediaReady,setMediaReady]=useState(false);
+  const [retryStream,setRetryStream]=useState(0);
   useEffect(()=>{
     let stopped=false;
-    const unsubscribe:Array<()=>void>=[];
-    (async()=>{
-      try{
-        const ctx=await connect();
+    const stops:Array<()=>void>=[];
+    setIncoming(null);setMediaReady(false);
+    setPhotos({});setCharts({});setImagePositions({});
+    void connect().then(ctx=>{
+      if(stopped)return;
+      const ref=doc(ctx.db,'teachers',ctx.uid,'newspapers',paper.id);
+      let initial=true;
+      let failed=false;
+      const loaded=new Set<string>();
+      const fail=()=>{
         if(stopped)return;
-        const sources=[
-          doc(ctx.db,'teachers',ctx.uid,'newspapers',paper.id),
-          collection(ctx.db,'teachers',ctx.uid,'newspapers',paper.id,'articles'),
-          collection(ctx.db,'teachers',ctx.uid,'newspapers',paper.id,'articleImages')
-        ];
-        sources.forEach(source=>{
-          let initial=true;
-          unsubscribe.push(onSnapshot(source,()=>{
-            if(initial){initial=false;return;}
-            if(!stopped)setRemoteUpdate(true);
-          },()=>{if(!stopped)setRemoteUpdate(true);}));
-        });
-      }catch{
-        // Initial connection errors are presented by refresh().
-      }
-    })();
-    return ()=>{stopped=true;unsubscribe.forEach(stop=>stop());};
-  },[connect,paper.id]);
+        failed=true;setMediaReady(false);
+        setError('최신 원고와 사진을 확인하지 못했어요. 연결을 확인하고 새로고침을 눌러 주세요.');
+      };
+      const ready=(name:string)=>{
+        loaded.add(name);
+        if(!failed&&loaded.size===4)setMediaReady(true);
+      };
+      stops.push(
+        onSnapshot(ref,snap=>{
+          if(!initial&&!snap.metadata.hasPendingWrites)setRemoteUpdate(true);
+          initial=false;
+        },fail),
+        onSnapshot(collection(ref,'articles'),{includeMetadataChanges:true},snap=>{
+          if(snap.metadata.fromCache||snap.metadata.hasPendingWrites)return;
+          setIncoming(snap.docs.map(editorialArticle));ready('articles');
+        },fail),
+        onSnapshot(collection(ref,'articleImages'),{includeMetadataChanges:true},snap=>{
+          if(snap.metadata.fromCache)return;
+          setPhotos(Object.fromEntries(snap.docs.map(d=>[d.id,d.data().dataUrl||''])));
+          ready('photos');
+        },fail),
+        onSnapshot(collection(ref,'articleCharts'),{includeMetadataChanges:true},snap=>{
+          if(snap.metadata.fromCache)return;
+          setCharts(Object.fromEntries(snap.docs.map(d=>[d.id,d.data().charts||[]])));
+          ready('charts');
+        },fail),
+        onSnapshot(collection(ref,'articleMedia'),{includeMetadataChanges:true},snap=>{
+          if(snap.metadata.fromCache)return;
+          setImagePositions(Object.fromEntries(snap.docs.map(d=>[d.id,d.data().items||[]])));
+          ready('positions');
+        },fail)
+      );
+    }).catch(()=>{if(!stopped)setError('신문사 연결을 확인하세요.');});
+    return ()=>{stopped=true;stops.forEach(stop=>stop());};
+  },[connect,paper.id,retryStream]);
 
   useEffect(()=>{
     let stops:Array<()=>void>=[];
@@ -227,11 +245,6 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         onSnapshot(doc(ctx.db,'teachers',ctx.uid,'publicationRequests',paper.id),snapshot=>{
           setPublicationRequest(snapshot.exists()?snapshot.data() as {editorUid:string;baseVersion:number;revision:number}:null);
         }),
-        onSnapshot(collection(ctx.db,'teachers',ctx.uid,'newspapers',paper.id,'articleMedia'),snapshot=>{
-          setImagePositions(Object.fromEntries(snapshot.docs.map(record=>[
-            record.id,Array.isArray(record.data().items)?record.data().items as ArticleImagePosition[]:[]
-          ])));
-        },error=>setError('기자 이미지 위치 동기화 실패: '+error.message)),
       ];
     }).catch(()=>{});
     return ()=>{stopped=true;stops.forEach(stop=>stop());};
@@ -251,26 +264,27 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         faces:merged.faces||{},ink:merged.ink||{},proofs:merged.proofs||{},
         articleStyles:merged.articleStyles||{},inlineMarks:merged.inlineMarks||{}};
       const ctx=await connect();
-      await saveEditorialLayout(ctx,paper.id,slotArticles(updatedSlots),data.version,updatedDesign,updatedSlots);
+      const updatedItems=slotArticles(updatedSlots);
+      await saveEditorialLayout(ctx,paper.id,updatedItems,data.version,updatedDesign,updatedSlots,
+        sharing?buildSharedPreview(data.articles,updatedItems,updatedDesign,updatedSlots,data.version,reporterNames):undefined);
       await refresh();
       showToast('학생 편집장의 저장본을 공식 신문에 적용했습니다.','success');
     }catch(e:any){setError(e?.message||'편집장 저장본 적용에 실패했습니다.');}
     finally{setBusy(false);}
   };
 
-  const toggleShare=async()=>{
-    if(!data||!design||shareBusy||remoteUpdate||changed)return;
+  const toggleShare=async(enabled:boolean)=>{
+    if(!data||!design||shareBusy||busy||remoteUpdate||changed||(enabled&&outputBlocked))return;
     setShareBusy(true);setError('');
     try{
       const ctx=await connect();
-      const enabled=!sharing;
       await updateDoc(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paper.id),{
         sharePreview:enabled,
         editorPreview:enabled?buildSharedPreview(data.articles,items,design,slots,data.version,reporterNames):null,
         previewUpdatedAt:serverTimestamp()
       });
       setSharing(enabled);
-      showToast(enabled?'학생들에게 신문 지면 미리보기를 공유합니다.':'지면 미리보기 공유를 종료했습니다.','success');
+      showToast(enabled?'제출한 기사의 원문을 모둠에 보냈어요.':'지면 공유를 종료했습니다.','success');
     }catch(e:any){setError(e.message||'공유 설정에 실패했습니다.');}
     finally{setShareBusy(false);}
   };
@@ -338,15 +352,8 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       const ctx=await connect();
       const cleanDesign=designForPlacedArticles(design||data.design,items);
       if(!slots.length)throw Error('신문 지면 영역 수를 먼저 설정해 주세요.');
-      const version=await saveEditorialLayout(ctx,paper.id,items,data.version,cleanDesign,slots);
-      if(sharing){
-        try{
-          await updateDoc(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paper.id),{
-            editorPreview:buildSharedPreview(data.articles,items,cleanDesign,slots,version,reporterNames),
-            previewUpdatedAt:serverTimestamp()
-          });
-        }catch{setError('신문 지면은 저장됐으나 친구들 미리보기 갱신에 실패했습니다. 공유를 확인해 주세요.');}
-      }
+      const version=await saveEditorialLayout(ctx,paper.id,items,data.version,cleanDesign,slots,
+        sharing?buildSharedPreview(data.articles,items,cleanDesign,slots,data.version,reporterNames):undefined);
       setDesign(cleanDesign);
       setData({...data,items,slots,design:cleanDesign,status:'EDITING',version});
       history.reset({slots,design:cleanDesign});
@@ -358,12 +365,19 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   };
   const publish=async()=>{
     if(!data)return;
+    if(outputBlocked||changed)return;
     if(studentEditor&&!publicationRequest){setError('편집장 학생이 저장 및 공유 후 발간 요청을 보내야 합니다.');return;}
+    if(studentDesign&&publicationRequest&&studentDesign.baseVersion===data.version){
+      setError('편집장 저장본을 공식 신문에 적용한 뒤 최종 지면을 확인하세요.');return;
+    }
     if(!window.confirm('배치된 기사를 최종 발간하시겠습니까? 발간 후 학생 원고 수정이 차단됩니다.'))return;
     setBusy(true);setError('');
     try{
       const ctx=await connect();
-      await publishEditorial(ctx,paper.id,data.version);
+      await publishEditorial(ctx,paper.id,data.version,{
+        articles:data.articles,request:publicationRequest,
+        preview:sharing?buildSharedPreview(data.articles,items,data.design,slots,data.version,reporterNames):undefined
+      });
       setData({...data,status:'PUBLISHED',version:data.version+1});
       showToast('신문 발간이 완료되었으며 학생 원고 수정이 차단됩니다.','success');
     }catch(e:any){setError(e.message||'발간에 실패했습니다.');}
@@ -478,14 +492,9 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         setPrintReport(null);
       });
       if(mode==='page'){
-        if(document.fonts?.ready)await document.fonts.ready;
         const root=document.getElementById('wepress-personal-print');
         if(!root)throw Error('인쇄용 지면을 표시하지 못했습니다.');
-        await Promise.all(Array.from(root.querySelectorAll('img')).map(image=>
-          image.decode?.().catch(()=>{})||Promise.resolve()
-        ));
-        await new Promise<void>(resolve=>requestAnimationFrame(()=>
-          requestAnimationFrame(()=>resolve())));
+        await readyForOutput(root);
         const report=inspectRenderedNewspaper(root);
         setPrintReport(report);
         flushSync(()=>setMeasuringPrint(false));
@@ -513,15 +522,10 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         setExportingImage(true);
         setPrintReport(null);
       });
-      if(document.fonts?.ready)await document.fonts.ready;
       const root=document.getElementById('wepress-personal-print');
       const sheet=root?.querySelector<HTMLElement>('.wepress-print-sheet[data-sheet-page="'+currentPage+'"]');
       if(!root||!sheet)throw Error('신문 지면을 이미지로 변환할 수 없습니다.');
-      await Promise.all(Array.from(root.querySelectorAll('img')).map(image=>
-        image.decode?.().catch(()=>{})||Promise.resolve()
-      ));
-      await new Promise<void>(resolve=>requestAnimationFrame(()=>
-        requestAnimationFrame(()=>resolve())));
+      await readyForOutput(root);
       const report=inspectRenderedNewspaper(root);
       setPrintReport(report);
       if(report.mastheadOverflow||report.articleIds.length){
@@ -559,14 +563,9 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         setExportingImage(true);
         setPrintReport(null);
       });
-      if(document.fonts?.ready)await document.fonts.ready;
       const root=document.getElementById('wepress-personal-print');
       if(!root)throw Error('신문 인쇄 지면을 찾지 못했습니다.');
-      await Promise.all(Array.from(root.querySelectorAll('img')).map(image=>
-        image.decode?.().catch(()=>{})||Promise.resolve()
-      ));
-      await new Promise<void>(resolve=>requestAnimationFrame(()=>
-        requestAnimationFrame(()=>resolve())));
+      await readyForOutput(root);
       const report=inspectRenderedNewspaper(root);
       setPrintReport(report);
       if((report.mastheadOverflow||report.articleIds.length)&&
@@ -617,13 +616,10 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     // Render exactly the same A4/A3 printable sheet used for local image export.
     flushSync(()=>{setPrintMode('page');setMeasuringPrint(true);setExportingImage(true);});
     try{
-      if(document.fonts?.ready)await document.fonts.ready;
       const root=document.getElementById('wepress-personal-print');
       const sheets=root?Array.from(root.querySelectorAll<HTMLElement>('.wepress-print-sheet')):[];
       if(!root||!sheets.length)throw Error('인쇄용 지면을 찾지 못했습니다.');
-      await Promise.all(Array.from(root.querySelectorAll('img')).map(img=>
-        img.decode?.().catch(()=>{})||Promise.resolve()));
-      await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+      await readyForOutput(root);
       const report=inspectRenderedNewspaper(root);
       if((report.mastheadOverflow||report.articleIds.length)&&
         !window.confirm(printOverflowMessage(report)+'\\n\\nDrive 발간본 이미지에도 같은 잘림 현상이 발생할 수 있습니다. 그래도 저장하시겠습니까?'))return;
@@ -665,11 +661,18 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     showToast('Google Drive 보관 파일을 다운로드했습니다.','success');
   });
 
+  const outputBlocked=!mediaReady||remoteUpdate||!!incoming||shareBusy;
   const submitted=data?.articles.filter(a=>a.submitted)||[];
   const changed=!!data&&(JSON.stringify(items)!==JSON.stringify(data.items)||
     JSON.stringify(slots)!==JSON.stringify(data.slots)||
     JSON.stringify(design)!==JSON.stringify(data.design));
-  // Stage 4: browser-only recovery is only for changed teacher layout.
+  // Keep edits in progress intact. Apply the latest article list without reloading
+  // the entire roster, layout and every attachment on each reporter autosave.
+  useEffect(()=>{
+    if(!incoming||!data||busy||changed||editingId||feedbackId||shareBusy||printBusy||driveBusy)return;
+    setData(previous=>previous?{...previous,articles:incoming}:previous);
+    setIncoming(null);
+  },[incoming,data,busy,changed,editingId,feedbackId,shareBusy,printBusy,driveBusy]);
   // No Firestore writes, and a new server version always blocks automatic restoration.
   useEffect(()=>{
     if(!changed||!data||!design||!teacherDraftIdentity||data.status==='PUBLISHED')return;
@@ -801,15 +804,15 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={busy} onClick={()=>void refresh()} className="rounded-lg border px-3 py-2 text-xs font-bold flex items-center gap-1">
+        <button type="button" disabled={busy||changed} onClick={()=>{if(!mediaReady)setRetryStream(n=>n+1);void refresh();}} className="rounded-lg border px-3 py-2 text-xs font-bold flex items-center gap-1">
           <RefreshCcw className="w-4 h-4"/> 새로고침
         </button>
-        <button type="button" disabled={!data||busy||shareBusy||remoteUpdate||changed}
-          onClick={()=>void toggleShare()}
-          className={'rounded-lg border px-3 py-2 text-xs font-bold '+
-            (sharing?'border-emerald-300 bg-emerald-50 text-emerald-900':'border-indigo-200')}>
-          {sharing?'친구들과 공유 중 · 종료':'친구들과 지면 공유'}
+        <button type="button" disabled={!data||!mediaReady||busy||shareBusy||remoteUpdate||changed||!submitted.length||!!incoming}
+          onClick={()=>void toggleShare(true)} className="rounded-lg bg-indigo-900 text-white px-3 py-2 text-xs font-bold disabled:opacity-50">
+          {shareBusy?'처리 중…':'제출 원고 모둠에 보내기'}
         </button>
+        {sharing&&<button type="button" disabled={busy||shareBusy||remoteUpdate||changed}
+          onClick={()=>void toggleShare(false)} className="rounded-lg border px-3 py-2 text-xs">공유 종료</button>}
         <button type="button" onClick={onClose} className="wp-secondary">닫기</button>
       </div>
     </div>
@@ -855,37 +858,37 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
             <option value="A3">A3 · 297×420mm</option>
           </select>
         </label>
-        <button type="button" disabled={!data||busy||changed||remoteUpdate||printBusy||!printModel?.stories.length}
+        <button type="button" disabled={outputBlocked||!data||busy||changed||printBusy||!printModel?.stories.length}
           onClick={()=>void requestPrint('page')}
           className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold flex items-center gap-1 disabled:opacity-40">
           <Printer className="w-4 h-4"/> 신문 지면 인쇄·PDF
         </button>
-        <button type="button" disabled={!data||busy||changed||remoteUpdate||printBusy||!printModel?.stories.length}
+        <button type="button" disabled={outputBlocked||!data||busy||changed||printBusy||!printModel?.stories.length}
           onClick={()=>void saveAllPagesPdf()}
           className="rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-900 disabled:opacity-40">
           전체 {Math.max(1,...(data?.slots||[]).map(slot=>slot.page||1))}면 PDF 한 파일로 저장
         </button>
-        <button type="button" disabled={!data||busy||changed||remoteUpdate||printBusy||!printModel?.stories.length}
+        <button type="button" disabled={outputBlocked||!data||busy||changed||printBusy||!printModel?.stories.length}
           onClick={()=>void savePageImage('jpg')}
           className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold disabled:opacity-40">
           {currentPage}면 JPG 저장
         </button>
-        <button type="button" disabled={!data||busy||changed||remoteUpdate||printBusy||!printModel?.stories.length}
+        <button type="button" disabled={outputBlocked||!data||busy||changed||printBusy||!printModel?.stories.length}
           onClick={()=>void savePageImage('png')}
           className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold disabled:opacity-40">
           {currentPage}면 PNG 저장
         </button>
-        <button type="button" disabled={!data||busy||changed||remoteUpdate||printBusy||!printArticles.length}
+        <button type="button" disabled={outputBlocked||!data||busy||changed||printBusy||!printArticles.length}
           onClick={()=>void requestPrint('articles')}
           className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold flex items-center gap-1 disabled:opacity-40">
           원고 모음 인쇄
         </button>
-        <button type="button" disabled={!data||busy||driveBusy||printBusy||changed||remoteUpdate}
+        <button type="button" disabled={outputBlocked||!data||busy||driveBusy||printBusy||changed}
           onClick={saveEditableArchive} className="rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-950 px-3 py-2 text-xs font-bold disabled:opacity-40">
           Drive 편집본 저장
         </button>
         {data?.status==='PUBLISHED'&&<button type="button"
-          disabled={busy||driveBusy||printBusy||changed||remoteUpdate||!printModel?.stories.length}
+          disabled={outputBlocked||busy||driveBusy||printBusy||changed||!printModel?.stories.length}
           onClick={savePublicationArchive}
           className="rounded-lg bg-emerald-800 px-3 py-2 text-xs text-white font-bold disabled:opacity-40">
           Drive 발간본+편집본 저장
@@ -915,7 +918,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
             <button type="button" disabled={driveBusy} onClick={()=>downloadDriveArchive(file)}
               className="rounded-lg border px-3 py-1.5 text-xs font-bold disabled:opacity-40">파일 다운로드</button>
             {file.appProperties?.wepressType==='editable'&&data?.status!=='PUBLISHED'&&
-              <button type="button" disabled={driveBusy||busy||changed||remoteUpdate}
+              <button type="button" disabled={outputBlocked||driveBusy||busy||changed}
                 onClick={()=>restoreDriveLayout(file)}
                 className="rounded-lg bg-indigo-900 px-3 py-1.5 text-white text-xs font-bold disabled:opacity-40">
                 지면 배치·디자인 복원
@@ -938,7 +941,8 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         실제 A4 인쇄 레이아웃 검사: {printOverflowMessage(printReport)}
         글자와 사진이 잘리지 않도록 크기나 원고를 조정하고 저장해 주세요.
       </p>}
-    {sharing&&<p className="rounded-lg bg-emerald-50 text-emerald-900 p-3 text-xs">초대받은 학생에게 현재 지면의 제목·배치·기사 본문 미리보기가 실시간으로 공유됩니다. 개인정보와 교사용 메모는 공유하지 않습니다. 교사는 [배치 저장]을 누른 후 최신 지면을 공유하고, 학생 편집장은 [저장 및 공유]를 누를 때 한 번에 갱신합니다.</p>}
+    {sharing&&<p role="status" className="rounded-lg bg-emerald-50 text-emerald-900 p-3 text-xs">모둠에 지면을 공유하고 있어요. 새 기사나 수정본이 도착하면 [제출 원고 모둠에 보내기]를 누르세요. 예전에 1,500자까지만 공유된 원고도 다시 보내면 끝까지 읽을 수 있어요.</p>}
+    {!mediaReady&&<p role="status" className="text-xs text-amber-900">원고와 첨부 자료가 모두 연결되면 인쇄와 저장을 할 수 있어요.</p>}
     {remoteUpdate&&<div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 border border-amber-200 p-3">
       <p className="text-xs font-semibold text-amber-900">신문사 또는 학생 원고가 다른 화면에서 변경되었습니다. 작업을 저장하기 전 최신 자료를 확인하세요.</p>
       <button type="button" disabled={busy} onClick={()=>{
@@ -1168,7 +1172,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
           배치 저장
         </button>
         <button type="button" onClick={publish}
-          disabled={busy||changed||data.status==='PUBLISHED'||items.length===0||(!!studentEditor&&!publicationRequest)}
+          disabled={outputBlocked||busy||changed||data.status==='PUBLISHED'||items.length===0||(!!studentEditor&&!publicationRequest)}
           className="rounded-lg bg-stone-900 text-amber-300 px-4 py-2 text-xs font-bold disabled:opacity-40 flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4"/> 교사 최종 발간
         </button>

@@ -73,11 +73,8 @@ function newspaperRef(ctx:TeacherFirestore,paperId:string){
   return doc(ctx.db,'teachers',ctx.uid,'newspapers',paperId);
 }
 
-export async function loadEditorialSnapshot(ctx:TeacherFirestore,paperId:string):Promise<EditorialSnapshot>{
-  const paper=await getDocFromServer(newspaperRef(ctx,paperId));
-  if(!paper.exists())throw Error('신문사를 찾을 수 없습니다.');
-  const records=await getDocsFromServer(collection(ctx.db,'teachers',ctx.uid,'newspapers',paperId,'articles'));
-  const articles=records.docs.map(a=>{
+import type {SharedPreview} from './personalSharedPreview';
+export function editorialArticle(a:{id:string;data:()=>Record<string,any>}):EditorialArticle{
     const value=a.data();
     return {
       id:a.id,
@@ -92,7 +89,13 @@ export async function loadEditorialSnapshot(ctx:TeacherFirestore,paperId:string)
       copiedFromArticleId:value.teacherCopy===true&&typeof value.copiedFromArticleId==='string'?value.copiedFromArticleId:undefined,
       updatedAtToken:articleTimestampToken(value.updatedAt),
     };
-  });
+}
+
+export async function loadEditorialSnapshot(ctx:TeacherFirestore,paperId:string):Promise<EditorialSnapshot>{
+  const paper=await getDocFromServer(newspaperRef(ctx,paperId));
+  if(!paper.exists())throw Error('신문사를 찾을 수 없습니다.');
+  const records=await getDocsFromServer(collection(ctx.db,'teachers',ctx.uid,'newspapers',paperId,'articles'));
+  const articles=records.docs.map(editorialArticle);
   const value=paper.data();
   return {
     paperId,title:String(value.title||'신문사'),
@@ -108,7 +111,7 @@ export async function loadEditorialSnapshot(ctx:TeacherFirestore,paperId:string)
 /** Only the teacher can modify a layout; this transaction rejects stale versions. */
 export async function saveEditorialLayout(
   ctx:TeacherFirestore,paperId:string,items:PaperLayoutItem[],expectedVersion:number,
-  design?:NewspaperDesign,slots?:NewspaperSlot[],
+  design?:NewspaperDesign,slots?:NewspaperSlot[],preview?:SharedPreview,
 ):Promise<number>{
   const ref=newspaperRef(ctx,paperId);
   return runTransaction(ctx.db,async tx=>{
@@ -134,8 +137,9 @@ export async function saveEditorialLayout(
       updatedAt:serverTimestamp()});
     tx.set(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paperId),{
       title:String(current.title||'신문사'),status:'EDITING',
+      ...(preview?{sharePreview:true,editorPreview:{...preview,baseVersion:version+1},previewUpdatedAt:serverTimestamp()}:{}),
       updatedAt:serverTimestamp(),
-    },{merge:true});
+    },preview?{mergeFields:['title','status','updatedAt','sharePreview','editorPreview','previewUpdatedAt']}:{merge:true});
     return version+1;
   });
 }
@@ -143,6 +147,7 @@ export async function saveEditorialLayout(
 /** Publish only after the editor's exact version is confirmed, never silently. */
 export async function publishEditorial(
   ctx:TeacherFirestore,paperId:string,expectedVersion:number,
+  reviewed?:{articles:EditorialArticle[];request:{editorUid:string;baseVersion:number;revision:number}|null;preview?:SharedPreview},
 ):Promise<void>{
   const ref=newspaperRef(ctx,paperId);
   const requestRef=doc(ctx.db,'teachers',ctx.uid,'publicationRequests',paperId);
@@ -163,17 +168,31 @@ export async function publishEditorial(
       throw Error('비어 있는 신문 영역에 기사를 넣은 뒤 발간해 주세요.');
     if(!Array.isArray(data.layoutItems)||data.layoutItems.length===0)
       throw Error('최종 발간 전 기사 한 개 이상을 지면에 배치해야 합니다.');
+    if(assignment.exists()){
+      const delivery=request.data()!;
+      const view=await tx.get(doc(ctx.db,'teachers',ctx.uid,'editorViews',paperId));
+      const fields=['editorUid','revision','baseVersion'] as const;
+      if(!view.exists()||delivery.editorUid!==assignment.data().editorUid||
+        fields.some(key=>delivery[key]!==view.data()![key]||
+          (reviewed&&delivery[key]!==reviewed.request?.[key])))
+        throw Error('편집장이 보낸 지면이 변경되었습니다. 최신 지면을 다시 검토해 주세요.');
+    }
     const ids=data.layoutItems.map((item:PaperLayoutItem)=>item.articleId);
     const refs=ids.map((id:string)=>doc(ctx.db,'teachers',ctx.uid,'newspapers',paperId,'articles',id));
     const snapshot=await Promise.all(refs.map(articleRef=>tx.get(articleRef)));
     if(snapshot.some(article=>!article.exists() || article.data().submitted!==true))
       throw Error('지면에 배치된 원고 중 아직 제출하지 않은 기사가 있습니다.');
+    if(reviewed&&snapshot.some(article=>{
+      const expected=reviewed.articles.find(a=>a.id===article.id);
+      return !expected||expected.updatedAtToken!==articleTimestampToken(article.data()?.updatedAt);
+    }))throw Error('검토 후 바뀐 기사가 있습니다. 최신 원고를 확인한 뒤 발간하세요.');
     tx.update(ref,{status:'PUBLISHED',version:version+1,
       publishedAt:serverTimestamp(),updatedAt:serverTimestamp()});
     tx.set(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paperId),{
       title:String(data.title||'신문사'),status:'PUBLISHED',
+      ...(reviewed?.preview?{editorPreview:{...reviewed.preview,baseVersion:version+1},previewUpdatedAt:serverTimestamp()}:{}),
       updatedAt:serverTimestamp(),
-    },{merge:true});
+    },reviewed?.preview?{mergeFields:['title','status','updatedAt','editorPreview','previewUpdatedAt']}:{merge:true});
   });
 }
 

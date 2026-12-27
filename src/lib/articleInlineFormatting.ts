@@ -18,7 +18,7 @@ export type ArticleTextRun={
 };
 export const MAX_INLINE_MARKS=24;
 export const MAX_INLINE_ANCHOR_CHARS=120;
-export const MAX_INLINE_ARTICLE_CHARS=1500;
+export const MAX_INLINE_ARTICLE_CHARS=100000;
 
 const styleKeys:InlineStyleKey[]=['bold','italic','underline'];
 const nonempty=(mark:ArticleInlineMark)=>styleKeys.some(key=>mark[key]===true)||!!mark.fontFace||mark.sizePct!==undefined;
@@ -99,7 +99,7 @@ export function inlineMatchRange(body:string,phrase:string,occurrence=1):{start:
     if(at<0)throw Error('기사 본문에서 지정한 구절을 찾을 수 없습니다.');
     if(index===occurrence){
       if(at+text.length>MAX_INLINE_ARTICLE_CHARS)
-        throw Error('부분 서식은 본문 앞 1,500자까지 적용할 수 있습니다.');
+        throw Error('본문은 100,000자까지 지원합니다.');
       return {start:at,end:at+text.length};
     }
     cursor=at+text.length;

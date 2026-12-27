@@ -38,21 +38,23 @@ export default function NewspaperEditToolbar({
       </select>
       <button type="button" title="확대" aria-label="지면 확대" onClick={()=>onZoom(LIMIT(zoom+10))}
         disabled={zoom>=200} className={active('zoomin',false)+' disabled:opacity-40'}><ZoomIn size={16}/></button>
+      <button type="button" onClick={()=>onZoom(100)} className={active('reset',zoom===100)}
+        aria-label="확대 비율 100%로 되돌리기" title="지면을 원래 크기로 보기">원래 크기</button>
     </div>
     {selectedTitle&&onFormat&&<div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2" aria-label="선택 기사 서식">
       <span className="mr-2 max-w-[160px] truncate text-xs font-semibold text-indigo-900" title={selectedTitle}>선택: {selectedTitle}</span>
-      <button type="button" aria-label="글자 굵게" aria-pressed={!!formatting.bold}
+      <button type="button" title="글자 굵게" aria-label="글자 굵게" aria-pressed={!!formatting.bold}
         onClick={()=>onFormat({bold:!formatting.bold})} disabled={disabled}
         className={active('bold',!!formatting.bold)+' disabled:opacity-40'}><Bold size={16}/></button>
-      <button type="button" aria-label="기울임" aria-pressed={!!formatting.italic}
+      <button type="button" title="기울임" aria-label="기울임" aria-pressed={!!formatting.italic}
         onClick={()=>onFormat({italic:!formatting.italic})} disabled={disabled}
         className={active('italic',!!formatting.italic)+' disabled:opacity-40'}><Italic size={16}/></button>
-      <button type="button" aria-label="밑줄" aria-pressed={!!formatting.underline}
+      <button type="button" title="밑줄" aria-label="밑줄" aria-pressed={!!formatting.underline}
         onClick={()=>onFormat({underline:!formatting.underline})} disabled={disabled}
         className={active('underline',!!formatting.underline)+' disabled:opacity-40'}><Underline size={16}/></button>
       <span className="mx-1 h-6 border-l border-slate-200" aria-hidden="true"/>
       {([['left',AlignLeft,'왼쪽 정렬'],['center',AlignCenter,'가운데 정렬'],['right',AlignRight,'오른쪽 정렬']] as const)
-        .map(([value,Icon,label])=><button key={value} type="button" aria-label={label}
+        .map(([value,Icon,label])=><button key={value} type="button" aria-label={label} title={label}
           aria-pressed={(formatting.align||'left')===value} onClick={()=>onFormat({align:value})}
           disabled={disabled}
           className={active('alignment',(formatting.align||'left')===value)+' disabled:opacity-40'}>

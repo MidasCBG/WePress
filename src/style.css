@@ -97,3 +97,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .wp-summary > div:nth-child(n+3) { border-top:1px solid var(--wp-border); }
   .wp-workspace button { min-height:40px; }
 }
+.wp-workspace :is(button, select, input, textarea):focus-visible {
+  outline: 3px solid #4f46e5;
+  outline-offset: 3px;
+}

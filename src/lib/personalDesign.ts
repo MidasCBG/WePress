@@ -152,7 +152,7 @@ export function validateDesign(raw:NewspaperDesign,allowedIds:Set<string>):Newsp
         throw Error('기사별 이미지 설정을 확인해 주세요.');
       const safe:Record<string,MediaPlacement>={};
       for(const [key,placement] of Object.entries(items)){
-        if(!/^(photo|chart-[A-Za-z0-9_-]{1,80})$/.test(key)||
+        if(!/^(photo|photo-2|chart-[A-Za-z0-9_-]{1,80})$/.test(key)||
           !placement||!Number.isInteger(placement.width)||
           placement.width<25||placement.width>100||
           !['left','right'].includes(placement.align)||

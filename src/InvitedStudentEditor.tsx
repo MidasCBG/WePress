@@ -1,3 +1,4 @@
+import ManuscriptReader from './ManuscriptReader';
 import React,{useEffect,useMemo,useState} from 'react';
 import type {StudentPersonalContext} from './lib/personalStudent';
 import type {ArticleChart} from './lib/personalArticleCharts';
@@ -28,6 +29,7 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
   committed:EditorCommittedDesign|null;disabled:boolean;charts?:Record<string,ArticleChart[]>;photos?:Record<string,string>;imagePositions?:Record<string,ArticleImagePosition[]>;publicationRequested?:boolean;
   onReturnToArticle?:()=>Promise<boolean>;onRegisterReturn?:(callback:(()=>Promise<void>)|null)=>void;
 }){
+  const [reading,setReading]=useState<string|null>(null);
   const [started,setStarted]=useState(false);
   const [slots,setSlots]=useState<NewspaperSlot[]>([]);
   const [design,setDesign]=useState<NewspaperDesign|null>(null);
@@ -63,8 +65,12 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
   };
   const preparedPreview=preview?{...preview,slots:preview.slots?.length?preview.slots:createNewspaperSlots(4)}:null;
   const current=preparedPreview?normalizeSharedView(preparedPreview,committed):null;
-  const baseVersion=preview?.baseVersion||0;
-  const committedRevision=committed?.baseVersion===baseVersion?committed.revision:0;
+  // Don't silently advance the revision token underneath a local draft.
+  const [editingBase,setEditingBase]=useState<{version:number;revision:number}|null>(null);
+  const baseVersion=(started?editingBase?.version:preview?.baseVersion)||0;
+  const committedRevision=(started?editingBase?.revision:committed?.revision)||0;
+  const outdated=started&&((preview?.baseVersion||0)!==baseVersion||
+    (committed?.revision||0)!==committedRevision);
   const draftIdentity=useMemo(()=>({
     projectId:ctx.link.projectId,teacherUid:ctx.link.teacherUid,
     paperId:ctx.paperId,editorUid:ctx.uid,
@@ -203,6 +209,7 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
     setBusy(true);setError('');setNotice('');
     try{
       await beginEditorSession(ctx);
+      setEditingBase({version:baseVersion,revision:committedRevision});
       setStarted(true);
       setNotice('편집 중입니다. 변경한 내용은 [저장 및 공유]를 누르기 전까지 다른 친구들에게 보이지 않습니다.');
     }catch(e:any){setError(e?.message||'신문 편집을 시작하지 못했습니다.');}
@@ -217,8 +224,8 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
     }
     setBusy(true);setError('');setNotice('');
     try{
-      const revision=committed?.baseVersion===preview.baseVersion?committed.revision:0;
-      await commitEditorDesign(ctx,preparedPreview,slots,design,preparedPreview.baseVersion||1,revision);
+      if(outdated)throw Error('다른 화면에서 지면이 바뀌었습니다. 최신 지면을 확인하세요.');
+      await commitEditorDesign(ctx,preparedPreview,slots,design,baseVersion,committedRevision);
       setStarted(false);setDirty(false);
       history.reset({slots,design});
       clearEditorDraft(draftIdentity);setRecoverable(null);setDraftWarning('');
@@ -296,6 +303,9 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
       if(key==='z'&&!event.shiftKey){event.preventDefault();undoLocal();}
       else if(key==='y'||(key==='z'&&event.shiftKey)){event.preventDefault();redoLocal();}
     }}>
+    {reading&&articles.filter(a=>a.id===reading).map(a=>
+      <ManuscriptReader key={a.id} article={a} onClose={()=>setReading(null)}
+        photo={photos[a.id]} extras={charts[a.id]||[]} positions={imagePositions[a.id]||[]}/>)}
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div><span className="wp-role">학생 편집장</span><h2 className="font-bold text-lg text-indigo-950">신문 디자인</h2></div>
       {onReturnToArticle&&<button type="button" disabled={disabled||busy||publicationRequested}
@@ -304,7 +314,7 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
         저장하고 내 기사 수정
       </button>}
       {!started?
-        <button type="button" disabled={disabled||busy}
+        <button type="button" disabled={disabled||busy||!preparedPreview?.baseVersion||publicationRequested}
           onClick={()=>void start()} className="rounded-lg bg-indigo-900 text-white px-4 py-2 text-sm font-bold disabled:opacity-40">
           편집 시작
         </button>:
@@ -323,8 +333,9 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
       </span>}
     </div>
     <p className="text-xs text-indigo-950">
-      {started?'드래그·경계선·글자 크기 조절은 이 화면에만 적용됩니다. 마지막에 [저장 및 공유]를 한 번 눌러 친구들과 공유하세요.':
-        '편집을 시작하면 친구들에게 편집 중 상태가 표시됩니다. 최종 저장 전까지 친구들은 마지막 저장본을 봅니다.'}
+      {started?'기사 제목을 선택해 배치하세요. 모서리를 끌어 크기를 조절한 뒤 [저장 및 공유]를 누르세요.':
+        '편집 시작 → 저장 및 공유 → 선생님께 발간 요청 순으로 진행하세요. 친구들은 마지막 저장본을 봅니다.'}
+      {outdated&&!busy&&<span role="alert" className="block text-rose-800">다른 화면에서 지면이 변경됐어요. 최신 지면을 확인하세요.</span>}
     </p>
     {!preparedPreview?.baseVersion&&<p className="text-xs text-amber-900">편집장 권한은 등록돼 있습니다. 교사가 신문 지면을 한 번 공유하면 [편집 시작]을 눌러 바로 편집할 수 있습니다.</p>}
     {error&&<p role="alert" className="text-sm text-rose-900">{error}</p>}
@@ -344,7 +355,7 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
     </div>}
     {draftWarning&&<p role="alert" className="text-xs text-amber-900">{draftWarning}</p>}
 
-    {design&&preview?.slots?.length?<div className="grid grid-cols-1 xl:grid-cols-[190px_minmax(0,1fr)_180px] gap-3 items-start">
+    {design&&preparedPreview?.slots?.length?<div className="grid grid-cols-1 xl:grid-cols-[190px_minmax(0,1fr)_180px] gap-3 items-start">
       <aside className="rounded-xl bg-white border p-3 space-y-3">
         <h3 className="text-xs font-extrabold">왼쪽 · 디자인 도구</h3>
         {([
@@ -479,12 +490,14 @@ export default function InvitedStudentEditor({ctx,preview,committed,disabled,cha
         </div>
       </div>
       <aside className="bg-white border rounded-xl p-3 space-y-3">
-        <h3 className="text-xs font-extrabold">오른쪽 · 제출 기사</h3>
-        <p className="text-[11px] text-slate-500">기사 제목을 잡아 신문 위로 옮길 수 있습니다.</p>
+        <h3 className="text-xs font-extrabold">제출 기사</h3>
+        <p className="text-[11px] text-slate-500">원문은 끝까지 읽을 수 있어요. 인쇄할 때는 지면 칸에 맞게 배치하세요.</p>
         {articles.map(article=><div key={article.id} className="border rounded-lg p-2 space-y-1"
           draggable={started&&!disabled} onDragStart={e=>e.dataTransfer.setData('application/x-wepress-article',article.id)}>
           <p className="font-bold text-xs">{article.title}</p>
-          <p className="text-[11px] text-slate-500 line-clamp-2">{article.content}</p>
+          <p className="text-[11px] text-slate-500 line-clamp-2">{article.content.slice(0,140)}</p>
+          <button type="button" className="my-1 block w-full rounded-lg bg-indigo-50 px-2 py-2 text-xs font-bold text-indigo-900 hover:bg-indigo-100"
+            onClick={()=>setReading(article.id)}>원문 전체 보기 · {article.content.length.toLocaleString()}자</button>
           <button type="button" disabled={!started||busy||disabled}
             onClick={()=>toggle(article.id)}
             className="rounded border px-2 py-1 text-xs disabled:opacity-40">

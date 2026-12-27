@@ -13,7 +13,7 @@ export type ArticleImagePosition={
   side:'left'|'right';gap:number;width:number;
 };
 export type ArticleImagePositionMap=Record<string,ArticleImagePosition>;
-const idOk=(key:string)=>key==='photo'||/^chart-[a-zA-Z0-9_-]{1,80}$/.test(key);
+const idOk=(key:string)=>key==='photo'||key==='photo-2'||/^chart-[a-zA-Z0-9_-]{1,80}$/.test(key);
 export const paragraphs=(content:string)=>String(content||'').split('\n');
 export const defaultImagePosition=(key:string,body:string):ArticleImagePosition=>({
   key,afterParagraph:paragraphs(body).length,flow:'ROW',side:'left',gap:8,width:75
