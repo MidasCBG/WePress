@@ -101,6 +101,7 @@ export default function PersonalNewspapersPanel({
   const [busy,setBusy]=useState(false);
   const [joinCheckBusy,setJoinCheckBusy]=useState<string|null>(null);
   const [managementBusy,setManagementBusy]=useState<string|null>(null);
+  const [addingFolder,setAddingFolder]=useState(false);
   const [showArchived,setShowArchived]=useState(false);
   const [joinCheckResult,setJoinCheckResult]=useState<Record<string,string>>({});
   const [reviewPaper,setReviewPaper]=useState<PersonalNewspaper|null>(null);
@@ -484,9 +485,9 @@ export default function PersonalNewspapersPanel({
         {[['class','학급 보관함'],['firebase','수업용 Firebase'],['drive','Google Drive'],['usage','사용량 확인'],['end','학년말 자료 정리']].map(([id,title])=>
           <button type="button" key={id} aria-pressed={area===id} onClick={()=>settings(id)}>{title}</button>)}
       </div>}
-      {area==='class'&&!reviewPaper&&<details className="desk-card mb-3">
+      {area==='class'&&!reviewPaper&&<details className="desk-card mb-3" onToggle={e=>setAddingFolder(e.currentTarget.open)}>
         <summary className="cursor-pointer font-bold">학급 보관함 추가</summary>
-        {link&&<PersonalClassFolders connection={link} session={session} showToast={showToast} onFolderAdded={refresh}/>}
+        {addingFolder&&link&&<PersonalClassFolders connection={link} session={session} showToast={showToast} onFolderAdded={refresh}/>}
       </details>}
       {(area==='class'||area==='end')&&<>
       <section aria-label="전체 학급 보관함 관리" className="rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-4 space-y-3">

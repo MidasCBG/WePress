@@ -100,7 +100,7 @@ export default function App({onClassroomJoin}:{onClassroomJoin?:(entry:{schoolId
   // 전역 토스트 알림 메시지 (alert 대체)
   const [toast, setToast] = useState(null);
   const showToast = (message, type = 'info') => {
-    setToast({ message, type, id: Date.now() });
+    setToast(message ? { message, type, id: Date.now() } : null);
   };
 
   useEffect(() => {

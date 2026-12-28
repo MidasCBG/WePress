@@ -375,6 +375,21 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     }catch(e:any){setError(e.message||'저장하지 못했습니다.');}
     finally{setBusy(false);}
   };
+  const checkProof=async()=>{
+    if(outputBlocked||changed||printBusy||busy)return;
+    setPrintBusy(true);setError('');
+    try{
+      flushSync(()=>{setPrintMode('page');setMeasuringPrint(true);setPrintReport(null);});
+      const root=document.getElementById('wepress-personal-print');
+      if(!root)throw Error('인쇄용 지면을 표시하지 못했습니다.');
+      await readyForOutput(root);
+      if(!root.getClientRects().length)throw Error('발간 전 확인 화면에서 다시 검사하세요.');
+      const result=inspectRenderedNewspaper(root);
+      setPrintReport(result);
+      if(!result.mastheadOverflow&&!result.articleIds.length)showToast('현재 인쇄 지면에서 잘림이 발견되지 않았습니다.','success');
+    }catch(e:any){setError(e.message);}
+    finally{setMeasuringPrint(false);setPrintBusy(false);}
+  };
   const publish=async()=>{
     if(!data)return;
     if(outputBlocked||changed)return;
@@ -868,6 +883,11 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
           기기 작업본 정리</button>
       </div>
     </div>}
+    {mode==='proof'&&<div className="desk-banner">
+      <p>{changed?'지면을 저장한 뒤 잘림을 확인하세요.':'저장한 지면의 제목과 기사가 인쇄할 때 잘리는지 확인하세요.'}</p>
+      <button type="button" className="desk-action" disabled={!data||outputBlocked||busy||changed||printBusy||!items.length}
+        onClick={checkProof}>지면 잘림 검사</button>
+    </div>}
     {mode==='proof'&&<details className="wp-disclosure" open={output||data?.status==='PUBLISHED'}>
       <summary>인쇄 및 Drive 보관</summary>
       <div className="flex flex-wrap items-center gap-2 mt-3">
@@ -1186,7 +1206,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
           배치 저장
         </button>
         {mode==='proof'&&data.status!=='PUBLISHED'&&<button type="button" onClick={publish}
-          disabled={outputBlocked||busy||changed||data.status==='PUBLISHED'||items.length===0||(!!studentEditor&&!publicationRequest)}
+          disabled={outputBlocked||busy||printBusy||changed||items.length===0||(!!studentEditor&&!publicationRequest)}
           className="rounded-lg bg-stone-900 text-amber-300 px-4 py-2 text-xs font-bold disabled:opacity-40 flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4"/> 교사 최종 발간
         </button>}

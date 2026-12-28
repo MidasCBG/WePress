@@ -23,6 +23,19 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
   showToast:(message:string,kind:string)=>void;
 }){
   const [rosterReady,setRosterReady]=useState(false);
+  const [editorNames,setEditorNames]=useState<Record<string,string>>({});
+  const checkEditor=async(id:string)=>{
+    if(busy)return;
+    setBusy(true);
+    try{
+      const ctx=await connect();
+      const assignment=await getDoc(doc(ctx.db,'teachers',ctx.uid,'editorAssignments',id));
+      const uid=assignment.data()?.editorUid;
+      const editor=students.find(row=>row.uid===uid&&row.status==='APPROVED'&&row.accessPaperId===id);
+      setEditorNames(names=>({...names,[id]:editor?.name||(uid?'명단 확인 필요':'미정')}));
+    }catch{showToast('편집장 정보를 확인하지 못했습니다. 다시 시도해 주세요.','error');}
+    finally{setBusy(false);}
+  };
   const [filter,setFilter]=useState('all');
   const [students,setStudents]=useState<RosterRow[]>([]);
   const [preRows,setPreRows]=useState<RoomStudent[]>([]);
@@ -546,7 +559,9 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
         <div className="font-mono text-3xl font-black tracking-[0.18em] text-yellow-300 py-2 select-all" title="학생에게 안내할 4자리 신문사 코드">{paper.code}</div>
             <p className="mb-3 text-center text-xs text-stone-300">모둠 신문은 학생별 첫 배정일부터 30일간 입장할 수 있어요.</p>
           </>}
-          <div className="border-t border-stone-700 pt-3 flex flex-wrap gap-2 min-h-12">
+          <button type="button" className="mb-2 text-xs text-white underline" disabled={busy}
+        onClick={()=>void checkEditor(paper.id)}>{editorNames[paper.id]?'편집장 · '+editorNames[paper.id]+' (다시 확인)':'편집장 확인'}</button>
+      <div className="border-t border-stone-700 pt-3 flex flex-wrap gap-2 min-h-12">
             {members.length===0?<span className="text-sm text-stone-400">{paper.status==='PUBLISHED'?'':'코드를 입력한 학생이 여기에 나타납니다.'}</span>:members.map(row=>
               <span key={row.uid} className="flex items-center gap-2 bg-amber-300 text-stone-950 rounded-lg px-3 py-2 text-sm font-black">
                 {row.name}
