@@ -21,11 +21,11 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      # v1.5.1 production. Previous release for rollback: ff5c2582e5336e8d3eb2b244e19f420f7372970f.
+      # v1.6.0 production. Previous release for rollback: 3aa99d004361dfd2cdbc61736723a52e6dc369ce.
       - name: Check out the classroom release for the official site
         uses: actions/checkout@v4
         with:
-          ref: 3aa99d004361dfd2cdbc61736723a52e6dc369ce
+          ref: c6779b5f887f3bf50c5be8ec9c3f51f52f3208b2
           path: production-src
       # Keep the separate /WePress/test/ site on its existing release.
       - name: Check out classroom entry test version
@@ -87,7 +87,7 @@ jobs:
           stage="$(node -p "require('./stage-src/package.json').version")"
           test "$prod" = "$(cat production-src/VERSION)"
           test "$stage" = "$(cat stage-src/VERSION)"
-          test "$prod" = "1.5.1"
+          test "$prod" = "1.6.0"
           test "$stage" = "1.4.4"
           grep -R -F -q "$prod" production-src/dist/assets/
           grep -R -F -q "$stage" stage-src/dist/assets/
