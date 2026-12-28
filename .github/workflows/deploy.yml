@@ -21,11 +21,11 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      # v1.7.0 production. Previous release for rollback: bc04a7e8245b9ba54166c437d6b941f06d587fe8.
+      # v1.8.0 production. Previous release for rollback: 70e3a891bf1d1ac94fff20c0d12e30061e513c9c.
       - name: Check out the classroom release for the official site
         uses: actions/checkout@v4
         with:
-          ref: 70e3a891bf1d1ac94fff20c0d12e30061e513c9c
+          ref: fbd589328a8bdb29fdb981747bfed41c720a2126
           path: production-src
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -45,7 +45,7 @@ jobs:
           VITE_WEPRESS_DIRECTORY_AUTH_DOMAIN: ${{ vars.WEPRESS_DIRECTORY_AUTH_DOMAIN }}
         run: |
           npm run build
-          node --import tsx --test tests/personalPublicationDrive.test.ts tests/newsroom.test.tsx tests/storageRecovery.test.ts tests/teacherSetup.test.tsx
+          node --import tsx --test tests/personalPublicationDrive.test.ts tests/newsroom.test.tsx tests/storageRecovery.test.ts tests/teacherSetup.test.tsx tests/teacherDesk.test.tsx
           node --test tests/roadmapPhase1.test.mjs
           node --import tsx --test tests/roadmapPhase2.test.ts
           node --test tests/roadmapPhase2.ui.test.mjs
@@ -64,7 +64,7 @@ jobs:
         run: |
           prod="$(node -p "require('./package.json').version")"
           test "$prod" = "$(cat VERSION)"
-          test "$prod" = "1.7.0"
+          test "$prod" = "1.8.0"
           grep -R -F -q "$prod" dist/assets/
           test ! -e dist/test
       - name: Setup Pages
@@ -91,7 +91,7 @@ jobs:
             asset="$(printf '%s' "$html" | grep -oE 'src="/WePress/assets/[^"]+\.js"' | head -n 1 | cut -d '"' -f2 || true)"
             if [[ -n "$asset" ]]; then
               bundle="$(curl -fsSL --retry 2 "https://midascbg.github.io${asset}?verify=$check")" || true
-              if [[ "$bundle" == *"$expected"* ]]; then
+              if [[ "$bundle" == *"$expected"* && "$bundle" == *"학생 관리로 이동"* && "$bundle" == *"발간·보관"* && "$bundle" == *"지면 잘림 검사"* ]]; then
                 echo "Verified public WePress v$expected"
                 exit 0
               fi
