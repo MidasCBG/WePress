@@ -1,3 +1,4 @@
+import {storyForPage} from './storyEdit';
 import type {EditorialSnapshot,EditorialArticle,PaperLayoutItem} from './personalEditorial';
 import type {NewspaperSlot} from './personalSlots';
 import type {ArticleAppearance} from './articleAppearance';
@@ -38,7 +39,8 @@ export function preparePrintableNewspaper(
       slot.x<0||slot.y<0||slot.width<10||slot.height<10||
       slot.x+slot.width>100.01||slot.y+slot.height>100.01)
       throw Error('저장된 지면 좌표가 잘못되었습니다.');
-    const article=slot.articleId?submitted.get(slot.articleId):undefined;
+    const sourceStory=slot.articleId?submitted.get(slot.articleId):undefined;
+    const article=sourceStory?storyForPage(sourceStory,snapshot.design):undefined;
     if(!article){empty++;continue;}
     if(seen.has(article.id))throw Error('동일한 기사가 두 번 배치되었습니다.');
     seen.add(article.id);

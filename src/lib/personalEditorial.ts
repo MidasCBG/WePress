@@ -112,6 +112,7 @@ export async function loadEditorialSnapshot(ctx:TeacherFirestore,paperId:string)
 export async function saveEditorialLayout(
   ctx:TeacherFirestore,paperId:string,items:PaperLayoutItem[],expectedVersion:number,
   design?:NewspaperDesign,slots?:NewspaperSlot[],preview?:SharedPreview,
+  final?:{request:{editorUid:string;revision:number;baseVersion:number}|null;articles:EditorialArticle[]},
 ):Promise<number>{
   const ref=newspaperRef(ctx,paperId);
   return runTransaction(ctx.db,async tx=>{
@@ -121,11 +122,25 @@ export async function saveEditorialLayout(
     const version=Number(current.version||1);
     if(version!==expectedVersion)throw Error('신문이 다른 화면에서 변경되었습니다. 새로고침 후 다시 편집해 주세요.');
     if(current.status==='PUBLISHED')throw Error('이미 발간된 신문은 편집할 수 없습니다.');
+    if(!['WRITING','EDITING','REVISION'].includes(current.status))throw Error('읽기 전용 신문입니다.');
+    const status=final?'REVIEW':'EDITING';
+    if(final){
+      if(!preview||!items.length)throw Error('최종 저장할 기사를 먼저 지면에 배치하세요.');
+      const root=['teachers',ctx.uid] as const;
+      const [request,assignment,view]=await Promise.all(['publicationRequests','editorAssignments','editorViews'].map(path=>tx.get(doc(ctx.db,...root,path,paperId))));
+      if(assignment.exists()||request.exists()||final.request){
+        if(!final.request||!request.exists()||!view.exists()||assignment.data()?.editorUid!==final.request.editorUid||
+          (['editorUid','revision','baseVersion'] as const).some(k=>request.data()?.[k]!==final.request?.[k]||view.data()?.[k]!==final.request?.[k]))
+          throw Error('발간 요청이 바뀌었습니다. 다시 열어 확인하세요.');
+      }
+    }
     const ids=new Set<string>();
     const articleRefs=items.map(item=>doc(ctx.db,'teachers',ctx.uid,'newspapers',paperId,'articles',item.articleId));
     // Firestore web transactions read documents (not collection queries).
     const stored=await Promise.all(articleRefs.map(articleRef=>tx.get(articleRef)));
     stored.forEach((entry,index)=>{
+      if(final&&final.articles.find(a=>a.id===entry.id)?.updatedAtToken!==articleTimestampToken(entry.data()?.updatedAt))
+        throw Error('검토 중 원고가 변경되었습니다. 새로고침해 주세요.');
       if(entry.exists() && entry.data().submitted===true)ids.add(items[index].articleId);
     });
     const valid=validateLayout(items,ids);
@@ -133,13 +148,14 @@ export async function saveEditorialLayout(
     if(safeSlots&&JSON.stringify(slotArticles(safeSlots))!==JSON.stringify(valid))
       throw Error('신문 영역과 기사 배치가 서로 일치하지 않습니다.');
     const safeDesign=design?validateDesign({...design,fonts:Object.fromEntries(Object.entries(design.fonts).filter(([id])=>ids.has(id)))},ids):current.design||defaultDesign(String(current.title||'신문사'));
-    tx.update(ref,{layoutItems:valid,...(safeSlots?{slotLayouts:safeSlots}:{}),design:safeDesign,status:'EDITING',version:version+1,
+    tx.update(ref,{layoutItems:valid,...(safeSlots?{slotLayouts:safeSlots}:{}),design:safeDesign,status,version:version+1,
       updatedAt:serverTimestamp()});
+    tx.set(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paperId),{layoutVersion:version+1},{merge:true});
     tx.set(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paperId),{
-      title:String(current.title||'신문사'),status:'EDITING',
+      title:String(current.title||'신문사'),status,layoutVersion:version+1,
       ...(preview?{sharePreview:true,editorPreview:{...preview,baseVersion:version+1},previewUpdatedAt:serverTimestamp()}:{}),
       updatedAt:serverTimestamp(),
-    },preview?{mergeFields:['title','status','updatedAt','sharePreview','editorPreview','previewUpdatedAt']}:{merge:true});
+    },preview?{mergeFields:['title','status','layoutVersion','updatedAt','sharePreview','editorPreview','previewUpdatedAt']}:{merge:true});
     return version+1;
   });
 }
@@ -164,6 +180,7 @@ export async function publishEditorial(
     const data=snap.data(),version=Number(data.version||1);
     if(version!==expectedVersion)throw Error('편집 내용이 갱신되었습니다. 확인 후 다시 발간해 주세요.');
     if(data.status==='PUBLISHED')throw Error('이미 발간된 신문입니다.');
+    if(reviewed&&assignment.exists()&&data.status!=='REVIEW')throw Error('최종 저장하고 발간 전 확인을 거쳐 주세요.');
     if(isSlotModel(data.slotLayouts)&&data.slotLayouts.some((slot:NewspaperSlot)=>!slot.articleId))
       throw Error('비어 있는 신문 영역에 기사를 넣은 뒤 발간해 주세요.');
     if(!Array.isArray(data.layoutItems)||data.layoutItems.length===0)
@@ -236,6 +253,7 @@ export async function duplicateEditorialArticle(
     if(!paper.exists()||!original.exists())throw Error('신문사 또는 원본 기사를 찾지 못했습니다.');
     const record=paper.data(),version=Number(record.version||1);
     if(version!==expectedVersion)throw Error('다른 화면에서 신문이 변경되었습니다. 최신 목록을 불러와 주세요.');
+    if(record.status==='REVIEW')throw Error('최종 저장한 신문은 읽기 전용입니다.');
     if(record.status==='PUBLISHED')throw Error('발간된 신문의 기사는 복제할 수 없습니다.');
     if(original.data().submitted!==true)throw Error('제출을 완료한 기사만 복제할 수 있습니다.');
     if(articleTimestampToken(original.data().updatedAt)!==expectedArticleUpdatedAt)
@@ -250,6 +268,8 @@ export async function duplicateEditorialArticle(
       teacherCopy:true,copiedFromArticleId:sourceId,
       teacherEditedAt:serverTimestamp(),updatedAt:serverTimestamp()
     });
+    tx.set(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paperId),{layoutVersion:version+1},{merge:true});
+    tx.set(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paperId),{layoutVersion:version+1},{merge:true});
     tx.update(paperRef,{version:version+1,updatedAt:serverTimestamp()});
     return {articleId:cloneRef.id,version:version+1};
   });
@@ -271,6 +291,7 @@ export async function deleteDuplicatedEditorialArticle(
     if(!paper.exists()||!copy.exists())throw Error('신문사 또는 복제본을 찾지 못했습니다.');
     const state=paper.data(),version=Number(state.version||1);
     if(version!==expectedVersion)throw Error('신문이 변경되었습니다. 최신 지면을 다시 확인해 주세요.');
+    if(state.status==='REVIEW')throw Error('최종 저장한 신문은 읽기 전용입니다.');
     if(state.status==='PUBLISHED')throw Error('발간 후에는 복제본을 삭제할 수 없습니다.');
     if(copy.data().teacherCopy!==true)throw Error('학생의 원본 기사는 이 기능으로 삭제할 수 없습니다.');
     if(articleTimestampToken(copy.data().updatedAt)!==expectedArticleUpdatedAt)
@@ -307,6 +328,7 @@ export async function correctEditorialArticle(
     if(!paper.exists()||!article.exists())throw Error('신문사 또는 기사 자료를 찾을 수 없습니다.');
     const record=paper.data(),version=Number(record.version||1);
     if(version!==expectedVersion)throw Error('다른 화면에서 자료가 변경되었습니다. 새로고침 후 다시 수정해 주세요.');
+    if(record.status==='REVIEW')throw Error('최종 저장한 신문은 읽기 전용입니다.');
     if(record.status==='PUBLISHED')throw Error('최종 발간된 기사 내용은 변경할 수 없습니다.');
     if(articleTimestampToken(article.data().updatedAt)!==expectedArticleUpdatedAt)
       throw Error('학생이 그사이 기사를 수정했습니다. 최신 원고를 다시 불러와 확인해 주세요.');
@@ -314,6 +336,7 @@ export async function correctEditorialArticle(
       title:title.trim(),content,teacherEditedAt:serverTimestamp(),
       updatedAt:serverTimestamp(),
     });
+    tx.set(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paperId),{layoutVersion:version+1},{merge:true});
     tx.update(ref,{version:version+1,updatedAt:serverTimestamp()});
     return version+1;
   });
@@ -337,6 +360,7 @@ export async function requestArticleRevision(
     if(!paper.exists()||!article.exists())throw Error('신문사 또는 기사를 찾지 못했습니다.');
     const version=Number(paper.data().version||1);
     if(version!==expectedVersion)throw Error('신문 자료가 변경되었습니다. 새로고침 후 수정 요청을 보내 주세요.');
+    if(paper.data().status==='REVIEW')throw Error('최종 저장한 신문은 읽기 전용입니다.');
     if(paper.data().status==='PUBLISHED')throw Error('발간된 기사는 수정 요청을 보낼 수 없습니다.');
     if(articleTimestampToken(article.data().updatedAt)!==expectedArticleUpdatedAt)
       throw Error('학생이 그사이 원고를 변경했습니다. 최신 내용을 다시 확인한 뒤 요청해 주세요.');

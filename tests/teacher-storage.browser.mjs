@@ -10,7 +10,7 @@ const mocks={
   'firebaseFirestoreSetup.ts':{
     verifyPersonalGoogleAuthProvider:'return',
     preparePersonalFirestore:'return {}',
-    inspectPersonalFirestoreRules:"return {status:'current',version:13}"
+    inspectPersonalFirestoreRules:"return {status:'current',version:14}"
   },
   'personalFirestore.ts':{
     connectTeacherFirestore:"if(connection.projectId==='demo-old'&&location.search.includes('deleted'))throw Error('auth/api-key-not-valid.-please-pass-a-valid-api-key.');if(location.search.includes('offline'))throw Error('unavailable');return {}",
@@ -103,7 +103,7 @@ try{
     }else{
       await shown('확인 기록이 없습니다');
       await button('실제 규칙 확인').click();
-      await shown('최신 규칙 V13 확인이 완료');
+      await shown('최신 규칙 V14 확인이 완료');
       await hidden('보안 규칙 업데이트하기');
       await page.getByText('Firebase 변경·연결 해제',{exact:true}).click();
       page.once('dialog',d=>d.accept());

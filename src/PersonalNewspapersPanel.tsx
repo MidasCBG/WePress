@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw, Plus, Trash2 } from 'lucide-react';
-import {collection,query,where,getCountFromServer,doc,getDoc,updateDoc,serverTimestamp} from 'firebase/firestore';
+import {collection,onSnapshot,documentId,query,where,getCountFromServer,doc,getDoc,updateDoc,serverTimestamp} from 'firebase/firestore';
 import {loadEditorialSnapshot} from './lib/personalEditorial';
 import {createNewspaperSlots,migrateToSlots} from './lib/personalSlots';
 import {buildSharedPreview} from './lib/personalSharedPreview';
@@ -126,9 +126,10 @@ export default function PersonalNewspapersPanel({
   const openReview=(paper:PersonalNewspaper)=>{
     if(managementBusy||busy)return;
     if(reviewPaper){showToast('먼저 열어 둔 신문으로 돌아가 작업을 마치고 신문사 목록으로 나와 주세요.','info');return;}
-    setReviewTab(tab);choose(tab);window.scrollTo(0,0);
+    const target=requests.includes(paper.id)?'news':tab;
+    setReviewTab(target);choose(target);window.scrollTo(0,0);
     const path='#/teacher/review/'+paper.id;
-    if(window.location.hash!==path)window.history.pushState({wepressReview:paper.id,deskReview:tab},'',path);
+    if(window.location.hash!==path)window.history.pushState({wepressReview:paper.id,deskReview:target},'',path);
     setReviewPaper(paper);
   };
   const closeReview=()=>{
@@ -224,6 +225,25 @@ export default function PersonalNewspapersPanel({
   };
   const closed=folders.find(f=>f.id===selectedFolder)?.yearEndClosed;
   const selectedPapers=papers.filter(p=>!closed&&p.classFolderId===selectedFolder&&isActivePersonalNewspaper(p));
+  const [requests,setRequests]=useState<string[]>([]);
+  const requestIds=JSON.stringify(selectedPapers.filter(p=>p.status!=='PUBLISHED').map(p=>p.id).sort());
+  useEffect(()=>{
+    setRequests([]);
+    const ids:string[]=JSON.parse(requestIds);
+    if(!ids.length)return;
+    let active=true;const stops:Array<()=>void>=[];
+    const warn=()=>{if(active)showToast('발간 요청 연결을 확인해 주세요.','error');};
+    void connect().then(ctx=>{
+      if(!active||!ctx.db)return;
+      for(let start=0;start<ids.length;start+=30){
+        const batch=ids.slice(start,start+30);
+        stops.push(onSnapshot(query(collection(ctx.db,'teachers',ctx.uid,'publicationRequests'),where(documentId(),'in',batch)),snap=>{
+          if(active)setRequests(old=>[...old.filter(id=>!batch.includes(id)),...snap.docs.map(d=>d.id)]);
+        },warn));
+      }
+    }).catch(warn);
+    return ()=>{active=false;stops.forEach(stop=>stop());};
+  },[requestIds,connect]);
   const archivedPapers=papers.filter(p=>p.classFolderId===selectedFolder&&(closed||!isActivePersonalNewspaper(p)));
   useEffect(()=>{
     const popup=projectorRef.current;
@@ -487,8 +507,16 @@ export default function PersonalNewspapersPanel({
           <SoundChoice alerts={alerts}/>
         </div>
       </div>
-      <TeacherDeskNav tab={tab} settings={!!area} choose={choose} configure={()=>area?choose(tab):settings('class')}
+      <TeacherDeskNav pending={requests.length} tab={tab} settings={!!area} choose={choose} configure={()=>area?choose(tab):settings('class')}
         total={selectedPapers.length} issued={issued.length} summary={current} alerts={alerts} closed={!!closed}/>
+      {!!requests.length&&<div role="status" className="wp-new-stories">
+        <strong>발간 요청 {requests.length}건</strong>
+        {selectedPapers.filter(p=>requests.includes(p.id)).map(p=>
+          <button key={p.id} type="button" disabled={!!reviewPaper&&reviewPaper.id!==p.id}
+            onClick={()=>{if(reviewPaper){choose(reviewTab);return;}openReview(p);}}>
+            {p.title} · {p.status==='REVIEW'?'발간 전 확인':'검토하기'} →</button>)}
+        {reviewPaper&&requests.some(id=>id!==reviewPaper.id)&&<span>열어 둔 신문을 닫으면 다른 요청을 볼 수 있어요.</span>}
+      </div>}
       {reviewPaper&&!editing&&<div className="desk-resume">
         <span>열어 둔 신문 · {reviewPaper.title}</span>
         <button type="button" onClick={()=>choose(reviewTab)}>작업으로 돌아가기 →</button>
@@ -692,7 +720,7 @@ export default function PersonalNewspapersPanel({
             <th>{p.title}</th><td>{current?.members[p.id]??'–'}명</td><td>{counts[p.id]===undefined?'–':counts[p.id]+'건'}</td>
             <td><span className={'desk-status '+p.status}>{statusLabels[p.status]}</span></td>
             <td><button type="button" className="desk-primary" onClick={()=>openReview(p)}>
-              {p.status==='PUBLISHED'?'신문 보기':'원고 검토·발간'}</button></td>
+              {p.status==='PUBLISHED'?'신문 보기':requests.includes(p.id)?'발간 요청 확인':'원고 검토·발간'}</button></td>
           </tr>)}</tbody>
         </table></div>}
         {!!selectedPapers.length&&<details className="desk-card mt-3"><summary className="cursor-pointer font-bold">신문사별 입장 점검 및 기본 지면 공유</summary>

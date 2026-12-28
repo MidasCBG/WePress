@@ -50,11 +50,11 @@ test('storage: disconnect only this browser link, retain drafts and reject stale
 test('rules: compare published content and exact owner, protect modified or newer rules',()=>{
   const rules=ownerPinnedRules('owner-12');
   const state=(s:string)=>classifyPersonalRules(s,'owner-12').status;
-  assert.equal(WEPRESS_PERSONAL_RULES_VERSION,13);
+  assert.equal(WEPRESS_PERSONAL_RULES_VERSION,14);
   assert.equal(state(rules.replace(/\n/g,'\r\n')),'current');
-  assert.equal(state(rules.replace('V13','V12')),'outdated');
-  assert.equal(state(rules.replace('V13','V14')),'custom');
-  assert.equal(state(rules.replace('V13','V12').replace('owner-12','owner-123')),'custom');
+  assert.equal(state(rules.replace('V14','V12')),'outdated');
+  assert.equal(state(rules.replace('V14','V15')),'custom');
+  assert.equal(state(rules.replace('V14','V12').replace('owner-12','owner-123')),'custom');
   assert.equal(state(rules+'\n// changed by teacher'),'custom');
   assert.equal(state('not a ruleset'),'custom');
   assert.equal(state('service cloud.firestore {match /databases/{database}/documents{match /{document=**}{allow read, write: if false;}}}'),'unconfigured');

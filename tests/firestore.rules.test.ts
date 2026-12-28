@@ -684,7 +684,7 @@ test('adjustable newspaper title divider validates and keeps older papers unchan
     assert.throws(()=>validateDesign(changed,new Set()),/헤드|높이|길이/);
   }
   const rules=ownerPinnedRules('test-teacher');
-  assert.match(rules,/WEPRESS_RULES_V13/);
+  assert.match(rules,/WEPRESS_RULES_V14/);
   assert.match(rules,/headerHeightPct/);
 });
 

@@ -196,3 +196,41 @@ body:has(.wp-desk-nav) header.sticky.top-0 {position:static}
 .desk-codes .desk-code-actions{display:flex;align-items:center;justify-content:space-between;width:100%;border-top:1px solid #e5ebf0;padding-top:9px;color:#526579;font-size:13px}
 .desk-code-actions button{display:inline-flex;align-items:center;gap:5px;border:1px solid #e4c9cb;background:#fff;color:#972e38;font-weight:700;font-size:13px;border-radius:8px;padding:7px 11px}
 .desk-code-actions button:enabled:hover{background:#fff1f2;border-color:#bc6670}
+
+/* v1.9 newsroom */
+.story-format{position:sticky;top:0;background:#f4f7ff;z-index:21;border:1px solid #c9d6ee;border-radius:12px;padding:10px;font-size:12px;color:#172554;min-width:0}
+.story-format>div,.wp-new-stories,.wp-copy-dialog footer{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.story-format>div{margin:0 0 7px}
+.story-format :is(button,select),.wp-new-stories button{padding:6px 9px;border-radius:7px;border:1px solid #c3d2e6;background:white;font-weight:700;min-height:32px}
+.story-format button[aria-pressed=true],.desk-action[aria-pressed=true]{background:#213965;color:white}
+.story-format button.ink-swatch{width:23px;height:23px;min-height:23px;border-radius:50%;border:2px solid white;box-shadow:0 0 0 1px #ccd4e2}
+.story-format input[type=color]{width:34px;cursor:pointer}
+.wp-copy-dialog{width:min(660px,96vw);max-height:88dvh;margin:auto;padding:22px;border-radius:18px;box-shadow:0 16px 100px #10204744;color:#172554}
+.wp-copy-dialog::backdrop{background:#101d38aa}
+.wp-copy-dialog h2{font-size:20px;font-weight:900}
+.wp-copy-dialog p{font-size:12px;margin:6px 0}
+.wp-copy-dialog label{display:block;font-size:14px;margin-top:14px}
+.wp-copy-dialog label div{max-height:180px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#faf7ec;padding:6px}
+.wp-copy-dialog textarea{display:block;width:100%;border:1px solid #bbc7db;border-radius:8px;padding:8px;margin:5px 0}
+.wp-copy-dialog footer{position:sticky;bottom:0;justify-content:flex-end;background:white;padding:10px 0}
+.wp-studio{display:grid;grid-template-columns:minmax(168px,19%) minmax(0,1fr) minmax(190px,21%);gap:12px;align-items:start}
+.wp-studio>aside{max-height:72dvh;overflow:auto;min-width:0;overflow-wrap:anywhere}
+.wp-studio>aside :is(input,select){max-width:100%}
+.wp-new-stories{border:1px solid #ecab4c;background:#fff7dc;color:#733700;border-radius:12px;padding:10px 14px;font-size:13px;gap:12px}
+.wp-new-stories button{color:white;background:#834208;border-color:#834208}
+.wp-new-stories button:disabled{opacity:.55}
+.wp-notify,.wp-desk-nav .desk-step.wp-notify{background:#fff0bc;border-color:#ce7a0e;color:#692e00;animation:wp-flash 1s ease 3}
+.wp-save-share[data-remind=true]{animation:wp-flash 1.2s ease 4}
+@keyframes wp-flash{50%{box-shadow:0 0 0 5px #ffbd36;filter:brightness(1.12)}}
+.wp-proof-page{position:relative;aspect-ratio:210/297;overflow:hidden;width:100%;max-width:840px;margin:auto;border-radius:2px;box-shadow:0 4px 18px #17255426;container-type:inline-size;color:#111;font:normal 16px/1.4 serif}
+.wp-proof-page.is-edit{position:absolute;inset:0;max-width:none;pointer-events:none}
+.wp-head-handle{position:absolute;top:2.7%;width:14px;cursor:ew-resize;touch-action:none;transform:translateX(-50%);z-index:10}
+.wp-head-handle:after{content:"";position:absolute;inset:0 6px;border-left:2px dashed #475d8bbb}
+.wp-head-handle:hover:after,.wp-head-handle:focus:after{border-color:#2563eb}
+.wp-stamp{display:grid;place-items:center;position:absolute;inset:0;pointer-events:none}
+.wp-stamp span{display:grid;place-content:center;width:32cqw;height:32cqw;border-radius:50%;border:1.5cqw double currentColor;font:1000 8.6cqw/1.05 sans-serif;letter-spacing:.03em;color:#c01019eb;transform:rotate(-14deg);animation:wp-seal .45s ease-out both;text-align:center}
+@keyframes wp-seal{0%{opacity:0;transform:rotate(-26deg) scale(2.3)}68%{opacity:1;transform:rotate(-14deg) scale(.91)}}
+@media(max-width:1000px){.wp-studio{grid-template-columns:minmax(0,1fr) 180px}.wp-studio>aside:first-child{grid-column:1/-1;max-height:136px}}
+@media(max-width:680px){.wp-studio{display:flex;flex-direction:column}.wp-studio>*{width:100%}.wp-studio>aside:last-child{order:-1;max-height:175px}.story-format{position:static}}
+@media(prefers-reduced-motion:reduce){.wp-stamp span,.wp-save-share[data-remind=true],.wp-notify,.wp-desk-nav .wp-notify{animation:none}.wp-save-share[data-remind=true]{outline:3px solid orange}}
+@media print{.wp-head-handle,.wp-proof-page,.wp-stamp{display:none!important}}

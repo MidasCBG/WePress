@@ -19,7 +19,7 @@ export function editingIsActive(assignment:EditorAssignment|null,now=Date.now())
   return !!assignment?.editingUntil&&assignment.editingUntil.toMillis()>now;
 }
 export type EditorCommittedDesign={
-  editorUid:string;baseVersion:number;revision:number;
+  stories?:SharedPreview['articles'];editorUid:string;baseVersion:number;revision:number;
   slots:NewspaperSlot[];design:NewspaperDesign;updatedAt?:unknown;
 };
 const identifier=(v:string)=>/^[A-Za-z0-9_-]{1,128}$/.test(v);
@@ -60,7 +60,7 @@ export function cleanCommittedDesign(
       ...s,reservedArticleId:null,
     })),
     design:validateDesign({
-      ...design,
+      ...design,edits:Object.fromEntries(Object.entries(design.edits||{}).filter(([id])=>allowed.has(id))),
       fonts:Object.fromEntries(Object.entries(design.fonts)
         .filter(([id])=>allowed.has(id))),
       media:Object.fromEntries(Object.entries(design.media||{})
@@ -131,6 +131,11 @@ export async function commitEditorDesign(
      !Number.isInteger(expectedRevision)||expectedRevision<0)
     throw Error('신문 지면 버전이 올바르지 않습니다.');
   const prepared=cleanCommittedDesign(base,slots,design);
+  const ids=new Set(prepared.slots.map(slot=>slot.articleId));
+  const stories=JSON.parse(JSON.stringify(base.articles.filter(a=>ids.has(a.id))));
+
+  if(new TextEncoder().encode(JSON.stringify({stories,...prepared})).byteLength>850000)
+    throw Error('공유할 지면이 너무 큽니다. 이미지나 기사 분량을 조정해 주세요.');
   const ref=doc(ctx.db,...designPath(ctx.link.teacherUid,ctx.paperId));
   const assignmentRef=doc(ctx.db,...assignmentPath(ctx.link.teacherUid,ctx.paperId));
   const paperRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'publicPapers',ctx.paperId);
@@ -142,13 +147,13 @@ export async function commitEditorDesign(
     if(!assignment.exists()||assignment.data().editorUid!==ctx.uid)
       throw Error('현재 편집장 권한이 없습니다.');
     if(!paper.exists()||paper.data().status==='PUBLISHED'||
-       paper.data().editorPreview?.baseVersion!==baseVersion||paper.data().sharePreview!==true)
+       (paper.data().layoutVersion??paper.data().editorPreview?.baseVersion??1)!==baseVersion)
       throw Error('교사가 신문을 갱신했습니다. 최신 신문을 불러와 다시 편집해 주세요.');
     const revision=current.exists()?Number(current.data().revision||0):0;
     if(revision!==expectedRevision)
       throw Error('다른 화면에서 지면을 저장했습니다. 새로고침 후 다시 편집해 주세요.');
     tx.set(ref,{
-      ...prepared,editorUid:ctx.uid,baseVersion,revision:next,
+      ...prepared,stories,editorUid:ctx.uid,baseVersion,revision:next,
       updatedAt:serverTimestamp(),
     });
     // The completed layout and the end-of-editing notice become visible atomically.
@@ -183,7 +188,7 @@ export async function requestStudentPublication(
        !view.exists()||view.data().editorUid!==ctx.uid)
       throw Error('마지막 지면을 저장한 편집장만 발간을 요청할 수 있습니다.');
     if(!paper.exists()||paper.data().status==='PUBLISHED'||
-       paper.data().editorPreview?.baseVersion!==baseVersion||
+       (paper.data().layoutVersion??paper.data().editorPreview?.baseVersion??1)!==baseVersion||
        view.data().baseVersion!==baseVersion||
        view.data().revision!==revision)
       throw Error('공유된 지면 버전이 변경됐습니다. 다시 확인해 주세요.');
@@ -202,7 +207,7 @@ export function normalizeSharedView(preview:SharedPreview,view:EditorCommittedDe
   if(!view||view.baseVersion!==preview.baseVersion)return preview;
   try{
     const {slots,design}=cleanCommittedDesign(preview,view.slots,view.design);
-    return {...preview,masthead:design.masthead,fonts:design.fonts,media:design.media||{},
+    return {...preview,edits:design.edits||{},masthead:design.masthead,fonts:design.fonts,media:design.media||{},
       faces:design.faces||{},ink:design.ink||{},proofs:design.proofs||{},articleStyles:design.articleStyles||{},inlineMarks:design.inlineMarks||{},
       articles:preview.articles,items:slotArticles(slots),
       slots:slots.map(({slotId,articleId,x,y,width,height,page})=>({

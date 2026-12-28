@@ -77,26 +77,26 @@ export function useDeskAlerts(summary:ClassSummary|null,soundKey:string){
   return {sound,toggle,audioError,flash,notice,dismiss:()=>setNotice(false)};
 }
 
-export function TeacherDeskNav({tab,settings,choose,configure,total,issued,summary,alerts,closed}:{
+export function TeacherDeskNav({tab,settings,choose,configure,total,issued,summary,alerts,closed,pending=0}:{
   tab:DeskTab;settings:boolean;choose:(id:DeskTab)=>void;configure:()=>void;
-  total:number;issued:number;summary:ClassSummary|null;alerts:ReturnType<typeof useDeskAlerts>;closed:boolean;
+  pending?:number;total:number;issued:number;summary:ClassSummary|null;alerts:ReturnType<typeof useDeskAlerts>;closed:boolean;
 }){
   const count=summary?.waiting.length||0,repeat=summary?.repeated.length||0;
   const state=repeat?'urgent':count?'pending':'';
   const requestText=[count>repeat?'승인 대기 '+(count-repeat)+'명':'',repeat?'기기 변경·중복 '+repeat+'건':''].filter(Boolean).join(' · ');
   const info={setup:closed?'수업 종료':total?'신문사 '+total+'개':'신문사 만들기',
     students:closed?'입장 종료':requestText||(summary?.error?'연결 확인 필요':summary?.ready?'승인 대기 없음':'대기실 확인 중'),
-    news:closed?'수업 종료':total?'진행 중 '+(total-issued)+'개':'기사 검토·편집',
+    news:closed?'수업 종료':pending?'발간 요청 '+pending+'건':total?'진행 중 '+(total-issued)+'개':'기사 검토·편집',
     archive:closed?'지난 신문 보기':'발간 완료 '+issued+'개'};
   return <>
     <nav aria-label="신문 제작실 메뉴" className="wp-desk-nav">
       {tabs.map(([id,label,Icon],i)=>{
         const alert=id==='students'&&!!count;
         return <button key={id} type="button" aria-current={!settings&&tab===id?'page':undefined}
-          className={'desk-step '+(alert?state:'')} onClick={()=>choose(id)}>
+          className={'desk-step '+(alert?state:id==='news'&&pending?'wp-notify':'')} onClick={()=>choose(id)}>
           {alert&&!!alerts.flash&&<span key={alerts.flash} aria-hidden="true" className="desk-pulse"/>}
           <span className="desk-name"><Icon size={18}/>{i+1}. {label}
-            {alert?<b className="desk-badge">{count}</b>:id==='setup'&&total>0?<CheckCircle2 size={15}/>:null}
+            {id==='news'&&pending>0?<b className="desk-badge">{pending}</b>:alert?<b className="desk-badge">{count}</b>:id==='setup'&&total>0?<CheckCircle2 size={15}/>:null}
           </span>
           <small>{info[id]}</small>
         </button>;
