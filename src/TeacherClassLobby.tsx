@@ -85,6 +85,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
       // centrally stored teacher waiting list. Keep approval disabled until
       // V5 is verified, but allow the teacher to see who is waiting.
       const security=await getDoc(doc(ctx.db,'teachers',ctx.uid,'securityStatus','rules'));
+      if(cancelled)return;
       const rulesVersion=security.exists()?Number(security.data().version||0):0;
       const rulesVerified=rulesVersion>=5;
       if(!cancelled)setSecurityReady(rulesVerified);
@@ -95,6 +96,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
         year:folder.year,grade:folder.grade,classNum:folder.classNum,
         id:folder.id,label:folder.label
       },{merge:true});
+      if(cancelled)return;
       classroomSaved=true;
       if(!cancelled)setLocalClassReady(true);
       const published=await publishTeacherRoom(session.googleCredential!,{
@@ -106,7 +108,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
       },session.name,session.teacherType,session.teacherType==='SUBJECT'?'GRADE':'CLASS');
       if(!cancelled){
         setRoom(published);setRegistered(true);
-        setProblem(!rulesVerified?'교사 승인 보안 규칙 V5 이상 업데이트가 필요합니다. 대기 학생 명단은 확인할 수 있지만 승인 및 신문사 입장은 보안 규칙 업데이트 후 이용할 수 있습니다. [개인 Firebase 설정] → [학생 승인 보안 규칙 업데이트·점검]을 실행해 주세요.':rulesVersion<6?'기본 학급 운영은 가능합니다. 새 신문 편집기의 글자 서식을 저장하려면 [개인 Firebase 설정] → [학생 승인 보안 규칙 업데이트·점검]에서 V6으로 업데이트해 주세요.':'');
+        setProblem(!rulesVerified?'학생 승인을 위한 저장 확인이 필요합니다. 대기 명단은 볼 수 있습니다. [개인 Firebase 설정 열기]에서 [학생 승인 보안 규칙 업데이트·점검]을 실행하세요.':rulesVersion<6?'기존 학급을 계속 사용할 수 있습니다. 기사 서식 저장 전에 [실제 규칙 확인]을 눌러 주세요.':'');
       }
     }).catch(e=>{if(!cancelled)setProblem((classroomSaved?'학생용 학급 연결 실패: ':'학급 준비 또는 학생용 연결 실패: ')+e.message);})
       .finally(()=>{if(!cancelled)setRegistrationPending(false);});

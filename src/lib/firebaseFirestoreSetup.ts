@@ -2,7 +2,7 @@
  * Explicit teacher-authorized management of a single personal Firebase project.
  * No Cloud OAuth token is persisted. Never overwrite unrecognized security rules.
  */
-import type { FirebaseConnection } from './firebaseProvisioning';
+import { assertPersonalProject, type FirebaseConnection } from './firebaseProvisioning';
 import { connectTeacherFirestore, verifyPersonalFirestoreWrites } from './personalFirestore';
 import {doc,setDoc,serverTimestamp} from 'firebase/firestore';
 
@@ -889,6 +889,7 @@ export async function verifyPersonalGoogleAuthProvider(args:{
 }):Promise<void>{
   if(args.connection.ownerSub!==args.ownerSub)
     throw Error('다른 교사 계정의 Firebase 프로젝트를 점검할 수 없습니다.');
+  assertPersonalProject(args.connection.projectId);
   const token=await authorize(args.clientId,args.ownerSub);
   await service(token,args.connection.projectId,'identitytoolkit.googleapis.com');
   await ensureGoogleAuthProvider(token,args.connection.projectId);
@@ -939,6 +940,31 @@ export function makeReleasePatchRequest(releaseName:string,rulesetName:string){
   };
 }
 
+/** Published content is authoritative. The version comment alone cannot prove a match. */
+export function classifyPersonalRules(source:string,uid:string){
+  const normalize=(s:string)=>s.replace(/\r\n/g,'\n').trim();
+  if(normalize(source)===normalize(ownerPinnedRules(uid)))
+    return {status:'current' as const,version:WEPRESS_PERSONAL_RULES_VERSION};
+  if(isDefaultDenyRules(source))return {status:'unconfigured' as const,version:null};
+  const owners=[...source.matchAll(/^\/\/ WEPRESS_OWNER_UID:([^\s]+)\s*$/gm)];
+  const markers=[...source.matchAll(/^\/\/ WEPRESS_RULES_V(\d+)\b/gm)];
+  const version=markers.length===1?Number(markers[0][1]):null;
+  if(owners.length===1&&owners[0][1]===uid&&version&&version<WEPRESS_PERSONAL_RULES_VERSION)
+    return {status:'outdated' as const,version};
+  return {status:'custom' as const,version:null};
+}
+
+async function readPublishedRules(token:string,projectId:string,name:string,uid:string){
+  if(!name||!/^projects\/[^/]+\/rulesets\/[^/]+$/.test(name)||name.split('/')[1]!==projectId)
+    throw Error('규칙 게시 위치가 연결된 Firebase 프로젝트와 일치하지 않습니다.');
+  const ruleset=await api(token,'https://firebaserules.googleapis.com/v1/'+name);
+  if(ruleset.notFound)throw Error('게시된 규칙을 읽을 수 없습니다. 잠시 후 다시 확인하세요.');
+  const files=ruleset.source?.files;
+  if(!Array.isArray(files)||files.length!==1||files[0].name!=='firestore.rules')
+    return {status:'custom' as const,version:null};
+  return classifyPersonalRules(String(files[0].content||''),uid);
+}
+
 /** User-triggered, read-only inspection of the ACTUALLY published Firestore
  * ruleset. Never infer server state solely from a previous local setup flag.
  * Google Cloud management access is requested only after a teacher clicks.
@@ -949,42 +975,30 @@ export async function inspectPersonalFirestoreRules(args:{
 }):Promise<{status:'current'|'outdated'|'custom'|'unconfigured';version:number|null}>{
   if(args.connection.ownerSub!==args.ownerSub)
     throw Error('다른 교사 계정의 Firebase 규칙을 확인할 수 없습니다.');
+  assertPersonalProject(args.connection.projectId);
   const token=await authorize(args.clientId,args.ownerSub);
   const teacher=await connectTeacherFirestore(args.connection,args.googleIdToken,args.email);
   const projectId=args.connection.projectId;
   const release=await api(token,'https://firebaserules.googleapis.com/v1/projects/'+projectId+'/releases/cloud.firestore');
   if(release.notFound)return {status:'unconfigured',version:null};
-  const rulesetName=String(release.rulesetName||'');
-  if(!/^projects\/[^/]+\/rulesets\/[^/]+$/.test(rulesetName)
-     ||rulesetName.split('/')[1]!==projectId)
-    throw Error('규칙 게시 위치가 연결된 Firebase 프로젝트와 일치하지 않습니다.');
-  const ruleset=await api(token,'https://firebaserules.googleapis.com/v1/'+rulesetName);
-  const content=String(ruleset.source?.files?.find((file:any)=>file.name==='firestore.rules')?.content||'');
-  if(!content.includes('WEPRESS_OWNER_UID:'+teacher.uid))
-    return {status:'custom',version:null};
-  const matches=[...content.matchAll(/WEPRESS_RULES_V(\d+)/g)];
-  const found=matches.length?Number(matches[matches.length-1][1]):null;
-  return {status:found!==null&&found>=WEPRESS_PERSONAL_RULES_VERSION?'current':'outdated',version:found};
+  return readPublishedRules(token,projectId,String(release.rulesetName||''),teacher.uid);
 }
 async function releaseRules(token:string,projectId:string,uid:string){
   const releaseName=`projects/${projectId}/releases/cloud.firestore`;
   const current=await api(token,'https://firebaserules.googleapis.com/v1/'+releaseName);
   if(!current.notFound){
-    const ruleset=await api(token,'https://firebaserules.googleapis.com/v1/'+current.rulesetName);
-    const oldContent=ruleset.source?.files?.find((f:any)=>f.name==='firestore.rules')?.content||'';
-    // Only replace this teacher's own rules or a genuine Firestore deny-all default.
-    if(!oldContent.includes('WEPRESS_OWNER_UID:'+uid) &&
-       !isDefaultDenyRules(oldContent)){
-      throw Error('기존 보안 규칙이 다른 형식입니다. 안전을 위해 자동 덮어쓰기를 중단했습니다.');
-    }
-    if(oldContent.includes('WEPRESS_OWNER_UID:')&&!oldContent.includes('WEPRESS_OWNER_UID:'+uid)){
-      throw Error('이 프로젝트는 이미 다른 교사 소유로 설정되었습니다.');
-    }
+    const status=await readPublishedRules(token,projectId,current.rulesetName,uid);
+    if(status.status==='current')return current.rulesetName;
+    if(status.status==='custom')
+      throw Error('다른 교사의 규칙이거나 직접 수정한 규칙입니다. 기존 설정을 보호하기 위해 변경하지 않았습니다.');
   }
   const compiled=await api(token,`https://firebaserules.googleapis.com/v1/projects/${projectId}/rulesets`,'POST',{
     source:{files:[{name:'firestore.rules',content:ownerPinnedRules(uid)}]}
   });
   if(!compiled.name)throw Error('보안 규칙 생성 결과가 올바르지 않습니다.');
+  const latest=await api(token,'https://firebaserules.googleapis.com/v1/'+releaseName);
+  if(latest.rulesetName!==current.rulesetName||!!latest.notFound!==!!current.notFound)
+    throw Error('다른 창에서 규칙이 바뀌었습니다. 실제 규칙을 다시 확인하세요.');
   if(current.notFound){
     await api(token,`https://firebaserules.googleapis.com/v1/projects/${projectId}/releases`,'POST',{
       name:releaseName,rulesetName:compiled.name
@@ -996,6 +1010,7 @@ async function releaseRules(token:string,projectId:string,uid:string){
     await api(token,'https://firebaserules.googleapis.com/v1/'+releaseName,'PATCH',
       makeReleasePatchRequest(releaseName,compiled.name));
   }
+  return compiled.name;
 }
 export async function preparePersonalFirestore(args:{
   connection:FirebaseConnection;clientId:string;ownerSub:string;
@@ -1004,6 +1019,7 @@ export async function preparePersonalFirestore(args:{
 }):Promise<{projectId:string;uid:string}>{
   const {connection,ownerSub}=args;
   if(connection.ownerSub!==ownerSub)throw Error('다른 Google 계정의 저장 공간은 설정할 수 없습니다.');
+  assertPersonalProject(connection.projectId);
   const region=args.region||'asia-northeast3';
   const progress=(s:string)=>args.onProgress?.(s);
   progress('Google 프로젝트 관리 권한 요청');
@@ -1029,14 +1045,14 @@ export async function preparePersonalFirestore(args:{
       ),30000))
     ]);
     progress('교사 본인에게만 접근을 허용하는 보안 규칙 적용');
-    await releaseRules(token,connection.projectId,ctx.uid);
+    const targetRuleset=await releaseRules(token,connection.projectId,ctx.uid);
     // The Rules API confirms a release before Firestore's serving layer has
     // necessarily received it. Confirm the release target, then retry only
     // transient permission-denied errors for a short bounded window.
     progress('보안 규칙 게시 상태 확인');
     const activeRelease=await api(token,
       'https://firebaserules.googleapis.com/v1/projects/'+connection.projectId+'/releases/cloud.firestore');
-    if(activeRelease.notFound||!/^projects\/[^/]+\/rulesets\/[^/]+$/.test(String(activeRelease.rulesetName||''))){
+    if(activeRelease.notFound||activeRelease.rulesetName!==targetRuleset||!/^projects\/[^/]+\/rulesets\/[^/]+$/.test(String(activeRelease.rulesetName||''))){
       throw Error('Firestore 보안 규칙 게시 상태를 확인하지 못했습니다. 새 프로젝트를 만들지 말고 잠시 후 다시 시도해 주세요.');
     }
     const afterRules=async(label:string,action:()=>Promise<void>)=>{
@@ -1060,7 +1076,7 @@ export async function preparePersonalFirestore(args:{
     progress('교사 전용 보안 설정 저장 확인');
     await afterRules('교사 전용 보안 설정 저장',()=>setDoc(
       doc(ctx.db,'teachers',ctx.uid,'securityStatus','rules'),
-      {version:6,updatedAt:serverTimestamp()},{merge:true}
+      {version:WEPRESS_PERSONAL_RULES_VERSION,updatedAt:serverTimestamp()},{merge:true}
     ));
     progress('실제 쓰기·읽기 및 임시 데이터 삭제 확인');
     await afterRules('쓰기·읽기·삭제 확인',()=>verifyPersonalFirestoreWrites(ctx));

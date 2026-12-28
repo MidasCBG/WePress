@@ -24,6 +24,12 @@ function ensureProjectId(projectId: string) {
   return cleaned;
 }
 
+export function assertPersonalProject(id:string){
+  const shared=import.meta.env?.VITE_WEPRESS_DIRECTORY_PROJECT_ID||'wepress-515805';
+  if(ensureProjectId(id)!==id||id===shared||id==='wepress-515805')
+    throw Error('위프레스 공용 프로젝트는 개인 저장 공간으로 쓸 수 없습니다. 선생님이 만든 프로젝트 ID를 입력하세요.');
+}
+
 export function firebaseConnectionKey(ownerSub: string) {
   return 'wepress:firebase-connection:v1:' + encodeURIComponent(ownerSub);
 }
@@ -34,7 +40,11 @@ export function getFirebaseConnection(ownerSub: string): FirebaseConnection | nu
     return item?.ownerSub === ownerSub && item?.projectId && item?.appId && item?.apiKey ? item : null;
   } catch { return null; }
 }
-export function saveFirebaseConnection(item: FirebaseConnection): boolean {
+export function saveFirebaseConnection(item: FirebaseConnection,previous?:FirebaseConnection): boolean {
+  assertPersonalProject(item.projectId);
+  const current=getFirebaseConnection(item.ownerSub);
+  if(previous ? !current || JSON.stringify(current)!==JSON.stringify(previous) : current)
+    throw Error('다른 탭에서 저장 공간이 바뀌었습니다. 새로고침 후 연결을 확인하세요.');
   try { localStorage.setItem(firebaseConnectionKey(item.ownerSub), JSON.stringify(item)); return true; }
   catch { return false; }
 }
@@ -113,6 +123,8 @@ async function googleApi(token: string, url: string, method='GET', body?: unknow
     if(res.status===409 || data.error?.status==='ALREADY_EXISTS' ||
        /already exists|already in use|already used/i.test(message))
       throw Error('이미 존재하거나 사용 중인 프로젝트 ID입니다. 다른 이름을 입력하거나 본인 프로젝트라면 [기존 프로젝트 연결]을 이용해 주세요.');
+    if(res.status===403)throw Error('이 Google 계정에 관리 권한이 없습니다. 저장 공간을 만든 계정과 학교의 권한 설정을 확인하세요.');
+    if(res.status===404)throw Error('프로젝트를 찾을 수 없습니다. 프로젝트 ID와 삭제 여부를 확인하세요.');
     throw Error(message || 'Google API 오류 ('+res.status+')');
   }
   return data;
@@ -140,13 +152,15 @@ export async function connectExistingTeacherFirebase(args:{
   onProgress?:(text:string)=>void
 }):Promise<FirebaseConnection>{
   const projectId=ensureProjectId(args.projectId);
+  assertPersonalProject(projectId);
   if(!args.clientId || !args.ownerSub)throw Error('교사 Google 로그인이 필요합니다.');
   const progress=(message:string)=>args.onProgress?.(message);
   progress('Google Cloud 프로젝트 권한 확인');
   const token=await waitForGoogleOAuth(args.clientId);
   await confirmGoogleAccount(token,args.ownerSub);
   // Check actual project access with an authenticated Google Cloud request.
-  await googleApi(token,'https://cloudresourcemanager.googleapis.com/v3/projects/'+projectId);
+  const project=await googleApi(token,'https://cloudresourcemanager.googleapis.com/v3/projects/'+projectId);
+  if(project.state!=='ACTIVE')throw Error('사용할 수 없는 프로젝트입니다. 삭제 여부와 프로젝트 ID를 확인하세요.');
   progress('기존 Firebase 프로젝트 확인');
   await googleApi(token,'https://firebase.googleapis.com/v1beta1/projects/'+projectId);
   const apps=await googleApi(token,'https://firebase.googleapis.com/v1beta1/projects/'+projectId+'/webApps');
@@ -182,6 +196,7 @@ export async function startTeacherFirebaseSetup(args: {
   onProgress?:(text:string)=>void
 }):Promise<FirebaseConnection> {
   const projectId=ensureProjectId(args.projectId);
+  assertPersonalProject(projectId);
   if(!args.clientId || !args.ownerSub)throw Error('교사 Google 로그인 후 설정할 수 있습니다.');
   const progress=(s:string)=>args.onProgress?.(s);
   progress('Google 프로젝트 관리 권한 승인 대기');
@@ -218,7 +233,7 @@ export async function startTeacherFirebaseSetup(args: {
 
   progress('Firebase 연결 정보 확인');
   const config=await googleApi(token,'https://firebase.googleapis.com/v1beta1/'+appName+'/config');
-  if(!config.projectId || !config.appId || !config.apiKey)throw Error('Firebase 연결 정보가 아직 준비되지 않았습니다. 콘솔에서 확인해 주세요.');
+  if(config.projectId!==projectId || !config.appId || !config.apiKey)throw Error('Firebase 연결 정보가 아직 준비되지 않았습니다. 콘솔에서 확인해 주세요.');
 
   const connection:FirebaseConnection={
     ownerSub:args.ownerSub,projectId:config.projectId,appId:config.appId,

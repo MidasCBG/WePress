@@ -2,15 +2,15 @@
  * Teacher-owned Firestore adapter used by the active Firebase classroom workflow.
  * Do not send students directly to this client: see firestore.rules.
  */
-import { initializeApp, getApp, getApps, type FirebaseApp } from 'firebase/app';
+import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
 import {
   getAuth, GoogleAuthProvider, signInWithCredential, type User
 } from 'firebase/auth';
 import {
-  getFirestore, collection, doc, getDoc, getDocFromServer, getDocs, deleteDoc, updateDoc, writeBatch, runTransaction, serverTimestamp, setDoc,
+  getFirestore, collection, doc, getDoc, getDocFromServer, getDocsFromServer, getDocs, deleteDoc, updateDoc, writeBatch, runTransaction, serverTimestamp, setDoc,
   type Firestore, type Transaction,
 } from 'firebase/firestore';
-import type { FirebaseConnection } from './firebaseProvisioning';
+import {assertPersonalProject, type FirebaseConnection} from './firebaseProvisioning';
 
 export type TeacherFirestore = {
   uid: string;
@@ -49,14 +49,34 @@ export function assertNewspaperCount(value: unknown): number {
 }
 
 function appForConnection(connection: FirebaseConnection): FirebaseApp {
-  const name = 'wepress-teacher-' + connection.projectId;
-  const existing = getApps().find(a => a.name === name);
-  return existing || initializeApp({
+  assertPersonalProject(connection.projectId);
+  const prefix = 'wepress-teacher-' + connection.projectId;
+  const apps=getApps();
+  const existing=apps.find(a=>(a.name===prefix||a.name.startsWith(prefix+':'))&&
+    a.options.appId===connection.appId&&a.options.apiKey===connection.apiKey&&
+    a.options.authDomain===connection.authDomain&&a.options.projectId===connection.projectId);
+  if(existing)return existing;
+  // The same project can get a replacement web app or a new key after reconnection.
+  const name=apps.some(a=>a.name===prefix)?prefix+':'+crypto.randomUUID():prefix;
+  return initializeApp({
     apiKey: connection.apiKey,
     authDomain: connection.authDomain,
     projectId: connection.projectId,
     appId: connection.appId,
   }, name);
+}
+
+// The roster listener and classroom registration start together. Share only the
+// in-flight sign-in for this app and identical credential, never a past result.
+const signingIn=new WeakMap<FirebaseApp,{token:string;request:Promise<User>}>();
+function signInTeacher(app:FirebaseApp,token:string){
+  const pending=signingIn.get(app);
+  if(pending?.token===token)return pending.request;
+  const request=signInWithCredential(getAuth(app),GoogleAuthProvider.credential(token))
+    .then(result=>result.user)
+    .finally(()=>{if(signingIn.get(app)?.request===request)signingIn.delete(app);});
+  signingIn.set(app,{token,request});
+  return request;
 }
 
 /**
@@ -73,10 +93,7 @@ export async function connectTeacherFirestore(
     throw Error('개인 Firebase 연결과 유효한 교사 Google 로그인이 필요합니다.');
   }
   const app = appForConnection(connection);
-  const auth = getAuth(app);
-  const credential = GoogleAuthProvider.credential(googleIdToken);
-  const signedIn = await signInWithCredential(auth, credential);
-  const user = signedIn.user;
+  const user = await signInTeacher(app,googleIdToken);
   if (!user.uid || !user.emailVerified ||
       (expectedEmail && user.email?.toLowerCase() !== expectedEmail.toLowerCase())) {
     throw Error('Firebase 인증 계정이 현재 교사 Google 계정과 일치하지 않습니다.');
@@ -88,7 +105,7 @@ const newspaperCollection = (ctx: TeacherFirestore) =>
   collection(ctx.db, 'teachers', ctx.uid, 'newspapers');
 
 export async function listPersonalNewspapers(ctx: TeacherFirestore): Promise<PersonalNewspaper[]> {
-  const snapshot = await getDocs(newspaperCollection(ctx));
+  const snapshot = await getDocsFromServer(newspaperCollection(ctx));
   return snapshot.docs.map(d => ({ ...d.data(), id: d.id } as PersonalNewspaper));
 }
 
@@ -336,7 +353,7 @@ export function schoolClassFolderId(schoolId:string,year:number,grade:number,cla
 }
 export async function listClassFolders(ctx:TeacherFirestore):Promise<ClassFolder[]> {
   const ref=collection(ctx.db,'teachers',ctx.uid,'classrooms');
-  const snap=await getDocs(ref);
+  const snap=await getDocsFromServer(ref);
   return snap.docs.map(d=>({...d.data(),id:d.id} as ClassFolder))
     .sort((a,b)=>b.year-a.year||a.grade-b.grade||a.classNum-b.classNum);
 }

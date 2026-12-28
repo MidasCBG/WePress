@@ -10,6 +10,7 @@ import {
   inspectClassFolder, deleteEmptyClassFolder,
   type PersonalNewspaper, type ClassFolder,
 } from './lib/personalFirestore';
+import {sameLink,storageFailure,type StorageHealth} from './lib/teacherStorage';
 import { getFirebaseConnection } from './lib/firebaseProvisioning';
 import {createStudentInvitation,makeInvitationLink} from './lib/personalInvitations';
 import PersonalNewspaperReview from './PersonalNewspaperReview';
@@ -69,8 +70,9 @@ footer{text-align:center;padding:24px;color:#b5b5bd;font-size:clamp(15px,1.5vw,2
  * classroom joining flow or imply collaboration is active.
  */
 export default function PersonalNewspapersPanel({
-  session,showToast,
+  session,showToast,reportHealth,
 }:{
+  reportHealth:(health:StorageHealth)=>void;
   session:{
     userId:string;googleCredential?:string;googleEmail?:string;
     schoolId:string;schoolName?:string;name:string;teacherType:string;year?:number;grade?:number|null;
@@ -78,6 +80,7 @@ export default function PersonalNewspapersPanel({
   };
   showToast:(message:string,kind:string)=>void;
 }){
+  const [link]=useState(()=>getFirebaseConnection(session.userId));
   const [ready,setReady]=useState(false);
   const [papers,setPapers]=useState<PersonalNewspaper[]>([]);
   const [folders,setFolders]=useState<ClassFolder[]>([]);
@@ -86,7 +89,7 @@ export default function PersonalNewspapersPanel({
   const [folderDiagnostic,setFolderDiagnostic]=useState<Record<string,string>>({});
   const [folderContents,setFolderContents]=useState<Record<string,{papers:number;students:number;surveys:number;grants:number}>>({});
   const selectedYear=session.year||currentSchoolYear();
-  const folderSelectionKey=['wepress-teacher-folder-v2',session.userId,session.schoolId,selectedYear,session.teacherType,session.grade,session.classNum].join(':');
+  const folderSelectionKey=['wepress-teacher-folder-v2',session.userId,link?.projectId,session.schoolId,selectedYear,session.teacherType,session.grade,session.classNum].join(':');
   const [selectedFolder,setSelectedFolder]=useState(()=>{
     try{return sessionStorage.getItem(folderSelectionKey)||'';}catch{return '';}
   });
@@ -150,25 +153,24 @@ export default function PersonalNewspapersPanel({
     return popup;
   };
 
-  // Parent toast callbacks may be recreated every render; they must not
-  // restart the teacher's Firestore loading effect or flicker action buttons.
-  const toastRef=useRef(showToast);
-  toastRef.current=showToast;
   const refreshSeqRef=useRef(0);
   const connect=useCallback(async()=>{
     const connection=getFirebaseConnection(session.userId);
+    if(!sameLink(connection,link))throw Error('저장 공간이 변경됐습니다. 새로고침해 주세요.');
     if(!connection||connection.status!=='READY')
       throw Error('개인 데이터베이스의 보안 설정을 먼저 완료해 주세요.');
     if(!session.googleCredential)
       throw Error('교사 Google 로그인이 필요합니다.');
     return connectTeacherFirestore(connection,session.googleCredential,session.googleEmail);
-  },[session.userId,session.googleCredential,session.googleEmail]);
+  },[session.userId,session.googleCredential,session.googleEmail,link]);
   const refresh=useCallback(async()=>{
     const seq=++refreshSeqRef.current;
     setBusy(true);
     try{
       const ctx=await connect();
+      if(seq!==refreshSeqRef.current)return;
       let [allPapers,allFolders]=await Promise.all([listPersonalNewspapers(ctx),listClassFolders(ctx)]);
+      if(seq!==refreshSeqRef.current||!sameLink(link,getFirebaseConnection(session.userId)))return;
       // Prepare the current homeroom on the first teacher visit.
       // Stable document IDs make this idempotent; it creates no newspapers.
       let entranceFolderId='';
@@ -189,19 +191,19 @@ export default function PersonalNewspapersPanel({
       setFolders(allFolders);
       setSelectedFolder(previous=>schoolFolders.some(x=>x.id===previous)?previous:
         (schoolFolders.some(x=>x.id===entranceFolderId)?entranceFolderId:schoolFolders[0]?.id||''));
-      setReady(true);
+      setReady(true);reportHealth('connected');
     }catch(e:any){
       if(seq!==refreshSeqRef.current)return;
       setReady(false);
-      toastRef.current('개인 저장 공간 확인 실패: '+e.message,'error');
+      reportHealth(storageFailure(e));
     }finally{
       if(seq===refreshSeqRef.current)setBusy(false);
     }
-  },[connect,session.schoolId,session.grade,session.classNum,selectedYear]);
+  },[connect,session.schoolId,session.grade,session.classNum,selectedYear,link,session.userId,reportHealth]);
   useEffect(()=>{
-    if(getFirebaseConnection(session.userId)?.status==='READY')void refresh();
+    if(link?.status==='READY')void refresh();
     return ()=>{refreshSeqRef.current++;};
-  },[refresh,session.userId]);
+  },[refresh,link]);
   const verifyJoin=async(paper:PersonalNewspaper)=>{
     if(joinCheckBusy)return;
     setJoinCheckBusy(paper.id);
@@ -401,6 +403,7 @@ export default function PersonalNewspapersPanel({
     }catch(e:any){showToast('신문사 관리 실패: '+e.message,'error');}
     finally{setManagementBusy(null);}
   };
+  if(!ready)return null;
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
       <div className="flex items-center gap-2">
@@ -543,7 +546,7 @@ export default function PersonalNewspapersPanel({
       {reviewPaper && <PersonalNewspaperReview
         session={session} paper={reviewPaper} showToast={showToast}
         onClose={closeReview}/>}
-      {ready&&<div aria-live="polite" className="space-y-2">
+      <div aria-live="polite" className="space-y-2">
         <p className="flex gap-2 items-center text-xs font-bold text-emerald-900">
           <ShieldCheck className="w-4 h-4"/> 선택한 학급 보관함 {selectedPapers.length}개 · 보관/삭제 {archivedPapers.length}개
         </p>
@@ -594,7 +597,7 @@ export default function PersonalNewspapersPanel({
             </div>)}
           </div>}
         </div>}
-      </div>}
+      </div>
     </section>
   );
 }
