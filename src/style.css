@@ -234,3 +234,11 @@ body:has(.wp-desk-nav) header.sticky.top-0 {position:static}
 @media(max-width:680px){.wp-studio{display:flex;flex-direction:column}.wp-studio>*{width:100%}.wp-studio>aside:last-child{order:-1;max-height:175px}.story-format{position:static}}
 @media(prefers-reduced-motion:reduce){.wp-stamp span,.wp-save-share[data-remind=true],.wp-notify,.wp-desk-nav .wp-notify{animation:none}.wp-save-share[data-remind=true]{outline:3px solid orange}}
 @media print{.wp-head-handle,.wp-proof-page,.wp-stamp{display:none!important}}
+
+.wp-editor-actions{position:sticky;top:0;background:white;z-index:35;padding-block:6px}
+.wp-student>div:first-child{overflow:clip}
+.wp-workspace .story-format .ink-swatch{min-height:23px;border-radius:50%}
+.wp-studio aside button{white-space:normal}
+.wp-studio aside input[type=range]{min-width:110px}
+.wp-studio aside:last-child>div{background:#fafbff}
+.wp-studio aside:last-child>div:focus-within{border-color:#5579c9}

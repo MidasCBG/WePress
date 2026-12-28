@@ -82,7 +82,7 @@ export const personalPrintableCss=`
   @page { size: A4 portrait; margin: 0; }
   #wepress-personal-print { color: #111; }
   .wepress-print-sheet {
-    width: 210mm; height: 297mm; box-sizing: border-box;
+    width: 210mm; height: 297mm; box-sizing: border-box; color:#111; font:normal 16px/1.4 serif;
     position: relative; overflow: hidden; background: #fff;
     print-color-adjust: exact; -webkit-print-color-adjust: exact;
     break-inside: avoid; page-break-inside: avoid; page-break-after:always;

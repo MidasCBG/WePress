@@ -30,7 +30,7 @@ export function StoryFormatting({style,selection,setSelection,onChange,disabled}
   onChange:(v:ArticleAppearance)=>void;disabled:boolean
 }){
   const {part,start,end}=selection,section=style.sections?.[part];
-  const current={...style,...section,...section?.ranges?.find(s=>s.start<=start&&s.end>=end)};
+  const current={bold:part!=='content',...style,...section,...section?.ranges?.find(s=>s.start<=start&&s.end>=end)};
   const [warning,warn]=React.useState('');
   const change=(patch:Section)=>{try{onChange(formatPart(style,part,start,end,patch));warn('');}catch(e:any){warn(e.message);}};
   const parts={title:'표제',subtitle:'부제',content:'본문'};

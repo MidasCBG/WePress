@@ -210,6 +210,7 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
   };
   const save=async()=>{
     if(!preparedPreview||!design||!started||disabled||busy)return false;
+    if(!mediaReady&&articles.length){setError('사진과 그래프를 모두 불러온 뒤 저장해 주세요.');return false;}
     if(!navigator.onLine){
       writeEditorDraft(draftIdentity,baseVersion,committedRevision,slots,design);
       setError('기기의 인터넷 연결이 끊겼습니다. 지면은 이 기기에 임시 보관되며, 연결 복원 후 [저장 및 공유]를 다시 눌러야 합니다.');
@@ -222,7 +223,7 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
       setStarted(false);setDirty(false);
       history.reset({slots,design});
       clearEditorDraft(draftIdentity);setRecoverable(null);setDraftWarning('');
-      setNotice('신문 지면 전체를 저장하고 친구들에게 공유했습니다.');
+      setNotice('지면을 공유했어요. 계속하려면 편집 시작하기를 누르세요.');
       return true;
     }catch(e:any){setError(e?.code==='permission-denied'||/permission/i.test(e?.message||'')?'서식 저장 권한을 확인할 수 없습니다. 선생님께 개인 Firebase 설정의 학생 승인 보안 규칙·저장 확인을 다시 실행해 최신 V14 보안 규칙을 확인해 달라고 요청하세요. 작업본은 이 기기에 유지됩니다.':e?.message||'신문 디자인을 저장하지 못했습니다. 변경 내용을 유지한 채 다시 확인해 주세요.');return false;}
     finally{setBusy(false);}
@@ -307,13 +308,13 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
     {reading&&articles.filter(a=>a.id===reading).map(a=>
       <ManuscriptReader key={a.id} article={a} onClose={()=>setReading(null)}
         photo={photos[a.id]} extras={charts[a.id]||[]} positions={imagePositions[a.id]||[]}/>)}
-    <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="wp-editor-actions flex flex-wrap items-center justify-between gap-2">
       <h2 className="font-bold text-lg text-indigo-950">지면 편집</h2>
-      {!started?
+      {!started&&!publicationRequested?
         <button type="button" disabled={disabled||busy||!preparedPreview?.baseVersion||publicationRequested}
           onClick={()=>void start()} className="rounded-lg bg-indigo-900 text-white px-4 py-2 text-sm font-bold disabled:opacity-40">
           편집 시작하기
-        </button>:
+        </button>:started&&
         <button type="button" disabled={disabled||busy||!design||!slots.length}
           key={pulse} onClick={()=>void save()} data-remind={pulse>0} className="wp-save-share rounded-lg bg-emerald-700 text-white px-4 py-2 text-sm font-bold disabled:opacity-40">
           {busy?'저장 중…':'저장 및 공유'}
@@ -330,10 +331,10 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
     </div>
     <p className="text-xs text-indigo-950">
       {started?'기사 제목을 선택해 배치하세요. 모서리를 끌어 크기를 조절한 뒤 [저장 및 공유]를 누르세요.':
-        '편집 시작 → 저장 및 공유 → 선생님께 발간 요청 순으로 진행하세요. 친구들은 마지막 저장본을 봅니다.'}
+        publicationRequested?'선생님의 최종 저장 후 확인할 수 있습니다.':'편집 시작하기 → 저장 및 공유 → 선생님께 발간 요청 순으로 진행하세요.'}
       {outdated&&!busy&&<span role="alert" className="block text-rose-800">다른 화면에서 지면이 변경됐어요. 최신 지면을 확인하세요.</span>}
     </p>
-    <p className="text-xs leading-relaxed text-slate-600">이 기기의 임시 지면은 마지막 수정 후 최대 7일간 복원할 수 있어요. 수업이 끝나기 전에 <strong>저장 및 공유</strong>를 누르세요. 저장한 지면과 제출된 기사는 7일 뒤에도 남아요.</p>
+    <details className="text-xs leading-relaxed text-slate-600"><summary>작업본 보관 안내 · 이 기기에서 7일</summary>이 기기의 임시 지면은 마지막 수정 후 최대 7일간 복원할 수 있어요. 수업이 끝나기 전에 <strong>저장 및 공유</strong>를 누르세요. 저장한 지면과 제출된 기사는 7일 뒤에도 남아요.</details>
     {!preparedPreview?.baseVersion&&<p role="status">신문사 정보를 불러오는 중입니다.</p>}
     {error&&<p role="alert" className="text-sm text-rose-900">{error}</p>}
     <p role="status" className={'wp-status '+(dirty?'wp-warning':'')}>

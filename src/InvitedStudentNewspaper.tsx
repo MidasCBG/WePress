@@ -61,7 +61,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   const [codeError,setCodeError]=useState('');
   const [codeFailures,setCodeFailures]=useState(0);
   const [published,setPublished]=useState(false);
-  const [publicationRequested,setPublicationRequested]=useState(false);
+  const [pendingPublication,setPublicationRequested]=useState(false);
   // Confirmed revocation and missing paper are separate from network errors.
   const [accessRevoked,setAccessRevoked]=useState(false);
   const [paperMissing,setPaperMissing]=useState(false);
@@ -129,6 +129,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   const [mediaWarning,setMediaWarning]=useState('');
   const [desk,setDesk]=useState<'layout'|'team'|'survey'>('layout');
   const [final,setFinal]=useState(false);
+  const publicationRequested=pendingPublication||final;
   const [live,setLive]=useState<SharedArticle[]|null>(null);
   const [feedError,setFeedError]=useState('');
   const [updates,setUpdates]=useState<string[]>([]);
@@ -684,24 +685,22 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
           </div>}
           <div className="flex flex-wrap gap-2 rounded-xl bg-indigo-50 border border-indigo-200 p-2" role="group" aria-label="기사 작성과 편집 작업 화면 전환">
             <button type="button" onClick={()=>{if(isEditor&&reporterLocked){void editorReturnRef.current?.();}else if(!reporterLocked)setWorkspaceMode('REPORTER');}}
-              disabled={(reporterLocked&&!isEditor)||editorBusy||attaching||publicationRequested||published}
+              disabled={(reporterLocked&&!isEditor)||editorBusy||attaching||publicationRequested||published||final}
               title={reporterLocked?(isEditor?'지면을 저장하고 내 기사 수정으로 돌아가기':'제출한 기사는 편집장의 수정 허가 후 다시 열립니다.'):'내 기사 작성'}
               aria-pressed={workspaceMode==='REPORTER'}
               className={'rounded-lg px-4 py-2 text-sm font-extrabold '+(reporterLocked&&!isEditor?'bg-slate-200 text-slate-500 cursor-not-allowed':workspaceMode==='REPORTER'?'bg-indigo-900 text-white':'bg-white text-indigo-900')}>
               <BookOpen className="w-4 h-4 inline mr-1"/> 내 기사 작성
             </button>
-            <button type="button" disabled={attaching} onClick={()=>{setWorkspaceMode('EDITOR');setDesk('layout');}}
+            <button type="button" disabled={attaching} onClick={()=>{setWorkspaceMode('EDITOR');setDesk('layout');setUpdates([]);}}
               aria-pressed={workspaceMode==='EDITOR'&&(!isEditor||desk==='layout')}
-              className={'rounded-lg px-4 py-2 text-sm font-extrabold '+(workspaceMode==='EDITOR'&&(!isEditor||desk==='layout')?'bg-indigo-900 text-white':'bg-white text-indigo-900')}>
-              {final||published?'최종 신문':isEditor?'지면 편집':'편집 작업 확인'}
+              className={'rounded-lg px-4 py-2 text-sm font-extrabold '+(isEditor&&updates.length?'wp-notify ':'' )+(workspaceMode==='EDITOR'&&(!isEditor||desk==='layout')?'bg-indigo-900 text-white':'bg-white text-indigo-900')}>
+              {final||published?'최종 신문':isEditor?'지면 편집 · 제출 기사 '+(live?.length||0)+(updates.length?' (새 기사 '+updates.length+')':''):'편집 작업 확인'}
             </button>
               {isEditor&&!final&&!published&&<>
               <span className="wp-role self-center order-first">신문사 편집장</span>
-              <button type="button" className={'desk-action '+(updates.length?'wp-notify':'')} aria-pressed={workspaceMode==='EDITOR'&&desk==='layout'}
-                onClick={()=>{setWorkspaceMode('EDITOR');setDesk('layout');setUpdates([]);}}>제출 기사 {live?.length||0}{updates.length?' · 새 기사 '+updates.length:''}</button>
-              <button type="button" className={'desk-action '+(pendingUnlocks.some(a=>a.status==='PENDING')?'wp-notify':'')} aria-pressed={desk==='team'}
+              <button type="button" className={'desk-action '+(pendingUnlocks.some(a=>a.status==='PENDING')?'wp-notify':'')} aria-pressed={workspaceMode==='EDITOR'&&desk==='team'}
                 onClick={()=>{setWorkspaceMode('EDITOR');setDesk('team');}}>기자 관리 · 수정 허가 {pendingUnlocks.filter(a=>a.status==='PENDING').length}</button>
-              <button type="button" className="desk-action" aria-pressed={desk==='survey'} onClick={()=>{setWorkspaceMode('EDITOR');setDesk('survey');}}>설문</button>
+              <button type="button" className="desk-action" aria-pressed={workspaceMode==='EDITOR'&&desk==='survey'} onClick={()=>{setWorkspaceMode('EDITOR');setDesk('survey');}}>설문</button>
             </>}
           </div>
           {isEditor&&!published&&!final&&!!updates.length&&<div className="wp-new-stories" role="status">
@@ -974,7 +973,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
 
             </section>
           </div>
-          <p className="text-xs text-slate-500">기사 제출 후에는 작성 화면이 잠기고 편집 작업 확인 화면으로 이동합니다. 편집장 허가를 받으면 기자 화면이 다시 열리며, 수정 후 재제출하면 다시 잠깁니다. 편집장의 저장 및 공유 지면은 같은 신문사 학생들에게 표시됩니다.</p>
+
 
         </>}
       </div>

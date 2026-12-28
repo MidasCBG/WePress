@@ -44,6 +44,13 @@ const pages=[],errors=[];
 const btn=(p,name)=>p.getByRole('button',{name,exact:true});
 const open=async uid=>{
   const p=await browser.newPage({viewport:{width:1380,height:880}});pages.push(p);
+  if(uid==='editor')await p.addInitScript(()=>{
+    const schedule=window.setInterval.bind(window);
+    window.setInterval=(fn,ms,...args)=>{
+      if(ms===180000)window.triggerReminder=fn;
+      return schedule(fn,ms,...args);
+    };
+  });
   p.setDefaultTimeout(12000);p.on('pageerror',e=>{errors.push(e.message);console.error(e.message);});
   p.on('dialog',d=>d.accept());
   p.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,180));});
@@ -70,11 +77,18 @@ try{
   await btn(editor,'편집 시작하기').click();
   await btn(editor,'빈 칸에 넣기').first().click();
   await editor.locator('[data-slot="slot-1"][data-print-fit="safe"]').waitFor();
+  await editor.waitForFunction(()=>!!window.triggerReminder);
+  await editor.evaluate(()=>window.triggerReminder());
+  await editor.locator('.wp-save-share[data-remind="true"]').waitFor();
   const divider=editor.getByRole('separator',{name:'마크 영역 너비'});
   await divider.press('ArrowLeft');
   assert.equal(await divider.getAttribute('aria-valuenow'),'19');
+  await editor.getByRole('button',{name:/기자 관리 · 수정 허가/}).click();
+  await btn(editor,'저장하고 내 기사 수정').waitFor();
+  assert.equal(await editor.getByText('함께 보는 신문 편집 화면').count(),0);
   const reporter=await open('reporter');
   await submit(reporter,'두 번째 원고');
+  await editor.getByRole('button',{name:/새 기사 1/}).click();
   await editor.getByText('두 번째 원고',{exact:true}).first().waitFor();
   assert.equal(await divider.getAttribute('aria-valuenow'),'19');
   await btn(editor,'빈 칸에 넣기').first().click();
@@ -95,6 +109,8 @@ try{
   await btn(teacher,'지면에 적용').click();
   await btn(teacher,'최종 저장 · 학생에게 공유').click();
   for(const p of [editor,reporter])await p.locator('.wp-proof-page h2').filter({hasText:'선생님 최종본'}).waitFor();
+  assert.equal(await btn(editor,'편집 시작하기').count(),0);
+  assert.ok(await btn(teacher,'발간 확정').isDisabled());
   await btn(teacher,'지면 잘림 검사').click();await btn(teacher,'발간 확정').click();
   for(const p of pages)await p.locator('.wp-stamp').waitFor();
   assert.deepEqual(errors,[]);

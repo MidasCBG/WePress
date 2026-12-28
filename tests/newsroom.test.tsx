@@ -53,3 +53,21 @@ test('oversize issues fail explicitly and never shorten the source',()=>{
   assert.equal(articles[2].content.length,100000);
   assert.throws(()=>buildSharedPreview(Array.from({length:37},(_,i)=>story(100,String(i))),[],design),/36/);
 });
+
+import {formatPart,defaultArticleAppearance,rebaseText,normalizeArticleAppearance} from '../src/lib/articleAppearance';
+test('서식은 제목, 부제와 본문을 분리하고 겹친 선택과 입력 위치를 보존한다',()=>{
+  let style=formatPart(defaultArticleAppearance,'title',0,0,{fontFamily:'monospace'});
+  style=formatPart(style,'content',1,5,{bold:true});
+  style=formatPart(style,'content',3,7,{italic:true,color:'#cf0000'});
+  assert.equal(style.fontFamily,'serif');
+  assert.equal(style.sections?.title?.fontFamily,'monospace');
+  assert.equal(style.sections?.subtitle,undefined);
+  const plain=normalizeArticleAppearance(JSON.parse(JSON.stringify(style)));
+  assert.deepEqual(plain.sections?.content?.ranges?.map(s=>[s.start,s.end,!!s.bold,!!s.italic]),
+    [[1,3,true,false],[3,5,true,true],[5,7,false,true]]);
+  const moved=rebaseText(style,'content','가나다라마바사','한가나다라마바사');
+  assert.equal(moved.sections?.content?.ranges?.[1].start,4);
+  assert.equal(moved.sections?.content?.ranges?.[2].color,'#cf0000');
+  const bad=normalizeArticleAppearance({sections:{title:{color:'bad',fontFamily:'bad',ranges:[{start:-2,end:12}]}}});
+  assert.deepEqual(bad.sections?.title,{ranges:[]});
+});

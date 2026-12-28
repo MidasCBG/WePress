@@ -72,7 +72,10 @@ export function inkStyle(ink:Section):CSSProperties{
 export function sectionStyle(appearance:ArticleAppearance|undefined,part:Part):CSSProperties{
   if(!appearance)return {};
   const {sections,...base}=normalizeArticleAppearance(appearance);
-  return inkStyle({...base,...sections?.[part]});
+  const result=inkStyle({...base,...sections?.[part]});
+  if(part==='title')result.fontSize=1.22*(sections?.title?.fontSizePct??base.fontSizePct)+'%';
+  if(part==='subtitle')result.fontSize=.9*(sections?.subtitle?.fontSizePct??base.fontSizePct)+'%';
+  return result;
 }
 // Split at both boundaries to preserve other decorations across overlapping selections.
 export function formatPart(style:ArticleAppearance,part:Part,start:number,end:number,patch:Section):ArticleAppearance{

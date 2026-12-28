@@ -3,7 +3,7 @@ import type {EditorialArticle} from './lib/personalEditorial';
 import type {ArticleChart} from './lib/personalArticleCharts';
 import type {NewspaperDesign,MediaPlacement} from './lib/personalDesign';
 import {PaperProof} from './PaperProof';
-import type {ArticleImagePosition} from './lib/articleImagePositions';
+import {defaultImagePosition,type ArticleImagePosition} from './lib/articleImagePositions';
 import {usePrintFit} from './PrintFitProbe';
 
 import {type NewspaperSlot,assignArticle,resizeSlotEdge,setSlotRectangle,type SlotEdge} from './lib/personalSlots';
@@ -99,13 +99,28 @@ export default function PersonalPageCanvas({articles,slots,photos,charts=noExtra
       <legend className="px-1 font-bold text-xs">선택 기사 · 사진과 그래프 크기</legend>
       {visuals.map(({key,name},index)=>{
         const style=design.media?.[selectedId]?.[key];
-        const position=imagePositions[selectedId]?.find(p=>p.key===key);
-        const width=style?.width??position?.width??(position?.flow==="ROW"?75:48);
+        const body=placed.find(a=>a.id===selectedId)?.content||'';
+        const anchor=(k:string)=>imagePositions[selectedId]?.find(p=>p.key===k)??defaultImagePosition(k,body);
+        const position=anchor(key);
+        const width=style?.width??position.width;
+        const stack=visuals.map((item,i)=>({...item,order:design.media?.[selectedId]?.[item.key]?.order??i}))
+          .filter(item=>anchor(item.key).afterParagraph===position.afterParagraph).sort((a,b)=>a.order-b.order);
+        const rank=stack.findIndex(item=>item.key===key);
+        const shift=(step:number)=>{
+          const moved=stack.splice(rank,1)[0];stack.splice(rank+step,0,moved);
+          stack.forEach(({key:k},order)=>onMediaChange(selectedId,k,{
+            width:design.media?.[selectedId]?.[k]?.width??anchor(k).width,align:anchor(k).side,order
+          }));
+        };
         return <label key={key} className="flex gap-2 items-center text-xs">
           <span className="w-1/3 truncate" title={name}>{name}</span>
           <input aria-label={name+' 너비'} type="range" className="min-w-0 flex-1 cursor-ew-resize touch-none" min={25} max={100} value={width}
             onChange={e=>onMediaChange(selectedId,key,{width:Number(e.target.value),align:style?.align??position?.side??'left',order:style?.order??index})}/>
           <span className="w-10 text-right">{width}%</span>
+          {stack.length>1&&<>
+            <button type="button" disabled={!rank} aria-label={name+' 표시 순서 앞으로'} onClick={()=>shift(-1)}>↑</button>
+            <button type="button" disabled={rank===stack.length-1} aria-label={name+' 표시 순서 뒤로'} onClick={()=>shift(1)}>↓</button>
+          </>}
         </label>;
       })}
     </fieldset>}
