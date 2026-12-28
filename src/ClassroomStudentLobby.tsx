@@ -233,7 +233,7 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
     finally{setBusy(false);}
   };
   useEffect(()=>{
-    if(!student||!showNewspaper||!assignedPaperId)return;
+    if(!student||!assignedPaperId)return;
     // The teacher may move a student out of the newspaper in real time.
     // Keep their classroom account APPROVED, but immediately close the
     // newspaper view when access is revoked or reassigned.
@@ -241,7 +241,7 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
       if(snap.metadata.fromCache||snap.metadata.hasPendingWrites)return;
       if(snap.exists()&&snap.data().active===true&&snap.data().newspaperId===assignedPaperId)return;
       setAssignedPaperId('');setCode('');
-      onBackToClassroom();
+      if(showNewspaper)onBackToClassroom();
       setNotice('선생님이 신문사 배정을 해제했습니다. 새로운 코드를 입력해 입장해 주세요.');
     },e=>setError('신문사 배정 확인 실패: '+e.message));
   },[student?.uid,student?.route.teacherUid,showNewspaper,assignedPaperId,onBackToClassroom]);

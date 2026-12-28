@@ -1906,3 +1906,68 @@ test('학년말 정리는 미리 본 학급만 종료하고 선택한 원고와 
   assert.equal((await preview()).targets.length,0);
   await assert.rejects(previewYearEnd(ctx,{...f,schoolId:'other'},[],options));
 });
+
+import {managePersonalNewspaper,newspaperOrder,listPersonalNewspapers} from '../src/lib/personalFirestore';
+
+test('신문사 번호는 1번부터 숫자순이고 삭제 후에도 다른 번호를 바꾸지 않는다',()=>{
+  const rows=[10,4,11,3,1,2].map(id=>({title:id+'번 신문사',id:String(id)}));
+  assert.deepEqual(rows.sort(newspaperOrder).map(row=>row.id),['1','2','3','4','10','11']);
+});
+
+test('교사가 신문사를 삭제하면 그 모둠의 승인과 원고는 남고 학생만 새 코드를 입력할 수 있다',async()=>{
+  const uid='teacher-uid-a';
+  const db=env.authenticatedContext(uid,{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const ctx={uid,db,projectId} as any;
+  const folder=schoolClassFolderId('ORDER',2026,6,4);
+  const ref=(path:string)=>doc(db,'teachers',uid,path);
+  await setDoc(ref('classrooms/'+folder),{id:folder,schoolId:'ORDER',year:2026,grade:6,classNum:4});
+  const draft={classFolderId:folder,schoolId:'ORDER',teacherName:'담임',teacherType:'HOMEROOM'};
+  const [a,b]=await createPersonalNewspapers(ctx,draft,2,crypto.randomUUID());
+  const member=(name:string)=>ref('classLobbies/'+folder+'/students/'+name);
+  const access=(name:string)=>ref('studentAccess/'+name);
+  for(const [student,paper] of [['remove-a',a],['remove-b',a],['stay',b]] as const){
+    await setDoc(member(student),{name:student,status:'APPROVED',assignedNewspaperId:student==='remove-a'?null:paper.id});
+    await setDoc(access(student),{newspaperId:paper.id,classFolderId:folder,active:true,code:paper.code});
+  }
+  await setDoc(ref('editorAssignments/'+a.id),{editorUid:'remove-a'});
+  await setDoc(ref('invitations/order-test'),{newspaperId:a.id,status:'claimed'});
+  const article=ref('newspapers/'+a.id+'/articles/remove-a');
+  const photo=ref('newspapers/'+a.id+'/articleImages/remove-a');
+  await setDoc(article,{content:'저장한 기사'});
+  await setDoc(photo,{dataUrl:'saved'});
+  await assert.rejects(managePersonalNewspaper(ctx,a.id,'DELETE','wrong-folder'));
+  assert.equal((await getDoc(access('remove-a'))).exists(),true);
+  const result=await managePersonalNewspaper(ctx,a.id,'DELETE',folder);
+  assert.equal(result.affectedStudents,2);
+  assert.equal((await getDoc(ref('newspaperCodes/'+a.code))).exists(),false);
+  assert.equal((await getDoc(ref('invitations/order-test'))).get('status'),'revoked');
+  assert.equal((await getDoc(ref('editorAssignments/'+a.id))).exists(),false);
+  assert.equal((await getDoc(ref('publicPapers/'+a.id))).get('status'),'DELETED');
+  assert.equal((await getDoc(article)).get('content'),'저장한 기사');
+  assert.equal((await getDoc(photo)).get('dataUrl'),'saved');
+  for(const id of ['remove-a','remove-b']){
+    assert.equal((await getDoc(access(id))).exists(),false);
+    assert.equal((await getDoc(member(id))).get('status'),'APPROVED');
+    assert.equal((await getDoc(member(id))).get('assignedNewspaperId'),null);
+  }
+  assert.equal((await getDoc(access('stay'))).get('newspaperId'),b.id);
+  assert.equal((await getDoc(member('stay'))).get('assignedNewspaperId'),b.id);
+  assert.equal((await getDoc(ref('newspaperCodes/'+b.code))).get('newspaperId'),b.id);
+  assert.equal((await getDoc(ref('newspapers/'+b.id))).get('title'),'2번 신문사');
+  const student=env.authenticatedContext('remove-a',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  const target=doc(student,'teachers',uid,'studentAccess','remove-a');
+  const join=(p:typeof a)=>({newspaperId:p.id,code:p.code,classFolderId:folder,active:true,expiresAt:Timestamp.fromMillis(Date.now()+3600000)});
+  await assertFails(setDoc(target,join(a)));
+  await assertSucceeds(setDoc(target,join(b)));
+  await setDoc(ref('newspaperCodes/'+a.code),{newspaperId:b.id,classFolderId:folder});
+  await managePersonalNewspaper(ctx,a.id,'DELETE',folder);
+  assert.equal((await getDoc(target)).get('newspaperId'),b.id);
+  assert.equal((await getDoc(ref('newspaperCodes/'+a.code))).get('newspaperId'),b.id);
+  const own=crypto.randomUUID();
+  const [personal]=await createPersonalNewspapers(ctx,draft,1,own,0,true);
+  await managePersonalNewspaper(ctx,personal.id,'DELETE',folder);
+  const [newPersonal]=await createPersonalNewspapers(ctx,draft,1,own,0,true);
+  assert.notEqual(newPersonal.id,personal.id);
+  assert.equal(newPersonal.title,'4번 신문사');
+  assert.deepEqual((await listPersonalNewspapers(ctx)).filter(row=>row.classFolderId===folder).map(row=>row.id),[a.id,b.id,personal.id,newPersonal.id]);
+});

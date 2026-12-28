@@ -192,3 +192,7 @@ body:has(.wp-desk-nav) header.sticky.top-0 {position:static}
  .desk-table td,.desk-table th{padding:0}.desk-table th{width:100%}
  .desk-table td:nth-child(2)::before{content:'입장 '}.desk-table td:nth-child(3)::before{content:'제출 '}
 }
+
+.desk-codes .desk-code-actions{display:flex;align-items:center;justify-content:space-between;width:100%;border-top:1px solid #e5ebf0;padding-top:9px;color:#526579;font-size:13px}
+.desk-code-actions button{display:inline-flex;align-items:center;gap:5px;border:1px solid #e4c9cb;background:#fff;color:#972e38;font-weight:700;font-size:13px;border-radius:8px;padding:7px 11px}
+.desk-code-actions button:enabled:hover{background:#fff1f2;border-color:#bc6670}
