@@ -111,6 +111,20 @@ async function confirmGoogleAccount(token:string,ownerSub:string) {
   if(profile.sub!==ownerSub)throw Error('프로젝트 관리 권한을 승인한 Google 계정이 WePress 로그인 계정과 다릅니다.');
 }
 
+export class FirebaseLinkBlocked extends Error {
+  constructor(readonly projectId:string,readonly ownerSub:string){
+    super('Firebase 이용약관과 Google 계정 권한을 확인한 뒤 같은 프로젝트로 다시 시도하세요.');
+  }
+}
+
+function managementError(status:number,error:any,fallback:string){
+  const message=String(error?.message||fallback);
+  return Object.assign(new Error(message),{
+    permissionDenied:status===403||error?.code===7||error?.status==='PERMISSION_DENIED',
+    termsRequired:/terms of service|terms of use|terms of agreement|\btos\b|이용약관|서비스 약관/i.test(message+' '+JSON.stringify(error?.details||[]))
+  });
+}
+
 async function googleApi(token: string, url: string, method='GET', body?: unknown): Promise<any> {
   const res = await fetch(url, {
     method,
@@ -123,9 +137,9 @@ async function googleApi(token: string, url: string, method='GET', body?: unknow
     if(res.status===409 || data.error?.status==='ALREADY_EXISTS' ||
        /already exists|already in use|already used/i.test(message))
       throw Error('이미 존재하거나 사용 중인 프로젝트 ID입니다. 다른 이름을 입력하거나 본인 프로젝트라면 [기존 프로젝트 연결]을 이용해 주세요.');
-    if(res.status===403)throw Error('이 Google 계정에 관리 권한이 없습니다. 저장 공간을 만든 계정과 학교의 권한 설정을 확인하세요.');
+    if(res.status===403)throw managementError(403,null,'이 Google 계정에 관리 권한이 없습니다. 저장 공간을 만든 계정과 학교의 권한 설정을 확인하세요.');
     if(res.status===404)throw Error('프로젝트를 찾을 수 없습니다. 프로젝트 ID와 삭제 여부를 확인하세요.');
-    throw Error(message || 'Google API 오류 ('+res.status+')');
+    throw managementError(res.status,data.error,message || 'Google API 오류 ('+res.status+')');
   }
   return data;
 }
@@ -135,7 +149,7 @@ async function waitOperation(token: string, name:string, host:string, rounds=12)
   for(let i=0;i<rounds;i++){
     const op = await googleApi(token,host+'/'+(name.startsWith('/') ? name.slice(1) : name));
     if(op.done) {
-      if(op.error) throw Error(op.error.message || 'Google 프로젝트 생성 작업이 실패했습니다.');
+      if(op.error) throw managementError(0,op.error,'Google 프로젝트 생성 작업이 실패했습니다.');
       return op.response || op;
     }
     await pause(2500);
@@ -219,9 +233,28 @@ export async function startTeacherFirebaseSetup(args: {
     'https://serviceusage.googleapis.com/v1/projects/'+projectId+'/services/firebase.googleapis.com:enable','POST',{});
   if(service.name)await waitOperation(token,service.name,'https://serviceusage.googleapis.com/v1',16);
 
-  progress('Firebase 리소스 연결');
-  const added=await googleApi(token,'https://firebase.googleapis.com/v1beta1/projects/'+projectId+':addFirebase','POST',{});
-  if(added.name)await waitOperation(token,added.name,'https://firebase.googleapis.com/v1beta1',20);
+  return finishFirebaseSetup(token,args.ownerSub,projectId,progress);
+}
+
+// Resume only the link step. Never repeat Cloud project creation or retain an OAuth token.
+export async function retryFirebaseLink(blocked:FirebaseLinkBlocked,clientId:string,ownerSub:string,progress:(text:string)=>void){
+  if(!clientId||!ownerSub||blocked.ownerSub!==ownerSub)throw Error('처음 설정한 Google 계정으로 다시 로그인하세요.');
+  assertPersonalProject(blocked.projectId);
+  const token=await waitForGoogleOAuth(clientId);
+  await confirmGoogleAccount(token,ownerSub);
+  return finishFirebaseSetup(token,ownerSub,blocked.projectId,progress);
+}
+
+async function finishFirebaseSetup(token:string,ownerSub:string,projectId:string,progress:(text:string)=>void):Promise<FirebaseConnection>{
+  progress('수업용 Firebase 연결 중');
+  try{
+    const added=await googleApi(token,'https://firebase.googleapis.com/v1beta1/projects/'+projectId+':addFirebase','POST',{});
+    if(added.name)await waitOperation(token,added.name,'https://firebase.googleapis.com/v1beta1',20);
+  }catch(error){
+    if(error instanceof Error&&(('permissionDenied' in error&&error.permissionDenied)||('termsRequired' in error&&error.termsRequired)))
+      throw new FirebaseLinkBlocked(projectId,ownerSub);
+    throw error;
+  }
 
   progress('WePress 웹앱 등록');
   const app=await googleApi(token,'https://firebase.googleapis.com/v1beta1/projects/'+projectId+'/webApps','POST',{
@@ -236,7 +269,7 @@ export async function startTeacherFirebaseSetup(args: {
   if(config.projectId!==projectId || !config.appId || !config.apiKey)throw Error('Firebase 연결 정보가 아직 준비되지 않았습니다. 콘솔에서 확인해 주세요.');
 
   const connection:FirebaseConnection={
-    ownerSub:args.ownerSub,projectId:config.projectId,appId:config.appId,
+    ownerSub,projectId:config.projectId,appId:config.appId,
     apiKey:config.apiKey,authDomain:config.authDomain||config.projectId+'.firebaseapp.com',
     createdAt:new Date().toISOString(),status:'SETUP_REQUIRED'
   };

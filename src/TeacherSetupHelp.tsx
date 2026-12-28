@@ -1,4 +1,27 @@
 import React from 'react';
+import {ExternalLink} from 'lucide-react';
+
+export function FirebaseTermsLink(){
+  return <a href="https://console.firebase.google.com/?forceCheckTos=true" target="_blank" rel="noopener noreferrer"
+    className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-300 bg-white px-3 py-2 text-sm font-bold text-indigo-900 hover:bg-indigo-50">
+    Firebase 최초 이용 및 약관 확인 <ExternalLink aria-hidden size={15}/>
+  </a>;
+}
+
+export function FirebaseFirstUse({project}:{project?:string}){
+  return <aside className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm leading-relaxed text-amber-950 break-keep">
+    <h3 className="font-extrabold">{project?'Firebase 연결이 중단됐습니다':'Firebase를 처음 사용하시나요?'}</h3>
+    {project?<p role="alert">Google 프로젝트 <strong className="break-all">{project}</strong>는 만들어졌습니다. 약관 동의 또는 계정 권한을 확인한 뒤 이 프로젝트로 계속하세요.</p>:
+      <p>별도 회원가입 없이 Google 계정으로 이용합니다. 이미 Firebase 약관에 동의했다면 바로 1단계로 넘어가세요.</p>}
+    <ol className="list-decimal space-y-1 pl-5">
+      <li>아래 링크를 열고 <strong>위프레스에 로그인한 Google 계정</strong>을 선택하세요.</li>
+      <li>약관이 나오면 내용을 읽고 동의하세요. 약관이 나오지 않으면 이 창으로 돌아오세요.</li>
+      <li>{project?'아래 [같은 프로젝트로 다시 시도]를 누르세요.':'이 창에서 [확인하고 설정 시작하기]를 누르세요. 프로젝트는 위프레스에서 만들 수 있습니다.'}</li>
+    </ol>
+    <FirebaseTermsLink/>
+    {project&&<p className="text-xs leading-relaxed">이미 동의했는데도 연결되지 않으면 Google 계정이 맞는지 확인하세요. 학교 계정은 관리자가 Firebase 사용을 제한할 수 있습니다.</p>}
+  </aside>;
+}
 
 const tips=[
   ['왜 처음에 설정하나요?', '학생이 기사를 보내면 편집장이 자기 기기에서 지면을 만들고 선생님이 발간합니다. 이때 함께 쓸 수업용 Firebase를 선생님 계정에 연결합니다. 학생은 별도의 설치나 Firebase 설정 없이 참여합니다.'],

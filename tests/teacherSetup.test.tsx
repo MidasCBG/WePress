@@ -4,6 +4,65 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import TeacherStorageStatus,{StorageRoles} from '../src/TeacherStorageStatus';
 import type {StorageHealth} from '../src/lib/teacherStorage';
+import {FirebaseFirstUse} from '../src/TeacherSetupHelp';
+import {FirebaseLinkBlocked,retryFirebaseLink,startTeacherFirebaseSetup} from '../src/lib/firebaseProvisioning';
+
+test('first use and retry both link to the official terms flow without forcing extra signup',()=>{
+  const intro=renderToStaticMarkup(<FirebaseFirstUse/>);
+  const retry=renderToStaticMarkup(<FirebaseFirstUse project="demo-class"/>);
+  assert.match(intro,/별도 회원가입 없이.*바로 1단계.*위프레스에 로그인한 Google 계정/);
+  for(const html of [intro,retry]){
+    assert.match(html,/https:\/\/console\.firebase\.google\.com\/\?forceCheckTos=true/);
+    assert.match(html,/target="_blank" rel="noopener noreferrer"/);
+  }
+  assert.match(retry,/demo-class.*같은 프로젝트로 다시 시도.*학교 계정/);
+});
+
+test('Firebase terms retry checks the Google account and never creates a second Cloud project',async t=>{
+  const originalWindow=Object.getOwnPropertyDescriptor(globalThis,'window');
+  const originalStorage=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+  const restore=(key:string,original?:PropertyDescriptor)=>{
+    if(original)Object.defineProperty(globalThis,key,original);
+    else Reflect.deleteProperty(globalThis,key);
+  };
+  t.after(()=>{restore('window',originalWindow);restore('localStorage',originalStorage);});
+  const args={ownerSub:'demo-owner',projectId:'demo-class',clientId:'mock',displayName:'demo'};
+  let signedIn=args.ownerSub,created=0,links=0,stored='';
+  const initTokenClient=({callback}:any)=>({requestAccessToken:()=>callback({access_token:'mock-only'})});
+  Object.defineProperty(globalThis,'window',{configurable:true,value:{google:{accounts:{oauth2:{initTokenClient}}}}});
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+    getItem:()=>null,setItem:(_key:string,value:string)=>{stored=value;}
+  }});
+  t.mock.method(globalThis,'fetch',async (url:string)=>{
+    if(url.endsWith('/userinfo'))return Response.json({sub:signedIn});
+    if(url.endsWith('/v3/projects')){created++;return Response.json({});}
+    if(url.endsWith(':enable'))return Response.json({});
+    if(url.endsWith('/projects/demo-class:addFirebase')){
+      links++;
+      if(links===1)return Response.json({error:{status:'PERMISSION_DENIED'}},{status:403});
+      if(links===2)return Response.json({name:'operations/link'});
+      return Response.json({});
+    }
+    if(url.endsWith('/operations/link'))return Response.json({done:true,error:{code:9,message:'Accept Firebase Terms of Service'}});
+    if(url.endsWith('/webApps'))return Response.json({name:'operations/register'});
+    if(url.endsWith('/operations/register'))return Response.json({done:true,response:{name:'projects/demo-class/webApps/mock'}});
+    if(url.endsWith('/config'))return Response.json({projectId:args.projectId,appId:'mock',apiKey:'fixture'});
+    throw Error('Unexpected operation '+url);
+  });
+  const blocked=await startTeacherFirebaseSetup(args).catch(e=>e);
+  assert.ok(blocked instanceof FirebaseLinkBlocked);
+  const retry=()=>retryFirebaseLink(blocked,args.clientId,args.ownerSub,()=>{});
+  signedIn='wrong-owner';
+  await assert.rejects(retry,/다릅니다/);
+  assert.equal(links,1);
+  signedIn=args.ownerSub;
+  await assert.rejects(retry,FirebaseLinkBlocked);
+  assert.equal(stored,'');
+  assert.equal((await retry()).projectId,args.projectId);
+  assert.equal(created,1);
+  assert.equal(links,3);
+  assert.doesNotMatch(stored,/mock-only/);
+});
 
 function status(health:StorageHealth|'setup'){
   const noop=()=>{};

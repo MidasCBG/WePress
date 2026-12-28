@@ -9,13 +9,13 @@ import {
   ChevronRight, Bell, Move, Maximize2, StickyNote, FolderDown, LogOut,
   HelpCircle, Layers, CheckSquare, ExternalLink
 } from 'lucide-react';
-import {firebaseConnectionKey, getFirebaseConnection, saveFirebaseConnection, startTeacherFirebaseSetup, connectExistingTeacherFirebase} from './lib/firebaseProvisioning';
+import {firebaseConnectionKey, getFirebaseConnection, saveFirebaseConnection, startTeacherFirebaseSetup, connectExistingTeacherFirebase, FirebaseLinkBlocked, retryFirebaseLink} from './lib/firebaseProvisioning';
 import {storeConnectionInDrive, restoreConnectionFromDrive} from './lib/firebaseConnectionDrive';
 import {numberedStudent} from './lib/roomStudentIdentity';
 import TeacherStorageStatus,{StorageRoles,primaryAction} from './TeacherStorageStatus';
 import {forgetLink,linkKeys,readFlag,storageErrorMessage,storageFailure} from './lib/teacherStorage';
 import {preparePersonalFirestore,verifyPersonalGoogleAuthProvider,inspectPersonalFirestoreRules,WEPRESS_PERSONAL_RULES_VERSION} from './lib/firebaseFirestoreSetup';
-import TeacherSetupHelp from './TeacherSetupHelp';
+import TeacherSetupHelp,{FirebaseFirstUse,FirebaseTermsLink} from './TeacherSetupHelp';
 import PersonalClassFolders, {StorageTip} from './PersonalClassFolders';
 import PersonalNewspapersPanel from './PersonalNewspapersPanel';
 import ClassNumberSelect,{isValidClassNumber} from './ClassNumberSelect';
@@ -1008,6 +1008,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
   const steps=['먼저 읽어보기','Firebase 연결','로그인 설정','보안 규칙·저장 확인','학급 보관함'];
 
   const [mode,setMode] = useState('create');
+  const [blockedLink,setBlockedLink]=useState<FirebaseLinkBlocked|null>(null);
   const [projectId,setProjectId] = useState(()=>'wepress-'+crypto.randomUUID().slice(0,8));
   const [projectIdMode,setProjectIdMode] = useState('auto');
   const [customProjectSuffix,setCustomProjectSuffix] = useState('');
@@ -1184,9 +1185,9 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
     }
   };
   const createOrConnect = async () => {
-    const name = (mode==='create' && projectIdMode==='custom'
+    const name = blockedLink?.projectId ?? (mode==='create' && projectIdMode==='custom'
       ? 'wepress-'+customProjectSuffix : projectId).trim();
-    if(mode==='create' && projectIdMode==='custom' && !validCustomSuffix){
+    if(!blockedLink && mode==='create' && projectIdMode==='custom' && !validCustomSuffix){
       showToast('직접 입력하는 ID 뒷부분은 3~23자의 영문 소문자·숫자·하이픈이어야 하며 처음과 끝은 영문 또는 숫자여야 합니다.','error');
       return;
     }
@@ -1194,16 +1195,20 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
     if(isWorking)return;
     if(connection){showToast('이미 연결된 Firebase를 사용합니다.','info');return;}
     if(!window.confirm(
-      mode==='create'
+      blockedLink ? name+' 프로젝트에 Firebase 연결을 다시 시도합니다. 새 프로젝트는 만들지 않습니다. 계속할까요?'
+      : mode==='create'
         ? '현재 Google 계정의 Cloud 프로젝트를 새로 만들고 Firebase 서비스를 추가합니다. Google 관리자 권한 동의가 필요하며 Google의 프로젝트 생성 정책이 적용됩니다. 계속할까요?'
         : '기존 Firebase 프로젝트에 대한 Google 계정의 관리 권한을 확인하고 WePress 연결 정보를 가져옵니다. 계속할까요?'
     ))return;
     setBusy(true);setProgress('Google 인증 요청 준비 중');
     try {
       const args={clientId:GOOGLE_CLIENT_ID,ownerSub:session.userId,projectId:name,onProgress:setProgress};
-      const item=mode==='create'
+      const item=blockedLink
+        ? await retryFirebaseLink(blockedLink,GOOGLE_CLIENT_ID,session.userId,setProgress)
+        : mode==='create'
         ? await startTeacherFirebaseSetup({...args,displayName:'WePress '+name})
         : await connectExistingTeacherFirebase(args);
+      setBlockedLink(null);
       setConnection(item);
       setRulesStatus('needs-check');setRulesNotice('');
       onStorageChanged?.();
@@ -1213,7 +1218,12 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
       showToast('Firebase를 등록했습니다. 이제 선생님과 학생 로그인을 설정하세요.','success');
     } catch(e) {
       showToast(storageErrorMessage(e),'error');
-      setProgress(storageErrorMessage(e)+(mode==='create'?' 프로젝트가 이미 만들어졌다면 [이전에 쓰던 공간 연결]을 선택하세요.':''));
+      if(e instanceof FirebaseLinkBlocked){
+        setBlockedLink(e);
+        setProgress('');
+      }else{
+        setProgress(storageErrorMessage(e)+(!blockedLink&&mode==='create'?' 프로젝트가 이미 만들어졌다면 [이전에 쓰던 공간 연결]을 선택하세요.':''));
+      }
     } finally {setBusy(false);}
   };
   const verifyGoogleProvider=async()=>{
@@ -1273,8 +1283,8 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
           <li>3. 보안 규칙과 저장 확인</li>
           <li>4. 학급과 신문사 준비</li>
         </ol>
-        <button type="button" disabled={isWorking} onClick={()=>{setWizardStep(-1);setStepDirection('next');setOpen(true);}}
-          className={primaryAction}>Firebase 설정 시작하기</button>
+        <button type="button" disabled={isWorking} onClick={()=>{setWizardStep(blockedLink?0:-1);setStepDirection('next');setOpen(true);}}
+          className={primaryAction}>{blockedLink?'Firebase 설정 이어하기':'Firebase 설정 시작하기'}</button>
         <p className="text-xs text-slate-600">다른 컴퓨터에서 사용하셨다면 1단계에서 기존 Firebase를 연결하세요.</p>
       </div>:<TeacherStorageStatus project={connection.projectId}
         health={connection.status==='READY'?health:'setup'} busy={isWorking}
@@ -1369,8 +1379,9 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
           <div className="relative flex-1 overflow-y-auto overflow-x-hidden px-4 sm:px-6 py-5" aria-live="polite">
             <div key={wizardStep}
               className={stepDirection==='next'?'wepress-wizard-next':'wepress-wizard-previous'}>
-              {!(wizardStep===0&&connection)&&<TeacherSetupHelp step={wizardStep}/>}
+              {!(wizardStep===0&&(connection||blockedLink))&&<TeacherSetupHelp step={wizardStep}/>}
               {wizardStep===-1&&<div className="space-y-4">
+                {!connection&&!blockedLink&&<FirebaseFirstUse/>}
                 <StorageRoles/>
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 space-y-1">
                   <p className="font-extrabold text-sm text-emerald-950">학생 작업물은 누구의 공간에 저장되나요?</p>
@@ -1385,7 +1396,20 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
               <TeacherStorageStatus project={connection.projectId} health={connection.status==='READY'?health:'setup'}
                 busy={isWorking} retry={()=>{setOpen(false);onStorageChanged();}} change={recover}
                 inspect={()=>{setOpen(false);void confirmRulesVersion();}} version={WEPRESS_PERSONAL_RULES_VERSION} checked={rulesStatus==='checked-on-device'}/>
+            </div>:blockedLink?<div className="space-y-3">
+              <FirebaseFirstUse project={blockedLink.projectId}/>
+              <button type="button" className={primaryAction} disabled={isWorking} onClick={createOrConnect}>
+                {busy?'연결 확인 중…':'같은 프로젝트로 다시 시도'}
+              </button>
+              <button type="button" className="block text-xs text-slate-600 underline" disabled={isWorking}
+                onClick={()=>{setProjectId(blockedLink.projectId);setMode('existing');setBlockedLink(null);setProgress('');}}>
+                이미 Firebase 연결을 마쳤거나 다른 프로젝트를 사용하려면 기존 프로젝트 선택
+              </button>
             </div>:<>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-700">
+              <span>처음이라면 같은 Google 계정으로 약관을 먼저 확인하세요.</span>
+              <FirebaseTermsLink/>
+            </div>
             <div className="flex flex-wrap gap-2">
               <button type="button" aria-pressed={mode==='create'} onClick={()=>{if(mode!=='create')setProjectId('wepress-'+crypto.randomUUID().slice(0,8));setMode('create');setProgress('');}} disabled={isWorking}
                 className={`rounded-lg px-3 py-2 text-xs font-bold border ${mode==='create'?'bg-indigo-900 text-white border-indigo-900':'bg-white text-slate-700 border-slate-300'}`}>
