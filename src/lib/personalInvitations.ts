@@ -4,7 +4,7 @@
  * capability; possession of the link allows exactly one anonymous Firebase
  * account to claim the invitation. Never use four-digit class codes here.
  */
-import { collection, doc, getDoc, getDocs, runTransaction, setDoc, Timestamp } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, runTransaction, Timestamp } from 'firebase/firestore';
 import { type TeacherFirestore } from './personalFirestore';
 import { type FirebaseConnection } from './firebaseProvisioning';
 
@@ -34,7 +34,12 @@ export async function createStudentInvitation(
     expiresAt:Timestamp.fromMillis(Date.now()+ttlHours*3600000),
     accessExpiresAt:Timestamp.fromMillis(Date.now()+90*24*3600000),
   };
-  await setDoc(invitation,item);
+  await runTransaction(ctx.db,async tx=>{
+    const current=await tx.get(ref);
+    if(!current.exists()||current.get('classFolderId')!==item.classFolderId||
+      ['DELETED','ARCHIVED','PUBLISHED'].includes(current.get('status')))throw Error('종료된 신문사에는 초대할 수 없습니다.');
+    tx.set(invitation,item);
+  });
   return invitation.id;
 }
 

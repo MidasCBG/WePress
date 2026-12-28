@@ -394,17 +394,20 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
           classFolderId:folder.id,teacherName:session.name,
           teacherType:session.teacherType,grade:folder.grade,classNum:folder.classNum,
           grades:[folder.grade],subjects:session.subjects
-        },1,requestId);
-        const batch=writeBatch(ctx.db);
-        batch.update(doc(ctx.db,'teachers',ctx.uid,'classLobbies',folder.id,'students',student.uid),{
-          status:'APPROVED',assignedNewspaperId:paper.id
+        },1,requestId,0,true);
+        const granted=await runTransaction(ctx.db,async tx=>{
+          const root=doc(ctx.db,'teachers',ctx.uid);
+          const access=doc(root,'studentAccess',student.uid);
+          const lobby=doc(root,'classLobbies',folder.id,'students',student.uid);
+          const [existing,member,issue]=await Promise.all([tx.get(access),tx.get(lobby),tx.get(doc(root,'newspapers',paper.id))]);
+          if(existing.exists()||member.get('status')!=='APPROVED'||member.get('assignedNewspaperId')||
+            issue.get('classFolderId')!==folder.id||!['WRITING','EDITING','REVISION','REVIEW'].includes(issue.get('status')))return false;
+          tx.update(lobby,{assignedNewspaperId:paper.id});
+          tx.set(access,{newspaperId:paper.id,classFolderId:folder.id,active:true,
+            expiresAt:Timestamp.fromMillis(Date.now()+90*86400000),mode:'PERSONAL'});
+          return true;
         });
-        batch.set(doc(ctx.db,'teachers',ctx.uid,'studentAccess',student.uid),{
-          newspaperId:paper.id,classFolderId:folder.id,active:true,
-          expiresAt:Timestamp.fromMillis(Date.now()+90*86400000),mode:'PERSONAL'
-        });
-        await batch.commit();
-        completed++;
+        if(granted)completed++;
       }
       await refreshPapers();
       showToast('학생 '+completed+'명의 개인 신문 제작실을 생성·배정했습니다.','success');

@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { RefreshCw, Plus } from 'lucide-react';
+import { RefreshCw, Plus, Trash2 } from 'lucide-react';
 import {collection,query,where,getCountFromServer,doc,getDoc,updateDoc,serverTimestamp} from 'firebase/firestore';
 import {loadEditorialSnapshot} from './lib/personalEditorial';
 import {createNewspaperSlots,migrateToSlots} from './lib/personalSlots';
 import {buildSharedPreview} from './lib/personalSharedPreview';
 import {
   connectTeacherFirestore, listPersonalNewspapers, createPersonalNewspapers, listClassFolders, addClassFolder,
-  verifyPersonalNewspaperJoin, isActivePersonalNewspaper, managePersonalNewspaper, schoolClassFolderId,
+  verifyPersonalNewspaperJoin, isActivePersonalNewspaper, managePersonalNewspaper, schoolClassFolderId, newspaperOrder,
   inspectClassFolder, deleteEmptyClassFolder,
   type PersonalNewspaper, type ClassFolder,
 } from './lib/personalFirestore';
@@ -51,7 +51,8 @@ footer{text-align:center;padding:24px;color:#b5b5bd;font-size:clamp(15px,1.5vw,2
     const title=doc.getElementById('wepress-projector-class');
     if(title)title.textContent=classLabel;
     grid.replaceChildren();
-    for(const paper of rows){
+    for(const paper of [...rows].sort(newspaperOrder)){
+      if(paper.status==='PUBLISHED'||!isActivePersonalNewspaper(paper))continue;
       if(!/^\d{4}$/.test(String(paper.code||'')))continue;
       const box=doc.createElement('section');box.className='paper';
       const name=doc.createElement('div');name.className='name';
@@ -123,6 +124,7 @@ export default function PersonalNewspapersPanel({
     };
   },[papers,selectedFolder]);
   const openReview=(paper:PersonalNewspaper)=>{
+    if(managementBusy||busy)return;
     if(reviewPaper){showToast('먼저 열어 둔 신문으로 돌아가 작업을 마치고 신문사 목록으로 나와 주세요.','info');return;}
     setReviewTab(tab);choose(tab);window.scrollTo(0,0);
     const path='#/teacher/review/'+paper.id;
@@ -185,7 +187,7 @@ export default function PersonalNewspapersPanel({
         }
       }
       if(seq!==refreshSeqRef.current)return;
-      setPapers(allPapers.filter(x=>x.schoolId===session.schoolId));
+      setPapers(allPapers.filter(x=>x.schoolId===session.schoolId).sort(newspaperOrder));
       // Show ALL teacher-owned folders in the management list, including older
       // school years and legacy test records. The working selector is restricted
       // to the current school to protect student routing.
@@ -374,18 +376,25 @@ export default function PersonalNewspapersPanel({
     }finally{setFolderActionBusy(null);}
   };
   const manage=async(paper:PersonalNewspaper,action:'ARCHIVE'|'DELETE')=>{
-    if(managementBusy||busy)return;
+    if(managementBusy||busy||reviewPaper?.id===paper.id)return;
+    const memberCount=current?.members[paper.id];
     const question=action==='ARCHIVE'
       ? paper.title+'을(를) 보관할까요? 기존 기사와 지면은 보존되지만 학생 코드는 무효화되고 접속이 종료됩니다.'
-      : paper.title+'을(를) 삭제 목록으로 옮길까요? 학생·원고·발간 자료가 없는 신문사만 삭제할 수 있습니다. 원본 데이터는 안전을 위해 보존됩니다.';
+      : [paper.title+'를 삭제할까요?', '',
+          (memberCount?'현재 입장한 '+memberCount+'명은':'이 신문사에 배정된 학생만')+' 학급 승인을 유지한 채 새 코드를 입력하는 화면으로 돌아갑니다.',
+          '이 신문사의 코드와 초대 링크는 닫힙니다. 다른 신문사 번호와 코드는 유지됩니다.',
+          '저장된 원고와 사진은 [발간·보관]에서 읽을 수 있습니다. 저장하지 않은 작업은 사라질 수 있습니다.'
+        ].join('\n');
     if(!window.confirm(question))return;
     setManagementBusy(paper.id);
     try{
       const ctx=await connect();
-      const result=await managePersonalNewspaper(ctx,paper.id,action);
+      const result=await managePersonalNewspaper(ctx,paper.id,action,selectedFolder);
+      pendingRef.current=null;
+      setPapers(old=>old.map(item=>item.id===paper.id?{...item,status:action==='DELETE'?'DELETED':'ARCHIVED'}:item));
       await refresh();
       showToast(paper.title+(action==='ARCHIVE'?' 보관 완료':' 삭제 목록으로 이동 완료')+
-        (result.affectedStudents?' · '+result.affectedStudents+'명 접속 종료':''),'success');
+        (result.affectedStudents?' · '+result.affectedStudents+'명 학급 대기실로 이동':''),'success');
     }catch(e:any){showToast('신문사 관리 실패: '+e.message,'error');}
     finally{setManagementBusy(null);}
   };
@@ -467,7 +476,7 @@ export default function PersonalNewspapersPanel({
         <div className="flex items-center flex-wrap gap-2">
           <label className="text-xs font-bold">학년도·학급
             <select className="ml-2 border border-slate-300 bg-white rounded-lg p-2 text-sm" value={selectedFolder}
-              disabled={busy||countBusy||!!reviewPaper||!!folderActionBusy} onChange={e=>switchClass(e.target.value)}>
+              disabled={busy||!!managementBusy||countBusy||!!reviewPaper||!!folderActionBusy} onChange={e=>switchClass(e.target.value)}>
               {!active&&<option value="">학급 선택</option>}
               {folders.filter(f=>f.schoolId===session.schoolId).map(f=><option value={f.id} key={f.id}>
                 {f.year}학년도 · {f.grade}학년 {f.classNum}반{f.yearEndClosed?' (종료)':''}</option>)}
@@ -609,7 +618,16 @@ export default function PersonalNewspapersPanel({
         {showing('setup')&&<div className="space-y-3">
           {selectedPapers.length>0&&<div className="desk-codes">
             {selectedPapers.map(p=><div key={p.id}><strong>{p.title}</strong>
-              <b>{p.status==='PUBLISHED'?'발간 완료':p.code}</b></div>)}
+              <b>{p.status==='PUBLISHED'?'발간 완료':p.code}</b>
+              <div className="desk-code-actions">
+                <span>{current?.ready?'입장 '+(current.members[p.id]??0)+'명':'입장 확인 중'}</span>
+                <button type="button" aria-label={p.title+' 삭제'} disabled={busy||!!managementBusy||!!previewBusy||reviewPaper?.id===p.id}
+                  title={reviewPaper?.id===p.id?'열어 둔 신문을 먼저 닫아 주세요.':p.title+' 삭제'}
+                  onClick={()=>void manage(p,'DELETE')}>
+                  <Trash2 size={15}/>{managementBusy===p.id?'처리 중…':'삭제'}
+                </button>
+              </div>
+            </div>)}
           </div>}
           <details className="desk-card" open={!selectedPapers.length}>
             <summary className="cursor-pointer font-bold">{selectedPapers.length?'신문사 추가하기':'모둠 신문 만들기'}</summary>
@@ -632,7 +650,7 @@ export default function PersonalNewspapersPanel({
               onChange={e=>{setCount(e.target.value);pendingRef.current=null;}}
               className="w-32 min-w-0 border border-slate-300 bg-white rounded-lg px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-500"/>
           </label>
-          <button type="submit" disabled={busy||!selectedFolder||!count.trim()||!Number.isInteger(Number(count))||Number(count)<1||Number(count)>20-selectedPapers.length}
+          <button type="submit" disabled={busy||!!managementBusy||!selectedFolder||!count.trim()||!Number.isInteger(Number(count))||Number(count)<1||Number(count)>20-selectedPapers.length}
             className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg bg-indigo-800 text-white px-5 py-2.5 text-sm font-bold disabled:opacity-40">
             {selectedPapers.length?<><Plus className="w-4 h-4"/> 신문사 추가</>:'신문사 만들기'}
           </button>
@@ -654,7 +672,7 @@ export default function PersonalNewspapersPanel({
       </>}
       {reviewPaper&&<div hidden={!editing}>
         <PersonalNewspaperReview key={reviewPaper.id} session={session} onSummary={updatePaper}
-          paper={folders.some(f=>f.id===reviewPaper.classFolderId&&f.yearEndClosed)?{...reviewPaper,status:'ARCHIVED'}:reviewPaper}
+          paper={reviewPaper.status==='DELETED'||folders.some(f=>f.id===reviewPaper.classFolderId&&f.yearEndClosed)?{...reviewPaper,status:'ARCHIVED'}:reviewPaper}
           showToast={showToast} onClose={closeReview} output={reviewTab==='archive'}/>
       </div>}
       {showing('news')&&active&&!closed&&<>
@@ -696,7 +714,7 @@ export default function PersonalNewspapersPanel({
         </details>}
       </>}
       {showing('archive')&&active&&<div className="space-y-3">
-        <div className="desk-banner"><div><h2>발간·보관</h2><p>발간한 신문을 열어 인쇄하거나 파일로 저장하세요. 보관 처리한 신문은 읽기 전용입니다.</p></div>
+        <div className="desk-banner"><div><h2>발간·보관</h2><p>발간한 신문을 열어 인쇄하거나 파일로 저장하세요. 보관하거나 삭제한 신문은 아래 목록에서 읽을 수 있습니다.</p></div>
           {!closed&&<button type="button" className="desk-action" onClick={()=>choose('news')}>신문 제작으로 이동</button>}</div>
         {!issued.length&&!archivedPapers.length&&<p className="desk-card">아직 발간하거나 보관한 신문이 없습니다.</p>}
         <div className="desk-covers">{issued.map(p=><article className="desk-card" key={p.id}>
@@ -712,8 +730,8 @@ export default function PersonalNewspapersPanel({
           {showArchived&&<div className="mt-2 flex flex-wrap gap-2">
             {archivedPapers.map(p=><div key={p.id} className="flex items-center gap-2 rounded-lg border bg-stone-100 px-3 py-2 text-xs text-stone-700">
               <span>{p.title} · {p.status==='DELETED'?'삭제 처리됨':p.status==='PUBLISHED'?'발간 완료':'보관됨'}</span>
-              {(p.status==='ARCHIVED'||(closed&&p.status!=='DELETED'))&&<button type="button" onClick={()=>openReview(p)}
-                className="rounded-md bg-white border border-indigo-200 px-2 py-1 font-bold text-indigo-900">지난 신문 보기</button>}
+              <button type="button" onClick={()=>openReview(p)}
+                className="rounded-md bg-white border border-indigo-200 px-2 py-1 font-bold text-indigo-900">지난 신문 보기</button>
             </div>)}
           </div>}
         </div>}

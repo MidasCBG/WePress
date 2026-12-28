@@ -7,7 +7,7 @@ import {
   getAuth, GoogleAuthProvider, signInWithCredential, type User
 } from 'firebase/auth';
 import {
-  getFirestore, collection, doc, getDoc, getDocFromServer, getDocsFromServer, getDocs, deleteDoc, updateDoc, writeBatch, runTransaction, serverTimestamp, setDoc,
+  getFirestore, collection, doc, getDoc, getDocFromServer, getDocsFromServer, getDocs, deleteDoc, updateDoc, query, where, runTransaction, serverTimestamp, setDoc,
   type Firestore, type Transaction,
 } from 'firebase/firestore';
 import {assertPersonalProject, type FirebaseConnection} from './firebaseProvisioning';
@@ -106,7 +106,7 @@ const newspaperCollection = (ctx: TeacherFirestore) =>
 
 export async function listPersonalNewspapers(ctx: TeacherFirestore): Promise<PersonalNewspaper[]> {
   const snapshot = await getDocsFromServer(newspaperCollection(ctx));
-  return snapshot.docs.map(d => ({ ...d.data(), id: d.id } as PersonalNewspaper));
+  return snapshot.docs.map(d => ({ ...d.data(), id: d.id } as PersonalNewspaper)).sort(newspaperOrder);
 }
 
 /** Archived/deleted newspapers stay as a private tombstone: no student article
@@ -116,55 +116,63 @@ export async function listPersonalNewspapers(ctx: TeacherFirestore): Promise<Per
 export const isActivePersonalNewspaper=(paper:Pick<PersonalNewspaper,'status'>)=>
   paper.status!=='ARCHIVED' && paper.status!=='DELETED';
 
+/** Existing groups have their sequence in the title. Never renumber a live group. */
+export function newspaperOrder(a:{title:string;id:string},b:{title:string;id:string}){
+  const number=(title:string)=>Number(/^\s*(\d+)\s*번/.exec(title)?.[1]??Number.MAX_SAFE_INTEGER);
+  return number(a.title)-number(b.title)||String(a.title).localeCompare(String(b.title),'ko',{numeric:true})||
+    a.id.localeCompare(b.id);
+}
+
 export async function managePersonalNewspaper(
-  ctx:TeacherFirestore,paperId:string,action:'ARCHIVE'|'DELETE'
+  ctx:TeacherFirestore,paperId:string,action:'ARCHIVE'|'DELETE',expectedFolder?:string
 ):Promise<{affectedStudents:number}>{
   if(!/^[-A-Za-z0-9_]{1,128}$/.test(paperId))throw Error('신문사 식별자가 올바르지 않습니다.');
-  const paperRef=doc(ctx.db,'teachers',ctx.uid,'newspapers',paperId);
-  const paperSnap=await getDocFromServer(paperRef);
-  if(!paperSnap.exists())throw Error('신문사를 찾을 수 없습니다.');
-  const paper=paperSnap.data();
-  if(paper.status==='DELETED')throw Error('이미 삭제 처리된 신문사입니다.');
-  if(paper.status==='ARCHIVED')throw Error('이미 보관된 신문사입니다.');
-  const access=await getDocs(collection(ctx.db,'teachers',ctx.uid,'studentAccess'));
-  const assigned=access.docs.filter(x=>x.data().newspaperId===paperId);
-  const [articles,images,surveys]=await Promise.all([
-    getDocs(collection(ctx.db,'teachers',ctx.uid,'newspapers',paperId,'articles')),
-    getDocs(collection(ctx.db,'teachers',ctx.uid,'newspapers',paperId,'articleImages')),
-    getDocs(collection(ctx.db,'teachers',ctx.uid,'newspapers',paperId,'surveys'))
-  ]);
-  const allInvitations=await getDocs(collection(ctx.db,'teachers',ctx.uid,'invitations'));
-  const invitations=allInvitations.docs.filter(x=>x.data().newspaperId===paperId);
-  // Firestore batched writes have a limit; fail safely before changing anything.
-  if(assigned.length*2+invitations.length+3>450)throw Error('연결된 학생·초대 링크가 너무 많습니다. 관리자에게 일괄 보관을 요청해 주세요.');
-  // Never permanently remove a paper with any potential user data.
-  if(action==='DELETE' && (assigned.length>0 || !articles.empty || !images.empty || !surveys.empty ||
-    (paper.members||[]).length>0 || invitations.length>0 || paper.status==='PUBLISHED')){
-    throw Error('학생 배정·원고·발간 기록이 있는 신문사는 삭제할 수 없습니다. 보관을 이용해 주세요.');
-  }
-  const batch=writeBatch(ctx.db);
-  batch.update(paperRef,{
-    status:action==='ARCHIVE'?'ARCHIVED':'DELETED',closedAt:serverTimestamp()
-  });
-  const visibleRef=doc(ctx.db,'teachers',ctx.uid,'publicPapers',paperId);
-  batch.set(visibleRef,{status:action==='ARCHIVE'?'ARCHIVED':'DELETED',closedAt:serverTimestamp()},{merge:true});
-  if(typeof paper.code==='string' && /^[0-9]{4}$/.test(paper.code)){
-    batch.delete(doc(ctx.db,'teachers',ctx.uid,'newspaperCodes',paper.code));
-  }
-  // Release former classroom members back to the waiting lobby so they can
-  // join another group with a new valid code. This never erases their articles.
-  for(const student of assigned){
-    batch.delete(student.ref);
-    const data=student.data();
-    if(typeof data.classFolderId==='string' && data.classFolderId){
-      batch.set(doc(ctx.db,'teachers',ctx.uid,'classLobbies',data.classFolderId,'students',student.id),{
-        assignedNewspaperId:null
-      },{merge:true});
-    }
-  }
-  for(const invitation of invitations)batch.update(invitation.ref,{status:'revoked'});
-  await batch.commit();
-  return {affectedStudents:assigned.length};
+  const owner=doc(ctx.db,'teachers',ctx.uid);
+  const paperRef=doc(owner,'newspapers',paperId);
+  const status=action==='ARCHIVE'?'ARCHIVED':'DELETED';
+  const matches=async(name:string)=>(await getDocsFromServer(query(collection(owner,name),where('newspaperId','==',paperId)))).docs;
+  // Recheck each grant in the transaction. A student who has already moved
+  // to another paper must retain that assignment, even if the query was stale.
+  const release=async(first:boolean)=>{
+    const [grants,links]=await Promise.all([matches('studentAccess'),matches('invitations')]);
+    const invitations=links.filter(link=>link.get('status')!=='revoked');
+    if(!first&&!grants.length&&!invitations.length)return 0;
+    if(2*grants.length+invitations.length+4>450)throw Error('연결 기록이 너무 많아 한 번에 정리할 수 없습니다.');
+    return runTransaction(ctx.db,async tx=>{
+      const paper=(await tx.get(paperRef)).data();
+      if(!paper||paper.teacherId!==ctx.uid||(expectedFolder&&paper.classFolderId!==expectedFolder))
+        throw Error('신문사와 학급이 일치하지 않습니다. 목록을 갱신하세요.');
+      if(paper.status!==status&&!isActivePersonalNewspaper(paper as PersonalNewspaper))
+        throw Error('이미 종료된 신문사입니다. 목록을 갱신하세요.');
+      const folder=paper.classFolderId;
+      if(folder)ensureId(folder,'학급 보관함');
+      const code=first&&/^\d{4}$/.test(String(paper.code||''))
+        ?await tx.get(doc(owner,'newspaperCodes',String(paper.code))):null;
+      const active=await Promise.all(grants.map(row=>tx.get(row.ref)));
+      const invites=await Promise.all(invitations.map(row=>tx.get(row.ref)));
+      const assigned=active.filter(row=>row.get('newspaperId')===paperId);
+      const students=folder?await Promise.all(assigned.filter(row=>row.get('classFolderId')===folder)
+        .map(row=>tx.get(doc(owner,'classLobbies',folder,'students',row.id)))):[];
+      if(first&&paper.status!==status){
+        tx.update(paperRef,{status,closedAt:serverTimestamp()});
+        tx.set(doc(owner,'publicPapers',paperId),{status,closedAt:serverTimestamp()},{merge:true});
+        tx.delete(doc(owner,'editorAssignments',paperId));
+      }
+      if(code?.get('newspaperId')===paperId)tx.delete(code.ref);
+      for(const row of assigned)tx.delete(row.ref);
+      for(const student of students){
+        if(student.get('assignedNewspaperId')===paperId)tx.update(student.ref,{assignedNewspaperId:null});
+      }
+      for(const invite of invites){
+        if(invite.get('newspaperId')===paperId&&invite.get('status')!=='revoked')tx.update(invite.ref,{status:'revoked'});
+      }
+      return assigned.filter(row=>row.get('active')===true).length;
+    });
+  };
+  const released=await release(true);
+  // Catch a join that committed between lookup and code revocation.
+  try{return {affectedStudents:released+await release(false)};}
+  catch{throw Error('입장 코드는 닫혔지만 마지막 접속 확인이 중단됐습니다. 같은 작업을 다시 시도해 주세요.');}
 }
 
 function fourDigitCode(): string {
@@ -186,6 +194,7 @@ export async function createPersonalNewspapers(
   requestedCount: unknown,
   requestId: string,
   existingClassSequence = 0,
+  replaceClosedPersonal = false,
 ): Promise<PersonalNewspaper[]> {
   const count = assertNewspaperCount(requestedCount);
   if (!draft.schoolId || !draft.teacherName?.trim()) throw Error('학교와 교사 정보가 필요합니다.');
@@ -217,7 +226,10 @@ export async function createPersonalNewspapers(
           (saved.classFolderId||null)!==(draft.classFolderId||null)) {
         throw Error('기존 생성 요청과 입력값이 일치하지 않습니다.');
       }
-      return saved.items as Array<{id:string;code:string;title:string}>;
+      const items=saved.items as Array<{id:string;code:string;title:string}>;
+      if(!replaceClosedPersonal||count!==1)return items;
+      const prior=await transaction.get(doc(newspaperCollection(ctx),items[0].id));
+      if(prior.exists()&&isActivePersonalNewspaper(prior.data() as PersonalNewspaper))return items;
     }
 
     const folderRef = draft.classFolderId

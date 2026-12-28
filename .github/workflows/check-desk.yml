@@ -1,0 +1,28 @@
+name: Verify teacher desk
+on:
+  push:
+    branches: [review/newspaper-181]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund --no-save @types/react@18 @types/react-dom@18
+      - run: npm run build
+      - if: always()
+        run: node node_modules/typescript/bin/tsc --noEmit --jsx react-jsx --moduleResolution bundler --module esnext --target es2022 --lib es2022,dom,dom.iterable --skipLibCheck --types react,react-dom node_modules/vite/client.d.ts src/main.tsx src/TeacherClassLobby.tsx
+      - if: always()
+        run: node tests/desk.browser.mjs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: node_modules/.bin/firebase emulators:exec --only firestore --project demo-wepress "node --import tsx --test --test-concurrency=3 tests/*.test.ts tests/*.test.tsx tests/*.test.mjs"

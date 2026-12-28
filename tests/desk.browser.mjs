@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 const folder={id:'SCH99-2026-g6-c1',year:2026,grade:6,classNum:1,schoolId:'SCH99',label:'6학년 1반'};
 const papers=[{id:'one',title:'1번 신문사',classFolderId:folder.id,schoolId:folder.schoolId,status:'WRITING',code:'3456'},
   {id:'two',title:'2번 신문사',classFolderId:folder.id,schoolId:folder.schoolId,status:'PUBLISHED',code:'6789'}];
+papers.reverse();
 const html='desk-test.html',jsx='desk-test.tsx';
 await writeFile(html,'<meta charset="utf-8"><meta name="viewport" content="width=device-width"><div id="root"></div><script type="module" src="./desk-test.tsx"></script>',{flag:'wx'});
 await writeFile(jsx,`
@@ -96,6 +97,16 @@ try{
   await page.getByText('지면 잘림 검사',{exact:true}).waitFor();
   await page.getByText('← 신문사 목록으로',{exact:true}).click();
   await page.locator('.desk-table').waitFor();
+  await nav.nth(0).click();
+  assert.deepEqual(await page.locator('.desk-codes strong').allTextContents(),['1번 신문사','2번 신문사']);
+  const cancel=page.waitForEvent('dialog').then(async dialog=>{
+    assert.match(dialog.message(),/1번 신문사.*삭제/);
+    assert.match(dialog.message(),/학급 승인/);
+    await dialog.dismiss();
+  });
+  await page.getByRole('button',{name:'1번 신문사 삭제'}).click();
+  await cancel;
+  assert.equal(await page.locator('.desk-codes strong').count(),2);
   for(const width of [1366,390]){
     await page.setViewportSize({width,height:768});
     for(const i of [0,1,2,3,4]){

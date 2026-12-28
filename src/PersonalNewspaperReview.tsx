@@ -138,7 +138,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       // Respect intentionally disabled sharing and unsaved teacher drafts.
       let automaticallyShared=false;
       const localBeforeSetup=teacherDraftIdentity?readTeacherLayoutDraft(teacherDraftIdentity,snapshot.version):null;
-      if(snapshot.status!=='PUBLISHED' &&
+      if(paper.status!=='ARCHIVED'&&snapshot.status!=='PUBLISHED' &&
         snapshot.articles.some(article=>article.submitted) &&
         publicDoc.data()?.sharePreview===undefined &&
         !publicDoc.data()?.editorPreview &&
