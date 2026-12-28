@@ -20,8 +20,9 @@ jobs:
       - if: always()
         run: node node_modules/typescript/bin/tsc --noEmit --jsx react-jsx --moduleResolution bundler --module esnext --target es2022 --lib es2022,dom,dom.iterable --skipLibCheck --types react,react-dom node_modules/vite/client.d.ts src/main.tsx src/TeacherClassLobby.tsx
       - if: always()
-        run: node --import tsx --test tests/teacherDesk.test.tsx tests/teacherSetup.test.tsx tests/userGuide.test.ts tests/storageRecovery.test.ts
-      - if: always()
-        run: node --import tsx --test tests/roadmap*.test.mjs tests/roadmap*.test.ts tests/roadmap*.test.tsx tests/newsroom.test.tsx tests/personalPublicationDrive.test.ts tests/studentAccess.test.mjs tests/classNumberSelect.test.tsx tests/teacherRecentClasses.test.ts tests/firestoreUsage.test.ts
-      - if: always()
         run: node tests/desk.browser.mjs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: node_modules/.bin/firebase emulators:exec --only firestore --project demo-wepress "node --import tsx --test --test-concurrency=3 tests/*.test.ts tests/*.test.tsx tests/*.test.mjs"
