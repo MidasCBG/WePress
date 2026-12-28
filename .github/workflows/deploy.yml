@@ -21,11 +21,11 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      # v1.6.2 production. Previous release for rollback: ea63cdb6a76be873d8d0e6480d37f144bb4bca98.
+      # v1.7.0 production. Previous release for rollback: bc04a7e8245b9ba54166c437d6b941f06d587fe8.
       - name: Check out the classroom release for the official site
         uses: actions/checkout@v4
         with:
-          ref: bc04a7e8245b9ba54166c437d6b941f06d587fe8
+          ref: 70e3a891bf1d1ac94fff20c0d12e30061e513c9c
           path: production-src
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -64,7 +64,7 @@ jobs:
         run: |
           prod="$(node -p "require('./package.json').version")"
           test "$prod" = "$(cat VERSION)"
-          test "$prod" = "1.6.2"
+          test "$prod" = "1.7.0"
           grep -R -F -q "$prod" dist/assets/
           test ! -e dist/test
       - name: Setup Pages
