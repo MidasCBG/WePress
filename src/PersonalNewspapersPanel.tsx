@@ -389,6 +389,7 @@ export default function PersonalNewspapersPanel({
     }catch(e:any){showToast('신문사 관리 실패: '+e.message,'error');}
     finally{setManagementBusy(null);}
   };
+  const [studentVisit,setStudentVisit]=useState(0);
   const [summary,setSummary]=useState<ClassSummary|null>(null);
   const current=!closed&&summary?.id===selectedFolder?summary:null;
   const alerts=useDeskAlerts(current,'wp-alert:'+session.userId);
@@ -417,11 +418,13 @@ export default function PersonalNewspapersPanel({
     initialized.current=key;
     if(!area)previousScroll.current[tab]=window.scrollY;
     try{sessionStorage.setItem(key,next);}catch{}
-    setArea('');setTab(next);alerts.dismiss();
+    if(next==='students')setStudentVisit(n=>n+1);
+    setAddingFolder(false);setArea('');setTab(next);alerts.dismiss();
     requestAnimationFrame(()=>window.scrollTo({top:next===reviewTab&&reviewPaper?previousScroll.current[next]||0:0}));
   };
   const settings=(section:string)=>{
     if(!area)previousScroll.current[tab]=window.scrollY;
+    if(section!=='class')setAddingFolder(false);
     initialized.current=key;setArea(section);window.scrollTo(0,0);
   };
   const switchClass=(id:string)=>{
@@ -646,7 +649,7 @@ export default function PersonalNewspapersPanel({
           <p className="text-sm text-slate-600">1인 1신문 수업은 [학생 관리]에서 학생을 승인한 뒤 일괄 생성할 수 있습니다.</p>
         </div>}
         <div hidden={!showing('students')}>
-          <TeacherClassLobby key={selectedFolder} session={session} folder={active} papers={selectedPapers} report={setSummary} refreshPapers={refresh} showToast={showToast}/>
+          <TeacherClassLobby key={selectedFolder} session={session} folder={active} papers={selectedPapers} report={setSummary} visit={studentVisit} refreshPapers={refresh} showToast={showToast}/>
         </div>
       </>}
       {reviewPaper&&<div hidden={!editing}>

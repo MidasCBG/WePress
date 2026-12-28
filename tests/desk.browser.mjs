@@ -22,15 +22,37 @@ createRoot(document.getElementById('root')).render(<Test/>);
 `,{flag:'wx'});
 const server=await createServer({configFile:false,server:{host:'127.0.0.1',port:5482,strictPort:true},plugins:[{
   name:'isolate-teacher-fixtures',enforce:'pre',transform(code,id){
+    if(id.endsWith('/src/TeacherClassLobby.tsx')){
+      const begin=code.indexOf('  useEffect(()=>{');
+      const end=code.indexOf('  // An existing room');
+      return code.slice(0,begin)+`
+        useEffect(()=>{
+          window.mounts=(window.mounts||0)+1;
+          window.requests=(waiting,repeated=[])=>setPreRows(waiting.map((uid,i)=>({
+            uid,name:(i+1)+'번 학생',status:'WAITING',classNum:1,previous:repeated.includes(uid)?[{uid:'old',name:'2번 학생',classNum:1,status:'LEFT'}]:[]
+          })));
+          setRosterReady(true);setRegistrationPending(false);
+          window.requests([]);
+        },[]);
+      `+code.slice(end);
+    }
+    if(id.endsWith('/src/PersonalNewspaperReview.tsx')){
+      const start=code.indexOf('  useEffect(()=>{void refresh();},[refresh]);');
+      const end=code.indexOf('  const applyStudentDesign=');
+      return code.slice(0,start)+`
+        const [incoming,setIncoming]=useState(null);
+        const [mediaReady,setMediaReady]=useState(true);
+        const [retryStream,setRetryStream]=useState(0);
+        useEffect(()=>{
+          const design=defaultDesign('모둠 신문');
+          setData({id:paper.id,title:paper.title,version:1,design,status:paper.status,items:[],slots:[],
+            articles:[{id:'story',title:'교정 검사',subtitle:'',authorUid:'student',content:'원문',submitted:true}]});
+          setDesign(design);
+        },[]);
+      `+code.slice(end);
+    }
     if(!id.endsWith('/src/PersonalNewspapersPanel.tsx'))return;
-    return code.replace("import TeacherClassLobby from './TeacherClassLobby';",`
-      function TeacherClassLobby({report,folder}){
-        React.useEffect(()=>{window.mounts=(window.mounts||0)+1;
-        window.requests=(waiting,repeated=[])=>report({id:folder.id,ready:true,error:false,waiting,repeated,members:{one:2}});
-        window.requests([]);},[]);
-        return <b>대기실 검사</b>
-      }`)
-      .replace("import PersonalNewspaperReview from './PersonalNewspaperReview';","function PersonalNewspaperReview({onClose}){return <div><textarea aria-label='test-body'/><button onClick={onClose}>목록 복귀</button></div>}")
+    return code
       .replaceAll('getFirebaseConnection(session.userId)',"({projectId:'demo',status:'READY'})")
       .replace('return connectTeacherFirestore(connection,session.googleCredential,session.googleEmail);','return {};')
       .replaceAll('listPersonalNewspapers(ctx)',JSON.stringify(papers))
@@ -51,14 +73,15 @@ try{
   await page.locator('.desk-table').waitFor();
   await page.waitForFunction(()=>!!window.requests);
   await page.getByText('원고 검토·발간',{exact:true}).click();
-  await page.locator('textarea').fill('편집 중');
+  await page.getByText('수정 요청',{exact:true}).click();
+  await page.locator('textarea:visible').fill('편집 중');
   await page.evaluate(()=>window.requests(['student']));
   await page.locator('.desk-step.pending .desk-badge').waitFor();
-  assert.equal(await page.locator('textarea').isVisible(),true);
+  assert.equal(await page.locator('textarea:visible').isVisible(),true);
   await page.locator('.desk-notice .desk-primary').click();
-  await page.getByText('대기실 검사').waitFor();
+  await page.getByText('1번 학생',{exact:true}).waitFor();
   await page.getByText('작업으로 돌아가기 →').click();
-  assert.equal(await page.locator('textarea').inputValue(),'편집 중');
+  assert.equal(await page.locator('textarea:visible').inputValue(),'편집 중');
   await page.evaluate(()=>window.requests(['student','new'],['new']));
   await page.locator('.desk-step.urgent').waitFor();
   await page.waitForTimeout(5250);
@@ -66,7 +89,12 @@ try{
   assert.equal(await page.locator('.desk-badge').innerText(),'2');
   await page.evaluate(()=>window.requests([]));
   await page.locator('.desk-badge').waitFor({state:'detached'});
-  await page.getByText('목록 복귀').click();
+  await page.locator('.desk-review').getByText('취소',{exact:true}).click();
+  await page.locator('.desk-choices').getByText('지면 편집',{exact:true}).click();
+  await page.getByText('디자인 도구',{exact:true}).waitFor();
+  await page.locator('.desk-choices').getByText('발간 전 확인',{exact:true}).click();
+  await page.getByText('지면 잘림 검사',{exact:true}).waitFor();
+  await page.getByText('← 신문사 목록으로',{exact:true}).click();
   await page.locator('.desk-table').waitFor();
   for(const width of [1366,390]){
     await page.setViewportSize({width,height:768});

@@ -22,4 +22,6 @@ jobs:
       - if: always()
         run: node --import tsx --test tests/teacherDesk.test.tsx tests/teacherSetup.test.tsx tests/userGuide.test.ts tests/storageRecovery.test.ts
       - if: always()
+        run: node --import tsx --test tests/roadmap*.test.mjs tests/roadmap*.test.ts tests/roadmap*.test.tsx tests/newsroom.test.tsx tests/personalPublicationDrive.test.ts tests/studentAccess.test.mjs tests/classNumberSelect.test.tsx tests/teacherRecentClasses.test.ts tests/firestoreUsage.test.ts
+      - if: always()
         run: node tests/desk.browser.mjs

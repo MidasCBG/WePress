@@ -11,7 +11,8 @@ import {publishTeacherRoom,inspectOwnTeacherRoom,clearOwnTestTeacherRoom,watchRo
 
 type RosterRow=LobbyEntry&{uid:string;accessPaperId?:string;accessActive?:boolean};
 import type {ClassSummary} from './TeacherDesk';
-export default function TeacherClassLobby({session,folder,papers,refreshPapers,showToast,report}:{
+export default function TeacherClassLobby({session,folder,papers,refreshPapers,showToast,report,visit}:{
+  visit?:number;
   report?:(summary:ClassSummary)=>void;
   session:{
     userId:string;googleCredential?:string;googleEmail?:string;
@@ -37,6 +38,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
     finally{setBusy(false);}
   };
   const [filter,setFilter]=useState('all');
+  useEffect(()=>setFilter('all'),[visit]);
   const [students,setStudents]=useState<RosterRow[]>([]);
   const [preRows,setPreRows]=useState<RoomStudent[]>([]);
   const [room,setRoom]=useState<TeacherRoom|null>(null);

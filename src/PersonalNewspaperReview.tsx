@@ -1092,7 +1092,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
                 className={'rounded-lg px-3 py-1.5 text-xs font-bold border '+(page===currentPage?'bg-stone-900 text-white':'bg-white')}>
                 {page}면
               </button>)}
-            {maxPage<3&&data.status!=='PUBLISHED'&&<button type="button" onClick={addPage}
+            {mode==='layout'&&maxPage<3&&data.status!=='PUBLISHED'&&<button type="button" onClick={addPage}
               disabled={busy||remoteUpdate}
               className="rounded-lg bg-amber-200 px-3 py-1.5 text-xs font-bold disabled:opacity-40">
               + 지면 추가
