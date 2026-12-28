@@ -47,12 +47,19 @@ try{
     const shown=text=>page.getByText(text,{exact:false}).first().waitFor({state:'visible'});
     const hidden=async text=>assert.equal(await page.getByText(text,{exact:false}).count(),0,text);
     await page.goto('http://127.0.0.1:18367/tests/fixtures/teacher-storage.html'+(state==='first'?'':'?state='+state));
+    const setup=page.getByRole('region',{name:'수업 준비'});
+    if(state!=='ok'){
+      await shown('수업용 Firebase');await shown('Google Drive 백업');
+      await shown('필수');await shown('선택');
+    }
     if(state==='first'){
-      await button('개인 Firebase 설정 시작').click();
+      assert.equal(await setup.getByRole('button').count(),1);
+      await shown('4. 학급과 신문사 준비');
+      await button('Firebase 설정 시작하기').click();
       await shown('왜 처음에 설정하나요?');
       await button('확인하고 설정 시작하기 →').click();
       page.on('dialog',d=>d.accept());
-      await button('내 저장 공간 만들기').click();
+      await page.getByRole('dialog').getByRole('button',{name:'새 Firebase 만들기',exact:true}).click();
       await shown('선생님과 학생 로그인 설정');
       assert.equal(await button('다음 단계 →').isDisabled(),true);
       await button('Google·익명 로그인 설정 확인').click();
@@ -60,42 +67,48 @@ try{
       await button('저장 공간 준비 및 연결 확인').click();
       await button('확인 완료 · 다음 →').click();
       await button('설정 마치기 ✓').click();
-      await shown('저장 공간 연결됨');
+      await shown('수업용 Firebase 연결됨');
       await shown('우리 반 신문사(모둠)');
     }else if(state==='deleted'){
       await shown('프로젝트가 삭제되었거나');
-      await hidden('저장 공간 연결됨');await hidden('실제 규칙 확인');await hidden('우리 반 신문사(모둠)');
+      await shown('1. 먼저 연결을 다시 확인하세요');
+      await shown('2. 계속 열리지 않으면');
+      await hidden('Firebase 설정 열기');await hidden('저장 구조 다시 보기');
+      assert.equal(await button('이 브라우저에서 연결 해제').isVisible(),false);
+      await button('연결 다시 확인').click();
+      await shown('프로젝트가 삭제되었거나');
+      await hidden('수업용 Firebase 연결됨');await hidden('실제 규칙 확인');await hidden('우리 반 신문사(모둠)');
       await hidden('auth/api-key');await hidden('Firebase 사용량 및 잔여 한도');
       page.once('dialog',d=>d.dismiss());
-      await button('새 저장 공간 만들기').click();
+      await button('새 Firebase 만들기').click();
       await shown('demo-old');
       page.on('dialog',d=>d.accept());
-      await button('저장 공간 다시 연결하기').click();
+      await button('기존 Firebase 다시 연결').click();
       const id=page.locator('#wepress-firebase-project-id');
       assert.equal(await id.inputValue(),'demo-old');
       await id.fill('demo-recovered');
-      await button('기존 저장 공간 연결').click();
+      await button('기존 Firebase 연결').click();
       await shown('선생님과 학생 로그인 설정');
       await button('설정 창 닫기').click();
-      await shown('demo-recovered');
-      await page.getByText('저장 공간 변경·연결 해제',{exact:true}).click();
-      await button('새 저장 공간 만들기').click();
+      await shown('demo-recovered');await button('Firebase 설정 이어하기').waitFor();
+      await page.getByText('Firebase 변경·연결 해제',{exact:true}).click();
+      await button('새 Firebase 만들기').click();
       assert.match(await id.inputValue(),/^wepress-/);
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     }else if(state==='offline'){
       await shown('인터넷 연결을 확인');
       await button('연결 다시 확인').click();
       await shown('인터넷 연결을 확인');
-      await hidden('저장 공간 연결됨');
+      await hidden('수업용 Firebase 연결됨');
     }else{
       await shown('확인 기록이 없습니다');
       await button('실제 규칙 확인').click();
       await shown('최신 규칙 V13 확인이 완료');
       await hidden('보안 규칙 업데이트하기');
-      await page.getByText('저장 공간 변경·연결 해제',{exact:true}).click();
+      await page.getByText('Firebase 변경·연결 해제',{exact:true}).click();
       page.once('dialog',d=>d.accept());
       await button('이 브라우저에서 연결 해제').click();
-      await button('개인 Firebase 설정 시작').waitFor();
+      await button('Firebase 설정 시작하기').waitFor();
       await hidden('우리 반 신문사(모둠)');
     }
     console.log('PASS',state);

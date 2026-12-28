@@ -9,9 +9,9 @@ import {
 const app=readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8');
 test('guide: first-time teacher sees the exact nontechnical setup location',()=>{
   assert.match(QUICK_START.teacher,/교사로 시작/);
-  assert.match(QUICK_START.teacher,/내 저장 공간/);
-  assert.match(USER_GUIDE_SECTIONS[4].steps[0].description,/개인 Firebase 설정 시작/);
-  assert.match(USER_GUIDE_SECTIONS[4].steps[0].description,/개인 Firebase 설정 열기/);
+  assert.match(QUICK_START.teacher,/수업 준비/);
+  assert.match(USER_GUIDE_SECTIONS[4].steps[0].description,/Firebase 설정 시작하기/);
+  assert.match(USER_GUIDE_SECTIONS[4].steps[0].description,/Firebase 설정 열기/);
   assert.match(USER_GUIDE_SECTIONS[4].steps[3].description,/보안 규칙·저장 확인/);
   assert.match(USER_GUIDE_SECTIONS[4].steps[3].description,/학생 승인 보안 규칙 업데이트·점검/);
   assert.match(USER_GUIDE_SECTIONS[4].steps[4].description,/학급.*신문사/);

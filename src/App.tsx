@@ -12,7 +12,7 @@ import {
 import {firebaseConnectionKey, getFirebaseConnection, saveFirebaseConnection, startTeacherFirebaseSetup, connectExistingTeacherFirebase} from './lib/firebaseProvisioning';
 import {storeConnectionInDrive, restoreConnectionFromDrive} from './lib/firebaseConnectionDrive';
 import {numberedStudent} from './lib/roomStudentIdentity';
-import TeacherStorageStatus from './TeacherStorageStatus';
+import TeacherStorageStatus,{StorageRoles,primaryAction} from './TeacherStorageStatus';
 import {forgetLink,linkKeys,readFlag,storageErrorMessage,storageFailure} from './lib/teacherStorage';
 import {preparePersonalFirestore,verifyPersonalGoogleAuthProvider,inspectPersonalFirestoreRules,WEPRESS_PERSONAL_RULES_VERSION} from './lib/firebaseFirestoreSetup';
 import TeacherSetupHelp from './TeacherSetupHelp';
@@ -1005,7 +1005,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
   const [open,setOpen] = useState(false);
   const [wizardStep,setWizardStep] = useState(-1);
   const [stepDirection,setStepDirection] = useState('next');
-  const steps=['먼저 읽어보기','저장 공간 연결','로그인 설정','보안 규칙·저장 확인','학급 보관함'];
+  const steps=['먼저 읽어보기','Firebase 연결','로그인 설정','보안 규칙·저장 확인','학급 보관함'];
 
   const [mode,setMode] = useState('create');
   const [projectId,setProjectId] = useState(()=>'wepress-'+crypto.randomUUID().slice(0,8));
@@ -1077,7 +1077,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
     if(!connection||isWorking)return;
     if(window.location.hash.startsWith('#/teacher/review/')){showToast('신문 편집을 저장하고 편집창을 닫은 뒤 변경하세요.','info');return;}
     const previous=connection.projectId;
-    const next=choice==='existing'?'기존 저장 공간을 다시 선택합니다.':choice==='create'?'새 저장 공간 설정을 시작합니다. 기존 자료는 자동으로 옮겨지지 않습니다.':'이 브라우저에서 설정을 처음부터 시작합니다.';
+    const next=choice==='existing'?'기존 Firebase를 다시 선택합니다.':choice==='create'?'새 Firebase 설정을 시작합니다. 기존 자료는 자동으로 옮겨지지 않습니다.':'이 브라우저에서 설정을 처음부터 시작합니다.';
     if(!window.confirm(previous+' 연결을 이 브라우저에서 해제할까요?\n'+next+'\nFirebase 자료와 Drive 백업은 삭제되지 않습니다. 다른 창에서 편집 중이라면 먼저 저장하세요.'))return;
     try{forgetLink(session.userId,connection,WEPRESS_PERSONAL_RULES_VERSION);}
     catch(e){showToast(storageErrorMessage(e),'error');return;}
@@ -1087,7 +1087,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
     setMode(choice==='existing'?'existing':'create');
     setProjectId(choice==='existing'?previous:'wepress-'+crypto.randomUUID().slice(0,8));
     setWizardStep(choice==='forget'?-1:0);setStepDirection('previous');setOpen(choice!=='forget');
-    onStorageChanged();showToast('이 브라우저의 저장 공간 연결을 해제했습니다.','success');
+    onStorageChanged();showToast('이 브라우저의 Firebase 연결을 해제했습니다.','success');
   };
   const setStep=(next)=>{
     if(next<-1||next>3||isWorking)return;
@@ -1192,7 +1192,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
     }
     if(!name){showToast('프로젝트 ID가 필요합니다.','error');return;}
     if(isWorking)return;
-    if(connection){showToast('이미 연결된 내 저장 공간을 사용합니다.','info');return;}
+    if(connection){showToast('이미 연결된 Firebase를 사용합니다.','info');return;}
     if(!window.confirm(
       mode==='create'
         ? '현재 Google 계정의 Cloud 프로젝트를 새로 만들고 Firebase 서비스를 추가합니다. Google 관리자 권한 동의가 필요하며 Google의 프로젝트 생성 정책이 적용됩니다. 계속할까요?'
@@ -1210,7 +1210,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
       setFirestoreCheck('idle');setProviderReady(false);setProviderMessage('');
       setSavedOnDrive(false);
       setWizardStep(1);setStepDirection('next');setProgress('');
-      showToast('저장 공간을 등록했습니다. 이제 선생님과 학생 로그인을 설정하세요.','success');
+      showToast('Firebase를 등록했습니다. 이제 선생님과 학생 로그인을 설정하세요.','success');
     } catch(e) {
       showToast(storageErrorMessage(e),'error');
       setProgress(storageErrorMessage(e)+(mode==='create'?' 프로젝트가 이미 만들어졌다면 [이전에 쓰던 공간 연결]을 선택하세요.':''));
@@ -1254,31 +1254,32 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
       try{localStorage.setItem(flags(item.projectId).backup,'yes');}catch{}
       setProgress('');onStorageChanged();
       if(item.status==='READY')setOpen(false);else setWizardStep(1);
-      showToast('Drive에서 연결 정보를 불러왔습니다. 저장 공간을 확인하세요.','info');
+      showToast('Drive에서 연결 정보를 불러왔습니다. Firebase 연결을 확인하세요.','info');
     }catch(e){showToast('Drive 복원 실패 · '+storageErrorMessage(e),'error');}
     finally{setDriveBusy(false);}
   };
   return (
-    <section className="rounded-2xl border border-indigo-200 bg-indigo-50/60 p-4 space-y-3">
-      <div className="flex flex-wrap justify-between items-center gap-3">
-        <div>
-          <h3 className="font-extrabold text-sm text-indigo-950">내 저장 공간 <StorageTip topic="project"/></h3>
-          <p className="text-xs text-indigo-800 mt-1">
-            학생과 기사를 주고받을 공간입니다. 처음 한 번만 설정하세요.
-          </p>
-        </div>
-        <button type="button" disabled={isWorking} onClick={()=>{setWizardStep(!connection?-1:storageReady?3:needsRepair?0:1);setStepDirection('next');setOpen(true);}}
-          className="rounded-xl disabled:opacity-50 px-4 py-2.5 bg-indigo-900 text-white font-bold text-xs">
-          {connection?'개인 Firebase 설정 열기':'개인 Firebase 설정 시작'}
-        </button>
-        <button type="button" onClick={()=>{setWizardStep(-1);setStepDirection('previous');setOpen(true);}}
-          className="rounded-xl px-3 py-2.5 bg-white text-indigo-800 border border-indigo-300 text-xs font-bold">
-          저장 구조 다시 보기
-        </button>
-      </div>
-      {connection&&<TeacherStorageStatus project={connection.projectId}
+    <section aria-label="수업 준비" className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
+      <h3 className="font-extrabold text-base text-slate-900">수업 준비</h3>
+      {verified?<details className="text-sm">
+        <summary className="cursor-pointer font-bold text-indigo-900">수업용 Firebase와 Google Drive 백업의 차이</summary>
+        <div className="pt-3"><StorageRoles/></div>
+      </details>:<StorageRoles/>}
+      {!connection?<div className="space-y-3">
+        <h4 className="text-sm font-bold text-slate-900">처음 사용하신다면 선생님의 Google 계정으로 Firebase를 한 번만 설정하세요.</h4>
+        <ol className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-600">
+          <li className="font-bold text-indigo-900">1. Firebase 연결</li>
+          <li>2. 교사·학생 로그인 설정</li>
+          <li>3. 보안 규칙과 저장 확인</li>
+          <li>4. 학급과 신문사 준비</li>
+        </ol>
+        <button type="button" disabled={isWorking} onClick={()=>{setWizardStep(-1);setStepDirection('next');setOpen(true);}}
+          className={primaryAction}>Firebase 설정 시작하기</button>
+        <p className="text-xs text-slate-600">다른 컴퓨터에서 사용하셨다면 1단계에서 기존 Firebase를 연결하세요.</p>
+      </div>:<TeacherStorageStatus project={connection.projectId}
         health={connection.status==='READY'?health:'setup'} busy={isWorking}
         retry={onStorageChanged} change={recover} inspect={confirmRulesVersion}
+        openSetup={()=>{setWizardStep(storageReady?3:1);setStepDirection('next');setOpen(true);}}
         version={WEPRESS_PERSONAL_RULES_VERSION} checked={rulesStatus==='checked-on-device'}/>}
       {!open&&canCheckRules&&(!rulesBannerDismissed||preparingFirestore||rulesChecking)&&
         (rulesStatus!=='checked-on-device'||rulesJustUpdated||preparingFirestore||rulesChecking)&&
@@ -1370,25 +1371,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
               className={stepDirection==='next'?'wepress-wizard-next':'wepress-wizard-previous'}>
               {!(wizardStep===0&&connection)&&<TeacherSetupHelp step={wizardStep}/>}
               {wizardStep===-1&&<div className="space-y-4">
-                <div aria-label="WePress 자료 저장 구조" className="rounded-2xl border border-slate-200 bg-slate-50 p-3 sm:p-4 space-y-3">
-                  <div className="rounded-xl bg-white border border-slate-200 p-3 text-center">
-                    <span className="block font-extrabold text-sm text-slate-900">WePress 웹앱</span>
-                    <span className="text-xs text-slate-500">학생과 선생님이 함께 신문 제작</span>
-                  </div>
-                  <div className="flex justify-center text-slate-500 text-lg" aria-hidden="true">↓</div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <div className="rounded-xl border-2 border-indigo-200 bg-white p-3 space-y-2">
-                      <p className="font-extrabold text-sm text-indigo-950">교사 개인 Firebase <span className="text-[11px] font-bold text-indigo-700">(필수)</span></p>
-                      <p className="text-xs leading-relaxed text-slate-700">신문사 · 학생 기사 · 지면 편집 · 발간 상태</p>
-                      <p className="rounded-lg bg-indigo-50 p-2 text-xs font-bold text-indigo-950">수업 중 작업 내용을 저장하는 공간</p>
-                    </div>
-                    <div className="rounded-xl border-2 border-emerald-200 bg-white p-3 space-y-2">
-                      <p className="font-extrabold text-sm text-emerald-950">내 Google Drive <span className="text-[11px] font-bold text-emerald-700">(선택)</span></p>
-                      <p className="text-xs leading-relaxed text-slate-700">신문 이미지(PNG)와 다시 편집할 파일(JSON) 보관</p>
-                      <p className="rounded-lg bg-emerald-50 p-2 text-xs font-bold text-emerald-950">완성본과 편집본을 백업하는 공간</p>
-                    </div>
-                  </div>
-                </div>
+                <StorageRoles/>
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 space-y-1">
                   <p className="font-extrabold text-sm text-emerald-950">학생 작업물은 누구의 공간에 저장되나요?</p>
                   <p className="text-xs leading-relaxed text-emerald-950">학생의 기사·편집 데이터는 <strong>교사 개인 Firebase</strong>에 저장되며, 개발자 계정의 중앙 작업물 저장소에 모아 보관하지 않습니다. Drive 백업도 선생님 본인 계정에 저장됩니다.</p>
@@ -1396,9 +1379,9 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
                 </div>
               </div>}
               {wizardStep===0&&<div><div className="space-y-3">
-            <h3 className="font-extrabold text-sm text-slate-900">1 · 내 저장 공간 준비 <StorageTip topic="project"/></h3>
+            <h3 className="font-extrabold text-sm text-slate-900">1 · 수업용 Firebase 연결 <StorageTip topic="project"/></h3>
             {connection?<div className="space-y-2">
-              <p className="text-sm">사용할 공간을 바꾸려면 아래에서 선택하세요. 같은 공간을 계속 쓰려면 다음 단계로 이동하세요.</p>
+              <p className="text-sm">같은 Firebase를 계속 쓰려면 다음 단계로 이동하세요.</p>
               <TeacherStorageStatus project={connection.projectId} health={connection.status==='READY'?health:'setup'}
                 busy={isWorking} retry={()=>{setOpen(false);onStorageChanged();}} change={recover}
                 inspect={()=>{setOpen(false);void confirmRulesVersion();}} version={WEPRESS_PERSONAL_RULES_VERSION} checked={rulesStatus==='checked-on-device'}/>
@@ -1485,7 +1468,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
               <button type="button" disabled={busy||driveBusy||(mode==='create'&&projectIdMode==='custom'?!validCustomSuffix:!projectId.trim())}
                 onClick={createOrConnect}
                 className="rounded-lg bg-indigo-800 hover:bg-indigo-900 text-white px-4 py-2.5 text-xs font-extrabold disabled:opacity-50">
-                {busy?'Google 확인 중…':mode==='create'?'내 저장 공간 만들기':'기존 저장 공간 연결'}
+                {busy?'Google 확인 중…':mode==='create'?'새 Firebase 만들기':'기존 Firebase 연결'}
               </button>}
             {!connection && mode==='create' && (
               <p className="text-xs text-slate-500">
@@ -1543,7 +1526,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
                 </div>
                 <details className="mt-3 rounded-xl border p-3 text-xs leading-relaxed">
                   <summary className="cursor-pointer font-bold text-indigo-900">선택 · 다른 컴퓨터에서 연결 정보를 다시 쓰려면</summary>
-                  <p className="my-2">내 Google Drive에 저장 공간을 찾는 정보만 보관합니다. 다른 컴퓨터에서 같은 계정으로 로그인하고 1단계에서 불러오세요. 이 과정은 건너뛰어도 됩니다.</p>
+                  <p className="my-2">내 Google Drive에 Firebase에 연결하는 정보만 보관합니다. 다른 컴퓨터에서 같은 계정으로 로그인하고 1단계에서 불러오세요. 이 과정은 건너뛰어도 됩니다.</p>
                   <button type="button" disabled={!connection||isWorking} onClick={saveLinkToDrive}
                     className="rounded-lg bg-emerald-800 px-4 py-2 text-white font-bold disabled:opacity-40">
                     {savedOnDrive?'내 Drive에 연결 정보 다시 저장':'내 Drive에 연결 정보 저장'}
@@ -1628,7 +1611,7 @@ export function TeacherWorkspace({ session, showToast }) {
     <div className="max-w-7xl mx-auto w-full px-4 py-8 space-y-6">
       <div className="rounded-2xl bg-white border border-slate-200 p-5 space-y-2">
         <h1 className="text-2xl font-extrabold text-slate-900">{session.name}의 신문 제작실</h1>
-        <p className="text-sm text-slate-600">개인 Firebase 저장 공간을 연결하고 학년도·학급 보관함에서 신문사를 생성·관리하세요.</p>
+        <p className="text-sm text-slate-600">학급별로 신문사를 만들고 학생의 기사를 모아 신문을 발간하세요.</p>
       </div>
       <TeacherFirebaseSetup session={session} showToast={showToast} health={health} reportHealth={setHealth} onStorageChanged={refreshPersonalStorage}/>
       <PersonalNewspapersPanel key={storageRevision} session={session} showToast={showToast} reportHealth={setHealth}/>
@@ -1838,7 +1821,7 @@ function UserGuideModal({ onClose, showToast }) {
             { id: 'PART2', label: '2. 기사·설문' },
             { id: 'PART3', label: '3. 지면 꾸미기' },
             { id: 'PART4', label: '4. 발간·파일 저장' },
-            { id: 'PART5', label: '5. 처음 저장 공간 설정' },
+            { id: 'PART5', label: '5. 수업용 Firebase 설정' },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -1867,7 +1850,7 @@ function UserGuideModal({ onClose, showToast }) {
                   <School className="w-4 h-4"/> 선생님
                 </div>
                 <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">{QUICK_START.teacher}</p>
-                <p className="text-xs text-slate-600">교사 화면의 <strong>[내 저장 공간]</strong>에서 <strong>[개인 Firebase 설정 시작]</strong>을 누르세요.</p>
+                <p className="text-xs text-slate-600">교사 화면의 <strong>[수업 준비]</strong>에서 <strong>[Firebase 설정 시작하기]</strong>를 누르세요.</p>
                 <button type="button" onClick={()=>setSelectedPart('PART5')}
                   className="text-xs font-bold rounded-lg bg-indigo-900 text-white px-3 py-2 hover:bg-indigo-800">
                   설정 위치와 순서 자세히 보기

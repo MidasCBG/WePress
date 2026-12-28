@@ -1,13 +1,13 @@
 import {firebaseConnectionKey,getFirebaseConnection,type FirebaseConnection} from './firebaseProvisioning';
 
 export const storageText={
-  checking:'저장 공간에 접속하고 있습니다.',
-  connected:'저장 공간 연결됨',
-  invalid:'예전에 연결한 저장 공간을 열 수 없습니다. 프로젝트가 삭제되었거나 연결 정보가 바뀌었을 수 있습니다.',
-  offline:'인터넷 연결을 확인한 뒤 다시 시도하세요. 저장 공간을 새로 만들 필요는 없습니다.',
-  denied:'저장 공간을 열 권한이 없습니다. Google 계정과 로그인 설정, 보안 규칙을 확인하세요.',
-  login:'저장 공간을 만든 Google 계정으로 다시 로그인하세요.',
-  unknown:'저장 공간을 확인하지 못했습니다. 잠시 후 다시 시도하세요.'
+  checking:'수업용 Firebase 연결을 확인하고 있습니다.',
+  connected:'수업용 Firebase 연결됨',
+  invalid:'이전에 사용한 수업용 Firebase를 열 수 없습니다. 프로젝트가 삭제되었거나 연결 정보가 바뀌었을 수 있습니다.',
+  offline:'인터넷 연결을 확인한 뒤 다시 시도하세요. Firebase를 새로 만들 필요는 없습니다.',
+  denied:'수업용 Firebase를 열 권한이 없습니다. Google 계정과 로그인 설정, 보안 규칙을 확인하세요.',
+  login:'Firebase를 만든 Google 계정으로 다시 로그인하세요.',
+  unknown:'Firebase 연결을 확인하지 못했습니다. 잠시 후 다시 시도하세요.'
 };
 export type StorageHealth=keyof typeof storageText;
 export function storageFailure(error:unknown):StorageHealth{
@@ -40,7 +40,7 @@ export function readFlag(key:string,expected='verified'){
 // Forget only the link shown to this teacher. No cloud, local draft or session deletion.
 export function forgetLink(owner:string,current:FirebaseConnection,version:number){
   if(owner!==current.ownerSub||!sameLink(current,getFirebaseConnection(owner)))
-    throw Error('저장 공간이 다른 창에서 변경됐습니다. 새로고침한 뒤 다시 확인하세요.');
+    throw Error('Firebase 연결이 다른 창에서 변경됐습니다. 새로고침한 뒤 다시 확인하세요.');
   try{
     for(const key of Object.values(linkKeys(owner,current.projectId,version)))localStorage.removeItem(key);
     localStorage.removeItem(firebaseConnectionKey(owner));

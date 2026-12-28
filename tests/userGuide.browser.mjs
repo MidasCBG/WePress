@@ -39,7 +39,7 @@ try{
   await popup.waitForLoadState('domcontentloaded');
   assert.equal(new URL(popup.url()).searchParams.get('guide'),'1');
   await popup.getByRole('heading',{name:'WePress 쉬운 사용법'}).waitFor();
-  for(const text of ['선생님은 이렇게 시작','선생님','학생','내 저장 공간','교사 승인']){
+  for(const text of ['선생님은 이렇게 시작','선생님','학생','수업 준비','교사 승인']){
     assert.ok((await popup.getByText(text,{exact:false}).count())>0,
       'Missing standalone guide content: '+text);
   }
