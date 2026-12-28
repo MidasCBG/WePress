@@ -772,7 +772,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
           <button type="button" disabled={busy} onClick={()=>void refresh()}
             className="rounded-lg border px-3 py-2 text-xs">새로고침</button>
           <button type="button" onClick={onClose} className="desk-action">← 신문사 목록으로</button>
-            className="rounded-lg border px-3 py-2 text-xs">닫기</button>
+
         </div>
       </div>
       {error&&<p role="alert" className="rounded-lg bg-rose-50 p-3 text-xs text-rose-900">{error}</p>}
