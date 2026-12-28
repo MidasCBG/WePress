@@ -1,4 +1,4 @@
-name: Deploy WePress and isolated test build to GitHub Pages
+name: Deploy WePress to GitHub Pages
 
 on:
   push:
@@ -27,12 +27,6 @@ jobs:
         with:
           ref: c6779b5f887f3bf50c5be8ec9c3f51f52f3208b2
           path: production-src
-      # Keep the separate /WePress/test/ site on its existing release.
-      - name: Check out classroom entry test version
-        uses: actions/checkout@v4
-        with:
-          ref: 02c9dc00acfdeb428b7e84ec19eac07ac0f3f8f2
-          path: stage-src
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
@@ -60,46 +54,19 @@ jobs:
           node --test tests/roadmapPhase3.ui.test.mjs tests/roadmapPhase3.complete.ui.test.mjs tests/roadmapStage4.ui.test.mjs
           test -s dist/index.html
           grep -q '/WePress/assets/' dist/index.html
-      - name: Install test version dependencies
-        working-directory: stage-src
-        run: npm install --no-audit --no-fund
-      - name: Build classroom multi-teacher test lobby, academic year shortcuts and newspaper exports
-        working-directory: stage-src
-        env:
-          VITE_GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
-          VITE_WEPRESS_NEIS_API_BASE_URL: ${{ vars.WEPRESS_API_BASE_URL }}
-          VITE_WEPRESS_DIRECTORY_PROJECT_ID: ${{ vars.WEPRESS_DIRECTORY_PROJECT_ID }}
-          VITE_WEPRESS_DIRECTORY_APP_ID: ${{ vars.WEPRESS_DIRECTORY_APP_ID }}
-          VITE_WEPRESS_DIRECTORY_API_KEY: ${{ vars.WEPRESS_DIRECTORY_API_KEY }}
-          VITE_WEPRESS_DIRECTORY_AUTH_DOMAIN: ${{ vars.WEPRESS_DIRECTORY_AUTH_DOMAIN }}
-        run: |
-          npx vite build --base /WePress/test/
-          node --test tests/studentAccess.test.mjs tests/roadmapPhase1.test.mjs tests/roadmapPhase2.ui.test.mjs
-          node --import tsx --test tests/roadmapPhase2.test.ts
-          node --import tsx --test tests/userGuide.test.ts
+          node --test tests/studentAccess.test.mjs
           npm run test:class-picker
           npm run test:teacher-profiles
-          node --import tsx --test tests/personalPublicationDrive.test.ts
-          grep -R -q 'wepress-neis-api\|VITE_WEPRESS_NEIS_API_BASE_URL' src/lib/schoolLookupFirebase.ts
-      - name: Verify production and test versions against their pinned releases
+          node --import tsx --test tests/firestoreUsage.test.ts
+          grep -E -q 'wepress-neis-api|VITE_WEPRESS_NEIS_API_BASE_URL' src/lib/schoolLookupFirebase.ts
+      - name: Verify the production version and exclude the retired preview
+        working-directory: production-src
         run: |
-          prod="$(node -p "require('./production-src/package.json').version")"
-          stage="$(node -p "require('./stage-src/package.json').version")"
-          test "$prod" = "$(cat production-src/VERSION)"
-          test "$stage" = "$(cat stage-src/VERSION)"
+          prod="$(node -p "require('./package.json').version")"
+          test "$prod" = "$(cat VERSION)"
           test "$prod" = "1.6.0"
-          test "$stage" = "1.4.4"
-          grep -R -F -q "$prod" production-src/dist/assets/
-          grep -R -F -q "$stage" stage-src/dist/assets/
-          echo "Production v$prod, test v$stage"
-      - name: Attach separate test build while retaining official homepage
-        run: |
-          mkdir -p production-src/dist/test
-          cp -a stage-src/dist/. production-src/dist/test/
-          test -s production-src/dist/index.html
-          test -s production-src/dist/test/index.html
-          grep -q '/WePress/test/assets/' production-src/dist/test/index.html
-          grep -q '/WePress/assets/' production-src/dist/index.html
+          grep -R -F -q "$prod" dist/assets/
+          test ! -e dist/test
       - name: Setup Pages
         uses: actions/configure-pages@v5
         with:
@@ -113,38 +80,23 @@ jobs:
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
-      - name: Verify GitHub Pages serves pinned production and current staging versions
+      - name: Verify the public WePress version
         shell: bash
         run: |
           set -euo pipefail
-          prod="$(node -p "require('./production-src/package.json').version")"
-          stage="$(node -p "require('./stage-src/package.json').version")"
-          for kind in production stage; do
-            if [[ "$kind" == "production" ]]; then
-              prefix="/WePress/"
-              expected="$prod"
-            else
-              prefix="/WePress/test/"
-              expected="$stage"
-            fi
-            url="https://midascbg.github.io${prefix}"
-            found=0
-            for attempt in 1 2 3 4 5 6 7 8; do
-              html="$(curl --retry 2 --fail --silent --show-error --location "${url}?verify=${GITHUB_RUN_ID}-${attempt}")" || true
-              asset="$(printf '%s' "${html}" | grep -oE 'src="/WePress(/test)?/assets/[^"]+\.js"' | head -n 1 | cut -d '"' -f2 || true)"
-              if [[ -n "${asset}" ]]; then
-                bundle="$(curl --retry 2 --fail --silent --show-error --location "https://midascbg.github.io${asset}?verify=${GITHUB_RUN_ID}-${attempt}")" || true
-                if [[ "${bundle}" == *"${expected}"* ]]; then
-                  echo "Verified ${kind} at ${prefix} with version v${expected}"
-                  found=1
-                  break
-                fi
+          expected="$(cat production-src/VERSION)"
+          for attempt in {1..8}; do
+            check="${GITHUB_RUN_ID}-${attempt}"
+            html="$(curl -fsSL --retry 2 "https://midascbg.github.io/WePress/?verify=$check")" || true
+            asset="$(printf '%s' "$html" | grep -oE 'src="/WePress/assets/[^"]+\.js"' | head -n 1 | cut -d '"' -f2 || true)"
+            if [[ -n "$asset" ]]; then
+              bundle="$(curl -fsSL --retry 2 "https://midascbg.github.io${asset}?verify=$check")" || true
+              if [[ "$bundle" == *"$expected"* ]]; then
+                echo "Verified public WePress v$expected"
+                exit 0
               fi
-              echo "Public ${prefix} has not refreshed to v${expected} (attempt ${attempt})."
-              sleep 12
-            done
-            if [[ "${found}" -ne 1 ]]; then
-              echo "::error::Public ${prefix} did not serve verified v${expected} after deployment."
-              exit 1
             fi
+            sleep 12
           done
+          echo "::error::The production site did not serve v$expected."
+          exit 1
