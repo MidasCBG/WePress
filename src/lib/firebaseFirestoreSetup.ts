@@ -740,6 +740,13 @@ service cloud.firestore {
 }
 
 const scopes='openid email profile https://www.googleapis.com/auth/cloud-platform';
+export function approvalInterruption(type?:string){
+  const message=type==='popup_failed_to_open'?'Google 승인 창을 열지 못했습니다. 주소창에서 이 사이트의 팝업을 허용한 뒤 다시 시도하세요.':
+    type==='popup_closed'?'승인이 끝나기 전에 창이 닫혔습니다. 다시 시도하고 Google 승인 화면을 끝까지 진행하세요.':
+    type==='denied'?'Google 관리 권한을 받지 못했습니다. 교사 계정을 선택하고 Firebase 설정 권한 요청을 확인하세요.':
+    'Google 권한 요청이 중단되었습니다. 창을 다시 열어 승인해 주세요.';
+  return Object.assign(Error(message),{name:'ApprovalInterrupted'});
+}
 async function authorize(clientId:string, ownerSub:string):Promise<string> {
   if(!clientId || !ownerSub)throw Error('교사 로그인 정보가 없습니다.');
   const google=window.google?.accounts?.oauth2;
@@ -748,8 +755,8 @@ async function authorize(clientId:string, ownerSub:string):Promise<string> {
     google.initTokenClient({
       client_id:clientId, scope:scopes, prompt:'consent',
       callback:(v:{access_token?:string;error?:string})=>
-        v.access_token&&!v.error?resolve(v.access_token):reject(Error('Google 프로젝트 관리 권한이 승인되지 않았습니다.')),
-      error_callback:()=>reject(Error('Google 권한 승인 창이 종료되었습니다.'))
+        v.access_token&&!v.error?resolve(v.access_token):reject(approvalInterruption('denied')),
+      error_callback:(event:{type?:string})=>reject(approvalInterruption(event?.type))
     }).requestAccessToken({prompt:'consent'});
   });
   const info=await api(token,'https://www.googleapis.com/oauth2/v3/userinfo');

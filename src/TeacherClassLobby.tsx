@@ -10,7 +10,10 @@ import {publishTeacherRoom,inspectOwnTeacherRoom,clearOwnTestTeacherRoom,watchRo
 
 
 type RosterRow=LobbyEntry&{uid:string;accessPaperId?:string;accessActive?:boolean};
-export default function TeacherClassLobby({session,folder,papers,refreshPapers,showToast}:{
+import type {ClassSummary} from './TeacherDesk';
+export default function TeacherClassLobby({session,folder,papers,refreshPapers,showToast,report,visit}:{
+  visit?:number;
+  report?:(summary:ClassSummary)=>void;
   session:{
     userId:string;googleCredential?:string;googleEmail?:string;
     schoolId:string;schoolName?:string;name:string;teacherType:string;subjects?:string[];
@@ -20,6 +23,22 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
   refreshPapers:()=>Promise<void>;
   showToast:(message:string,kind:string)=>void;
 }){
+  const [rosterReady,setRosterReady]=useState(false);
+  const [editorNames,setEditorNames]=useState<Record<string,string>>({});
+  const checkEditor=async(id:string)=>{
+    if(busy)return;
+    setBusy(true);
+    try{
+      const ctx=await connect();
+      const assignment=await getDoc(doc(ctx.db,'teachers',ctx.uid,'editorAssignments',id));
+      const uid=assignment.data()?.editorUid;
+      const editor=students.find(row=>row.uid===uid&&row.status==='APPROVED'&&row.accessPaperId===id);
+      setEditorNames(names=>({...names,[id]:editor?.name||(uid?'명단 확인 필요':'미정')}));
+    }catch{showToast('편집장 정보를 확인하지 못했습니다. 다시 시도해 주세요.','error');}
+    finally{setBusy(false);}
+  };
+  const [filter,setFilter]=useState('all');
+  useEffect(()=>setFilter('all'),[visit]);
   const [students,setStudents]=useState<RosterRow[]>([]);
   const [preRows,setPreRows]=useState<RoomStudent[]>([]);
   const [room,setRoom]=useState<TeacherRoom|null>(null);
@@ -166,7 +185,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
     if(!registered||!room)return;
     return watchRoomStudents({
       schoolId:session.schoolId,grade:folder.grade,classNum:folder.classNum,year:folder.year
-    },room,setPreRows,e=>setProblem('교사 대기실 명단 오류: '+e.message));
+    },room,rows=>{setPreRows(rows);setRosterReady(true);},e=>setProblem('교사 대기실 명단 오류: '+e.message));
   },[registered,room?.ownerUid,room?.scope,session.schoolId,folder.grade,folder.classNum,folder.year]);
 
   // After a teacher approves a central waiting-room entry, the student
@@ -407,15 +426,26 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
 
   const waiting = preRows.filter(row=>row.status==='WAITING');
   const eligibleCount=waiting.filter(row=>!row.previous?.length&&!conflictsWithExistingStudent(preRows,row).length).length;
+  const summary=JSON.stringify({id:folder.id,ready:rosterReady,error:!!problem,
+    waiting:waiting.map(row=>row.uid),repeated:repeatedWaiting.map(row=>row.uid),
+    members:Object.fromEntries(grouped.map(({paper,members})=>[paper.id,members.length]))});
+  useEffect(()=>{report?.(JSON.parse(summary));},[report,summary]);
+  const counts=[['waiting','승인 대기',mainRows.length],['repeat','기기 변경·중복',repeatedWaiting.length],
+    ['sync','연결 확인 중',approvalSyncNeeded.length],['unassigned','신문사 미입장',unassigned.length],
+    ['members','입장 완료',presentStudents.length-unassigned.length]] as const;
+  const show=(key:string)=>filter==='all'||filter===key;
   return <section className="wp-workspace wp-teacher rounded-lg border bg-white p-4 space-y-4" aria-label="교사 대기실">
     <span className="wp-role">교사 · 학급 관리</span>
-    <h4 className="font-extrabold text-lg text-indigo-950">선생님 대기실 현황 · {folder.label} · {session.name} 선생님</h4>
+        <h4 className="font-extrabold text-lg text-indigo-950">학생 입장과 모둠 배정</h4>
     <p className="text-sm text-slate-700">학생이 이 선생님의 대기실을 선택하면 아래 명단에 표시됩니다. 학생이 신문사 코드를 입력하면 해당 신문사(모둠)로 자동 이동합니다.</p>
     <p role="status" className={`text-xs font-bold ${registered?'text-emerald-800':'text-amber-800'}`}>{registrationPending?'학급 공간과 학생 입장 연결을 준비하는 중…':registered?'선생님별 대기실 개설 완료 · 학생 입장 가능':localClassReady?'학급 대기실 저장 완료 · 학생용 학교·학급 검색 서버 연결 확인 필요':'학급 준비 상태 확인 필요 · 아래 오류를 점검해 주세요'}</p>
-    <dl className="wp-summary" aria-label="학급 현황">
-      {[[ '승인 대기', waiting.length ],['연결 확인 중', approvalSyncNeeded.length],['신문사 미배정', unassigned.length],['신문사 입장 완료', presentStudents.length-unassigned.length]].map(([label,count])=><div key={label}><dt>{label}</dt><dd>{count}명</dd></div>)}
-    </dl>
-    <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-3" aria-busy={busy}>
+    <div className="desk-counts" aria-label="학급 현황">
+      {counts.map(([id,label,count])=><button key={id} type="button" aria-pressed={filter===id}
+        onClick={()=>setFilter(filter===id?'all':id)}><span>{label}</span><strong>{count}명</strong></button>)}
+    </div>
+    {filter!=='all'&&<button type="button" className="desk-action" onClick={()=>setFilter('all')}>전체 명단 보기</button>}
+    {['all','waiting','repeat','sync'].includes(filter)&&<div className="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-3" aria-busy={busy}>
+      {show('waiting')&&<>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h5 className="text-base font-extrabold text-amber-950">교사 승인 전 학생</h5>
@@ -443,7 +473,10 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
             className="text-xs text-rose-700 border border-rose-200 rounded px-2 py-1">퇴장</button>}
         </div>)}
       </div>
-      {approvalSyncNeeded.length>0&&<div className="rounded-lg border border-sky-300 bg-sky-50 px-3 py-3 space-y-2">
+      </>}
+      {filter==='repeat'&&!repeatedWaiting.length&&<p>확인할 기기 변경 요청이 없습니다.</p>}
+      {filter==='sync'&&!approvalSyncNeeded.length&&<p>연결을 기다리는 학생이 없습니다.</p>}
+      {show('sync')&&approvalSyncNeeded.length>0&&<div className="rounded-lg border border-sky-300 bg-sky-50 px-3 py-3 space-y-2">
         <p className="text-xs font-bold text-sky-950">교사 승인 완료 · 신문사 연결 확인 중 ({approvalSyncNeeded.length}명)</p>
         <p className="text-xs text-sky-800">이 학생은 이미 교사 승인을 받았습니다. 승인 전 학생 명단에 중복 표시하지 않습니다. 개인 신문 제작실 연결이 지연되면 다시 동기화할 수 있습니다.</p>
         <div className="flex flex-wrap items-center gap-2">
@@ -452,7 +485,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
             className="rounded bg-indigo-900 text-white px-3 py-2 text-xs disabled:opacity-40">승인 연결 다시 확인</button>
         </div>
       </div>}
-      {repeatedWaiting.length>0&&<div role="alert"
+      {show('repeat')&&repeatedWaiting.length>0&&<div role="alert"
         className="rounded-lg border border-amber-300 bg-white px-3 py-3 space-y-2">
         <p className="font-bold text-xs text-amber-950">기기 변경·번호 중복 요청 {repeatedWaiting.length}건 · 기존 승인 학생과 분리 보관</p>
         <p className="text-xs text-amber-900">학생 화면과 아래의 기기 표시가 일치하는지 직접 확인하세요. 반·번호·이름이 모두 같은 학생만 확인 후 연결할 수 있습니다. 번호가 겹치면 학생에게 다시 입력하도록 안내하세요.</p>
@@ -471,7 +504,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
           </div>)}
         </div>
       </div>}
-    </div>
+    </div>}
     <div className="flex flex-wrap items-center gap-2">
       <button type="button" disabled={busy||students.length===0} onClick={()=>void allocateOnePerStudent()} className="bg-emerald-800 text-white rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-40">
         1인 1신문 일괄 생성·자동 배정
@@ -504,7 +537,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
       <p className="text-xs text-amber-900">삭제 버튼을 누르면 삭제 대상과 영향을 다시 확인하는 팝업이 나타납니다.</p>
     </div>}
     <div className="space-y-4" aria-live="polite">
-      <div className="rounded-xl border-2 border-indigo-200 bg-white p-3 space-y-2">
+    {show('unassigned')&&<div className="rounded-xl border border-indigo-200 bg-white p-3 space-y-2">
         <h5 className="font-black text-base text-indigo-950">신문사 입장 전 학생 · {unassigned.length}명</h5>
         <div className="flex flex-wrap gap-2">
           {unassigned.length===0&&<p className="text-sm text-slate-500">신문사에 들어가지 않은 학생이 없습니다.</p>}
@@ -514,9 +547,9 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
             {row.status!=='BLOCKED'&&<button type="button" disabled={busy} onClick={()=>void block(row)} className="text-xs text-rose-700 border border-rose-200 rounded px-2 py-1">퇴장</button>}
           </div>)}
         </div>
-      </div>
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-        {grouped.map(({paper,members})=><div key={paper.id} className="rounded-2xl bg-stone-950 border-2 border-amber-400 p-4 shadow-lg">
+    </div>}
+    {show('members')&&<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+    {grouped.map(({paper,members})=><div key={paper.id} className="rounded-xl bg-slate-900 p-4">
           <div className="flex items-start justify-between gap-3">
             <div>
               <h5 className="font-black text-lg text-white">{paper.title}</h5>
@@ -525,10 +558,12 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
             <span className="text-xs font-black rounded-full bg-stone-800 text-white px-2 py-1">{members.length}명</span>
           </div>
           {paper.status==='PUBLISHED'?<p className="py-3 text-sm text-white">작업이 끝나 입장 코드를 닫았습니다.</p>:<>
-            <div className="font-mono text-5xl sm:text-6xl font-black tracking-[0.18em] text-yellow-300 text-center py-4 select-all" title="학생에게 안내할 4자리 신문사 코드">{paper.code}</div>
+        <div className="font-mono text-3xl font-black tracking-[0.18em] text-yellow-300 py-2 select-all" title="학생에게 안내할 4자리 신문사 코드">{paper.code}</div>
             <p className="mb-3 text-center text-xs text-stone-300">모둠 신문은 학생별 첫 배정일부터 30일간 입장할 수 있어요.</p>
           </>}
-          <div className="border-t border-stone-700 pt-3 flex flex-wrap gap-2 min-h-12">
+          <button type="button" className="mb-2 text-xs text-white underline" disabled={busy}
+        onClick={()=>void checkEditor(paper.id)}>{editorNames[paper.id]?'편집장 · '+editorNames[paper.id]+' (다시 확인)':'편집장 확인'}</button>
+      <div className="border-t border-stone-700 pt-3 flex flex-wrap gap-2 min-h-12">
             {members.length===0?<span className="text-sm text-stone-400">{paper.status==='PUBLISHED'?'':'코드를 입력한 학생이 여기에 나타납니다.'}</span>:members.map(row=>
               <span key={row.uid} className="flex items-center gap-2 bg-amber-300 text-stone-950 rounded-lg px-3 py-2 text-sm font-black">
                 {row.name}
@@ -542,7 +577,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
           </div>
         </div>)}
         {grouped.length===0&&<p className="text-sm text-slate-500">신문사를 만들면 이곳에 큰 입장 코드와 모둠별 학생 명단이 나타납니다.</p>}
-      </div>
+    </div>}
     </div>
   </section>;
 }

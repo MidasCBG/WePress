@@ -100,7 +100,7 @@ export default function App({onClassroomJoin}:{onClassroomJoin?:(entry:{schoolId
   // 전역 토스트 알림 메시지 (alert 대체)
   const [toast, setToast] = useState(null);
   const showToast = (message, type = 'info') => {
-    setToast({ message, type, id: Date.now() });
+    setToast(message ? { message, type, id: Date.now() } : null);
   };
 
   useEffect(() => {
@@ -247,6 +247,7 @@ export default function App({onClassroomJoin}:{onClassroomJoin?:(entry:{schoolId
             className={`px-4 py-3 rounded-xl shadow-lg border flex items-center gap-2.5 text-sm font-medium ${
               toast.type === 'error'
                 ? 'bg-red-950 text-white border-red-800'
+                : toast.type==='warning' ? 'bg-amber-100 text-amber-950 border-amber-400'
                 : toast.type === 'success'
                 ? 'bg-emerald-950 text-white border-emerald-800'
                 : 'bg-stone-900 text-white border-stone-700'
@@ -254,7 +255,7 @@ export default function App({onClassroomJoin}:{onClassroomJoin?:(entry:{schoolId
           >
             <Bell className="w-4 h-4 text-amber-400 shrink-0" />
             <span>{toast.message}</span>
-            <button onClick={() => setToast(null)} className="ml-2 text-white/60 hover:text-white">
+            <button onClick={() => setToast(null)} className="ml-2 opacity-80 hover:opacity-100" aria-label="알림 닫기">
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -1001,7 +1002,7 @@ function OnboardingLanding({ onCompleteSession, showToast, onClassroomJoin }) {
 // 5. 교사 작업실: 신문 목록, 코드 관리, 학생 직접 배정, 실시간 검토·메모·Drive 저장
 // ============================================================================
 
-function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, reportHealth }) {
+function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, reportHealth,area,finish,reportRules }) {
   const [open,setOpen] = useState(false);
   const [wizardStep,setWizardStep] = useState(-1);
   const [stepDirection,setStepDirection] = useState('next');
@@ -1037,6 +1038,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
   const [rulesNotice,setRulesNotice]=useState('');
   const [rulesBannerDismissed,setRulesBannerDismissed]=useState(false);
   const [rulesJustUpdated,setRulesJustUpdated]=useState(false);
+  useEffect(()=>{reportRules(['outdated','unconfigured','custom','check-failed'].includes(rulesStatus));},[rulesStatus,reportRules]);
   const openRulesWizard=()=>{
     setRulesBannerDismissed(false);
     setWizardStep(canPrepare?2:1);
@@ -1144,6 +1146,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
         ? '승인된 학생만 신문사에 접근하도록 개인 Firebase 보안 규칙을 업데이트합니다. 기존 신문사·기사 데이터는 보존됩니다. Google 관리 권한 승인 후 진행할까요?'
         : '현재 연결된 개인 프로젝트에 데이터베이스·인증·보안 규칙을 준비합니다. 기존 사용자 지정 규칙은 덮어쓰지 않습니다. 계속할까요?'
     ))return;
+    showToast(null);
     setPreparingFirestore(true);
     setRulesBannerDismissed(false);setRulesJustUpdated(false);
     setFirestoreCheck('checking');
@@ -1179,7 +1182,11 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
       setRulesNotice('업데이트가 완료되지 않았습니다. '+message+' · 기존 자료는 유지됩니다.');
       setFirestoreMessage('설정 중단 · '+message);
       setProgress('설정 중단 · 기존 저장 공간과 데이터는 그대로 유지됩니다.');
-      showToast('저장 공간 점검 실패: '+message,'error');
+      if(e?.name==='ApprovalInterrupted'){
+        setRulesStatus('needs-check');setRulesNotice('');
+        setProgress('');setFirestoreMessage(message);
+        showToast(message,'warning');
+      }else showToast('저장 공간 점검 실패: '+message,'error');
     }finally{
       setPreparingFirestore(false);
     }
@@ -1269,7 +1276,15 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
     finally{setDriveBusy(false);}
   };
   return (
-    <section aria-label="수업 준비" className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
+    <>
+    {verified&&area==='drive'&&<section className="desk-card space-y-3">
+      <h2 className="text-lg font-bold">Google Drive 백업</h2>
+      <p>다른 컴퓨터에서 같은 수업용 Firebase를 연결할 수 있도록 연결 정보를 저장합니다.</p>
+      <button type="button" className="desk-primary" disabled={isWorking} onClick={saveLinkToDrive}>
+        {driveBusy?'저장 중…':savedOnDrive?'연결 정보 다시 저장':'연결 정보 백업'}</button>
+      <p className="text-sm">완성된 신문과 편집본은 [발간·보관]에서 신문을 열어 [인쇄 및 Drive 보관]을 선택하세요.</p>
+    </section>}
+    <section hidden={verified&&area!=='firebase'} aria-label="수업 준비" className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
       <h3 className="font-extrabold text-base text-slate-900">수업 준비</h3>
       {verified?<details className="text-sm">
         <summary className="cursor-pointer font-bold text-indigo-900">수업용 Firebase와 Google Drive 백업의 차이</summary>
@@ -1342,6 +1357,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
                 </button>}
             </div>}
         </aside>}
+    </section>
       {open&&<div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/65 p-3 sm:p-6"
           role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)closeWizard();}}>
         <div role="dialog" aria-modal="true" aria-labelledby="wepress-firebase-wizard-title"
@@ -1572,7 +1588,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
             <button type="button" disabled={!connection||!session.googleCredential||isWorking||!canPrepare||rulesStatus==='custom'}
               onClick={runStorageCheck}
               className="rounded-lg bg-indigo-900 px-4 py-2.5 text-white text-xs font-extrabold disabled:opacity-40">
-              {preparingFirestore?'저장 공간 준비·점검 중…':connection?.status==='READY'?'학생 승인 보안 규칙 업데이트·점검':'저장 공간 준비 및 연결 확인'}
+                {preparingFirestore?'저장 공간 준비·점검 중…':firestoreCheck==='error'?'다시 시도':connection?.status==='READY'?'학생 승인 보안 규칙 업데이트·점검':'저장 공간 준비 및 연결 확인'}
             </button>
             {preparingFirestore&&<p role="status" className="text-xs text-indigo-800">현재 단계: {progress||'준비 중…'} · 완료 전까지 창을 닫지 마세요.</p>}
             {firestoreMessage && <p role="status" className={`text-xs ${firestoreCheck==='ready'?'text-emerald-800':'text-amber-800'}`}>{firestoreMessage}</p>}
@@ -1598,7 +1614,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
               ← 이전 단계
             </button>
             {wizardStep===3?
-              <button type="button" disabled={isWorking} onClick={closeWizard}
+            <button type="button" disabled={isWorking} onClick={()=>{closeWizard();finish();}}
                 className="rounded-lg bg-emerald-800 text-white px-4 py-2.5 text-xs font-bold disabled:opacity-40">
                 설정 마치기 ✓
               </button>:
@@ -1618,7 +1634,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
           @media(prefers-reduced-motion:reduce){.wepress-wizard-next,.wepress-wizard-previous{animation:none}}
         `}</style>
       </div>}
-    </section>
+    </>
   );
 }
 
@@ -1626,6 +1642,8 @@ export function TeacherWorkspace({ session, showToast }) {
   const [storageRevision,setStorageRevision] = useState(0);
   const [health,setHealth]=useState('checking');
   const [externalChange,setExternalChange]=useState(false);
+  const [area,setArea]=useState('');
+  const [rulesWarning,setRulesWarning]=useState(false);
   const refreshPersonalStorage=()=>{setHealth('checking');setStorageRevision(v=>v+1);};
   useEffect(()=>{
     const changed=(e)=>{if(e.storageArea===localStorage&&(e.key===null||e.key===firebaseConnectionKey(session.userId)))setExternalChange(true);};
@@ -1637,14 +1655,13 @@ export function TeacherWorkspace({ session, showToast }) {
     <button type="button" className="ml-3 underline font-bold" onClick={()=>window.location.reload()}>새로고침</button>
   </div>;
   return (
-    <div className="max-w-7xl mx-auto w-full px-4 py-8 space-y-6">
-      <div className="rounded-2xl bg-white border border-slate-200 p-5 space-y-2">
-        <h1 className="text-2xl font-extrabold text-slate-900">{session.name}의 신문 제작실</h1>
-        <p className="text-sm text-slate-600">학급별로 신문사를 만들고 학생의 기사를 모아 신문을 발간하세요.</p>
-      </div>
-      <TeacherFirebaseSetup session={session} showToast={showToast} health={health} reportHealth={setHealth} onStorageChanged={refreshPersonalStorage}/>
-      <PersonalNewspapersPanel key={storageRevision} session={session} showToast={showToast} reportHealth={setHealth}/>
-      {health==='connected'&&<FirebaseUsageMonitor ownerSub={session.userId} clientId={GOOGLE_CLIENT_ID}/>}
+    <div className="wp-desk max-w-7xl mx-auto w-full px-3 sm:px-5 py-4">
+      {health!=='connected'&&<h1 className="text-xl font-extrabold mb-3">{session.name}의 신문 제작실</h1>}
+      <PersonalNewspapersPanel key={storageRevision} session={session} showToast={showToast} reportHealth={setHealth}
+        area={area} setArea={setArea} rulesWarning={rulesWarning}/>
+      <TeacherFirebaseSetup session={session} showToast={showToast} health={health} reportHealth={setHealth}
+        area={area} reportRules={setRulesWarning} finish={()=>setArea('')} onStorageChanged={refreshPersonalStorage}/>
+      {health==='connected'&&area==='usage'&&<FirebaseUsageMonitor ownerSub={session.userId} clientId={GOOGLE_CLIENT_ID}/>} 
     </div>
   );
 }
