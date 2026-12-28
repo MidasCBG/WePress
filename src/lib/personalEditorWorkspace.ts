@@ -23,8 +23,8 @@ export type EditorCommittedDesign={
   slots:NewspaperSlot[];design:NewspaperDesign;updatedAt?:unknown;
 };
 const identifier=(v:string)=>/^[A-Za-z0-9_-]{1,128}$/.test(v);
-const assignmentPath=(uid:string,paperId:string)=>['teachers',uid,'editorAssignments',paperId];
-const designPath=(uid:string,paperId:string)=>['teachers',uid,'editorViews',paperId];
+const assignmentPath=(uid:string,paperId:string)=>['teachers',uid,'editorAssignments',paperId] as const;
+const designPath=(uid:string,paperId:string)=>['teachers',uid,'editorViews',paperId] as const;
 
 export function cleanCommittedDesign(
   base:SharedPreview,slots:NewspaperSlot[],design:NewspaperDesign

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import {firebaseConnectionKey, getFirebaseConnection, saveFirebaseConnection, startTeacherFirebaseSetup, connectExistingTeacherFirebase} from './lib/firebaseProvisioning';
 import {storeConnectionInDrive, restoreConnectionFromDrive} from './lib/firebaseConnectionDrive';
+import {numberedStudent} from './lib/roomStudentIdentity';
 import TeacherStorageStatus from './TeacherStorageStatus';
 import {forgetLink,linkKeys,readFlag,storageErrorMessage,storageFailure} from './lib/teacherStorage';
 import {preparePersonalFirestore,verifyPersonalGoogleAuthProvider,inspectPersonalFirestoreRules,WEPRESS_PERSONAL_RULES_VERSION} from './lib/firebaseFirestoreSetup';
@@ -464,11 +465,11 @@ function OnboardingLanding({ onCompleteSession, showToast, onClassroomJoin }) {
   const [userName, setUserName] = useState('');
 
   // 교사 전용 설정 상태 (학년·학급·교과 기본 미선택)
-  const [teacherType, setTeacherType] = useState('HOMEROOM');
+  const [teacherType, setTeacherType] = useState<'HOMEROOM'|'SUBJECT'>('HOMEROOM');
   const [teacherYear,setTeacherYear]=useState(String(currentSchoolYear()));
   const [newTeacherProfile,setNewTeacherProfile]=useState(false);
   const [recentProfiles,setRecentProfiles]=useState([]); // 'HOMEROOM' | 'SUBJECT'
-  const [grade, setGrade] = useState('');
+  const [grade, setGrade] = useState<number|''>('');
   const [classNum, setClassNum] = useState('');
   const [selectedGrades, setSelectedGrades] = useState([]);
   const [selectedSubjects, setSelectedSubjects] = useState([]);
@@ -490,9 +491,9 @@ function OnboardingLanding({ onCompleteSession, showToast, onClassroomJoin }) {
     return () => window.clearInterval(interval);
   }, [googleUser]);
 
-  const enterTeacherWorkspace = (userIdOverride) => {
+  const enterTeacherWorkspace = () => {
     onCompleteSession({
-      role:'TEACHER',userId:userIdOverride||googleUser.sub,name:userName.trim(),
+      role:'TEACHER',userId:googleUser.sub,name:userName.trim(),
       schoolId:selectedSchool.id,schoolName:selectedSchool.name,teacherType,
       year:Number(teacherYear),
       grade:grade?Number(grade):null,classNum:classNum?Number(classNum):null,
@@ -504,6 +505,7 @@ function OnboardingLanding({ onCompleteSession, showToast, onClassroomJoin }) {
 
   // 학생 전용 설정 상태 (학년·학급 기본 미선택)
   const [studentGrade, setStudentGrade] = useState('');
+  const [studentNumber,setStudentNumber]=useState('');
   const [studentClass, setStudentClass] = useState('');
   const [classroomJoinBusy,setClassroomJoinBusy]=useState(false);
 
@@ -583,7 +585,7 @@ function OnboardingLanding({ onCompleteSession, showToast, onClassroomJoin }) {
             <span className="block"><span className="text-amber-300">한 장의 신문</span>이 됩니다</span>
           </h1>
           <p className="text-stone-300 text-sm leading-relaxed">
-            선생님이 학교·학급별 신문사를 만들면, 학생은 학교·학년·반과 이름으로 입장합니다. 모둠별 신문사 코드를 입력하거나 개인 신문을 배정받아 기사를 쓰고 편집할 수 있습니다.
+            선생님이 학교·학급별 신문사를 만들면, 학생은 학교·학년·반·번호·이름으로 입장합니다. 모둠별 신문사 코드를 입력하거나 개인 신문을 배정받아 기사를 쓰고 편집할 수 있습니다.
           </p>
 
           <div className="space-y-3 pt-2 border-t border-stone-800 text-xs text-stone-300">
@@ -940,7 +942,7 @@ function OnboardingLanding({ onCompleteSession, showToast, onClassroomJoin }) {
                 await onClassroomJoin({
                   schoolId:selectedSchool.id,schoolName:selectedSchool.name,
                   grade:Number(studentGrade),classNum:Number(studentClass),
-                  name:userName.trim()
+                  name:numberedStudent(studentNumber,userName)
                 });
               }catch(error){
                 showToast('학급 입장 실패: '+(error?.message||'교사에게 학급 등록을 확인해 주세요.'),'error');
@@ -949,7 +951,7 @@ function OnboardingLanding({ onCompleteSession, showToast, onClassroomJoin }) {
               <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 space-y-1">
                 <h3 className="font-extrabold text-emerald-950">학생 학급 입장</h3>
                 <p className="text-sm text-emerald-900 break-keep">
-                  학교를 선택한 뒤 학년·반과 이름을 입력하세요. 모둠 신문은 4자리 코드로, 1인 1신문은 선생님의 배정으로 바로 시작합니다.
+                  학교·학년·반·번호·이름을 입력하세요. 전에 쓰던 브라우저라면 진행 중인 신문을 바로 엽니다.
                 </p>
               </div>
               <div className="grid grid-cols-2 gap-3">
@@ -967,16 +969,23 @@ function OnboardingLanding({ onCompleteSession, showToast, onClassroomJoin }) {
                   </div>
                 </label>
               </div>
+              <div className="grid grid-cols-[minmax(6rem,1fr)_2fr] gap-3">
+              <label className="block text-xs font-bold text-slate-700">학생 번호
+                <input value={studentNumber} onChange={e=>setStudentNumber(e.target.value.replace(/\D/g,'').slice(0,2))}
+                  required inputMode="numeric" maxLength={2} pattern="0?[1-9]|[1-9][0-9]" placeholder="예: 10" autoComplete="off"
+                  className="block mt-2 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm"/>
+              </label>
               <label className="block text-xs font-bold text-slate-700">학생 이름
                 <input value={userName} onChange={e=>setUserName(e.target.value)}
-                  maxLength={40} required placeholder="예: 홍길동"
+                  maxLength={36} required placeholder="예: 홍길동"
                   autoComplete="off"
                   className="block mt-2 w-full rounded-xl border border-slate-300 px-3 py-3 text-sm"/>
               </label>
+              </div>
               <p className="text-xs text-slate-500">
-                학생 이름은 입장 명단 확인에 사용됩니다. 신문사 접근은 해당 학급의 코드 또는 교사 배정에 따라 제한됩니다.
+                1번은 1 또는 01로 입력해요. 이 브라우저는 입장 정보를 최대 7일간 기억해요. 처음 입장하거나 기기가 바뀌면 선생님이 확인해요.
               </p>
-              <button type="submit" disabled={classroomJoinBusy||!selectedSchool||!studentGrade||!isValidClassNumber(studentClass)||!userName.trim()}
+              <button type="submit" disabled={classroomJoinBusy||!selectedSchool||!studentGrade||!isValidClassNumber(studentClass)||!Number(studentNumber)||!userName.trim()}
                 className="w-full min-h-[48px] rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white font-bold text-sm py-3 disabled:opacity-40">
                 {classroomJoinBusy?'학급 확인 중…':'우리 반 입장하기'}
               </button>
@@ -1149,7 +1158,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
         googleIdToken:session.googleCredential,email:session.googleEmail,
         region:'asia-northeast3',onProgress:setProgress
       });
-      const ready={...connection,status:'READY'};
+      const ready={...connection,status:'READY' as const};
       if(!saveFirebaseConnection(ready,connection))throw Error('이 브라우저에서 설정을 저장할 수 없습니다. 사이트 저장 권한을 확인하세요.');
       setConnection(ready);
       setFirestoreMessage('개인 데이터베이스·보안 규칙 V'+WEPRESS_PERSONAL_RULES_VERSION+'·저장 검증 완료');

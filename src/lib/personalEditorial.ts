@@ -186,6 +186,12 @@ export async function publishEditorial(
       const expected=reviewed.articles.find(a=>a.id===article.id);
       return !expected||expected.updatedAtToken!==articleTimestampToken(article.data()?.updatedAt);
     }))throw Error('검토 후 바뀐 기사가 있습니다. 최신 원고를 확인한 뒤 발간하세요.');
+    // Reserve the code, but stop new students from joining a finished issue.
+    if(typeof data.code==='string'&&/^[0-9]{4}$/.test(data.code)){
+      const codeRef=doc(ctx.db,'teachers',ctx.uid,'newspaperCodes',data.code);
+      const mapping=await tx.get(codeRef);
+      if(mapping.data()?.newspaperId===paperId)tx.update(codeRef,{status:'PUBLISHED'});
+    }
     tx.update(ref,{status:'PUBLISHED',version:version+1,
       publishedAt:serverTimestamp(),updatedAt:serverTimestamp()});
     tx.set(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paperId),{
@@ -217,7 +223,7 @@ export async function duplicateEditorialArticle(
 ):Promise<{articleId:string;version:number}>{
   if(!/^[a-zA-Z0-9_-]{1,128}$/.test(sourceId))
     throw Error('복제할 기사를 찾을 수 없습니다.');
-  const path=['teachers',ctx.uid,'newspapers',paperId,'articles'];
+  const path=['teachers',ctx.uid,'newspapers',paperId,'articles'] as const;
   const existing=await getDocsFromServer(collection(ctx.db,...path));
   if(existing.size>=36)throw Error('신문사 기사는 최대 36개입니다. 복제할 공간이 부족합니다.');
   const paperRef=newspaperRef(ctx,paperId);

@@ -4,10 +4,10 @@
  * teacher can see/approve their per-room membership. No heartbeat writes.
  * Articles, photos and newspaper designs never live in this directory. */
 import {getAuth,GoogleAuthProvider,signInWithCredential} from 'firebase/auth';
-import {collection,doc,getDocFromServer,getDocs,getFirestore,onSnapshot,runTransaction,
-  serverTimestamp,setDoc,updateDoc,writeBatch} from 'firebase/firestore';
+import {collection,doc,getDocFromServer,getDocs,getDocsFromServer,getFirestore,onSnapshot,query,runTransaction,
+  serverTimestamp,setDoc,updateDoc,where,writeBatch,type DocumentReference,type DocumentData} from 'firebase/firestore';
 import {directoryApp,directoryId,preLobbyStudentApp,type ClassroomRoute} from './firebaseClassDirectory';
-import {conflictsWithExistingStudent,visibleRoomMembers} from './roomStudentIdentity';
+import {conflictsWithExistingStudent,studentNumber,waitingWithPrevious} from './roomStudentIdentity';
 export type TeacherRoomScope='CLASS'|'GRADE';
 export type TeacherRoom={
   id:string;ownerUid:string;teacherName:string;teacherType:string;
@@ -18,6 +18,7 @@ export type YearClassIdentity={
   year:number;grade:number;classNum:number;
 };
 export type RoomStudent={
+  previous?:RoomStudent[];
   uid:string;name:string;schoolId:string;year:number;grade:number;classNum:number;
   status:'WAITING'|'APPROVED'|'BLOCKED'|'LEFT';personalUid:string|null;
   createdAt?:unknown;
@@ -31,7 +32,7 @@ export const gradeYearKey=(entry:Pick<YearClassIdentity,'schoolId'|'grade'|'year
     throw Error('학년·학년도 정보가 올바르지 않습니다.');
   return entry.schoolId+'-g'+entry.grade+'-y'+entry.year;
 };
-const path=(entry:Pick<YearClassIdentity,'schoolId'|'grade'|'classNum'|'year'>,scope:TeacherRoomScope)=>
+const path=(entry:Pick<YearClassIdentity,'schoolId'|'grade'|'classNum'|'year'>,scope:TeacherRoomScope):readonly [string,string]=>
   scope==='GRADE'?['gradeGroups',gradeYearKey(entry)] as const:
     ['classGroups',classYearKey(entry)] as const;
 export const roomRef=(entry:Pick<YearClassIdentity,'schoolId'|'grade'|'classNum'|'year'>,
@@ -242,8 +243,8 @@ export function watchRoomStudents(identity:Pick<YearClassIdentity,'schoolId'|'gr
   room:TeacherRoom,update:(rows:RoomStudent[])=>void,error:(error:Error)=>void){
   const db=getFirestore(directoryApp());
   return onSnapshot(collection(db,...path(identity,room.scope),'rooms',room.ownerUid,'students'),
-    snap=>update(visibleRoomMembers(snap.docs.map(d=>({uid:d.id,...d.data()} as RoomStudent)))
-      .sort((a,b)=>a.name.localeCompare(b.name,'ko'))),error);
+    snap=>update(waitingWithPrevious(snap.docs.map(d=>({uid:d.id,...d.data()} as RoomStudent)))
+      .sort((a,b)=>a.classNum-b.classNum||a.name.localeCompare(b.name,'ko',{numeric:true}))),error);
 }
 export async function approveRoomStudents(identity:Pick<YearClassIdentity,'schoolId'|'grade'|'classNum'|'year'>,
   room:TeacherRoom,rows:RoomStudent[]){
@@ -253,8 +254,8 @@ export async function approveRoomStudents(identity:Pick<YearClassIdentity,'schoo
   const pending=rows.filter(row=>row.status==='WAITING');
   for(const row of pending){
     const matches=conflictsWithExistingStudent(current,row);
-    if(matches.length||conflictsWithExistingStudent(pending,row).length)
-      throw Error(row.name+' 학생의 동일 이름 입장 기록이 이미 있습니다. 기존 학생 확인 없이 중복 승인할 수 없습니다.');
+    if(row.previous?.length||matches.length||conflictsWithExistingStudent(pending,row).length)
+      throw Error(row.name+' 학생의 같은 번호의 입장 기록이 이미 있습니다. 기존 학생 확인 없이 중복 승인할 수 없습니다.');
   }
   for(let i=0;i<pending.length;i+=400){
     const batch=writeBatch(db);
@@ -265,38 +266,36 @@ export async function approveRoomStudents(identity:Pick<YearClassIdentity,'schoo
     await batch.commit();
   }
 }
-/** Teacher-confirmed identity switch. A shared newspaper code is NOT proof
- * that two anonymous UIDs belong to the same child. The teacher must verify
- * the pupil outside the app before invoking this operation.
- *
- * This updates only the waiting-room identities. Previously authored articles
- * remain owned by the original UID and are NOT silently reassigned.
- */
-export async function replaceApprovedRoomStudent(
-  identity:Pick<YearClassIdentity,'schoolId'|'grade'|'classNum'|'year'>,
-  room:TeacherRoom,oldUid:string,newUid:string
-){
-  if(!oldUid||!newUid||oldUid===newUid)throw Error('서로 다른 기존·신규 학생 계정이 필요합니다.');
-  const db=getFirestore(directoryApp());
-  const roster=collection(db,...path(identity,room.scope),'rooms',room.ownerUid,'students');
-  const all=(await getDocs(roster)).docs.map(entry=>({uid:entry.id,...entry.data()} as RoomStudent));
-  const old=all.find(row=>row.uid===oldUid);
-  const incoming=all.find(row=>row.uid===newUid);
-  if(!old||!incoming||old.status!=='APPROVED'||incoming.status!=='WAITING'||
-      old.name.trim().normalize('NFC')!==incoming.name.trim().normalize('NFC')||
-      old.classNum!==incoming.classNum)
-    throw Error('기존 승인 학생과 새 승인 대기 학생이 일치하지 않습니다. 명단을 새로고침해 주세요.');
-  const same=conflictsWithExistingStudent(all,incoming);
-  if(same.some(row=>row.uid!==oldUid))
-    throw Error('동일 이름의 다른 활성 계정이 있어 안전하게 교체할 수 없습니다.');
-  const oldRef=doc(roster,oldUid),incomingRef=doc(roster,newUid);
-  await runTransaction(db,async tx=>{
-    const [before,after]=await Promise.all([tx.get(oldRef),tx.get(incomingRef)]);
-    if(!before.exists()||!after.exists()||
-       before.data().status!=='APPROVED'||after.data().status!=='WAITING'||
-       before.data().name!==after.data().name||
-       before.data().classNum!==after.data().classNum)
-      throw Error('승인 상태가 변경되었습니다. 다시 확인해 주세요.');
+// '!' follows the space in '1번 '. Include every name for the number,
+// even emoji, but exclude '10번 '. A single field works in existing projects.
+export function numberedRoomMembers(room:DocumentReference,label:string){
+  const number=studentNumber(label);
+  if(!number)throw Error('학생 번호를 확인해 주세요.');
+  return query(collection(room,'students'),where('name','>=',number+'번 '),where('name','<',number+'번!'));
+}
+
+function unchangedMember(data:DocumentData|undefined,row:RoomStudent){
+  return data&&data.status===row.status&&data.personalUid===row.personalUid&&
+    data.name===row.name&&data.classNum===row.classNum&&data.schoolId===row.schoolId&&
+    data.year===row.year&&data.grade===row.grade;
+}
+
+/** After teacher confirmation, recheck both identities and reject other
+ * active requests for the number in the same class, including other names. */
+export async function replaceApprovedRoomStudent(room:DocumentReference,old:RoomStudent,incoming:RoomStudent){
+  if(!old.uid||!incoming.uid||old.uid===incoming.uid||old.name!==incoming.name||
+     old.classNum!==incoming.classNum||!['APPROVED','LEFT'].includes(old.status)||
+     incoming.status!=='WAITING'||incoming.personalUid!==null)
+    throw Error('기존 학생과 새 기기의 정보가 일치하지 않습니다. 명단을 다시 확인해 주세요.');
+  const candidates=numberedRoomMembers(room,incoming.name);
+  const oldRef=doc(room,'students',old.uid),incomingRef=doc(room,'students',incoming.uid);
+  await runTransaction(room.firestore,async tx=>{
+    const [before,after,matches]=await Promise.all([tx.get(oldRef),tx.get(incomingRef),getDocsFromServer(candidates)]);
+    if(!unchangedMember(before.data(),old)||!unchangedMember(after.data(),incoming))
+      throw Error('학생 상태가 변경되었습니다. 다시 확인해 주세요.');
+    const rows=matches.docs.map(entry=>({uid:entry.id,...entry.data()} as RoomStudent));
+    if(conflictsWithExistingStudent(rows,incoming).some(row=>row.uid!==old.uid))
+      throw Error('같은 번호로 신청한 다른 학생이 있습니다. 명단을 확인해 주세요.');
     tx.update(oldRef,{status:'BLOCKED'});
     tx.update(incomingRef,{status:'APPROVED'});
   });

@@ -166,7 +166,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
             paper.classFolderId,'students'));
           roster.docs.forEach(entry=>{
             const name=String(entry.data().name||'').trim();
-            if(name)names[entry.id]=name.slice(0,40);
+            if(name)names[entry.id]=name.replace(/^[1-9]\d?번 /,'').slice(0,40);
           });
         }catch{/* Older invitation-only newspapers may not have a classroom roster. */}
       }

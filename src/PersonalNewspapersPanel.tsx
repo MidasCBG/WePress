@@ -554,9 +554,9 @@ export default function PersonalNewspapersPanel({
           {selectedPapers.map(p=><div key={p.id}
             className="flex flex-wrap items-center gap-2 px-3 py-1.5 text-xs rounded-lg bg-indigo-50 border border-indigo-100 text-indigo-900">
             <span>{p.title}</span>
-            <span className="rounded-md border border-indigo-300 bg-white px-2 py-1 font-mono font-extrabold tracking-[0.14em]" title="신문사 입장 코드 (학생에게 별도 안내)">
+            {p.status==='PUBLISHED'?<span className="font-bold text-emerald-800">발간 완료</span>:<span className="rounded-md border border-indigo-300 bg-white px-2 py-1 font-mono font-extrabold tracking-[0.14em]" title="신문사 입장 코드 (학생에게 별도 안내)">
               {p.code}
-            </span>
+            </span>}
             <button type="button" onClick={()=>openReview(p)}
               className="rounded-lg bg-white border border-indigo-200 px-2 py-1 text-xs font-bold">
               원고 검토·발간

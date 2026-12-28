@@ -37,7 +37,7 @@ export default function InvitedStudentSharedPreview({preview,charts={},photos={}
       <div className="absolute left-[3%] right-[3%] top-[25%] bottom-[2%]">
         {pageItems.filter(item=>(item.page||1)===currentPage).map(item=>{
           const article=preview.articles.find(a=>a.id===item.articleId);
-          return <div key={'slotId' in item?item.slotId:item.articleId} className="absolute overflow-hidden border border-stone-300 bg-white/90"
+          return <div key={'slotId' in item&&typeof item.slotId==='string'?item.slotId:item.articleId} className="absolute overflow-hidden border border-stone-300 bg-white/90"
             style={{left:item.x+'%',top:item.y+'%',width:item.width+'%',height:item.height+'%'}}>
             <h4 className="font-bold border-b border-stone-200 bg-stone-100 p-1 text-[10px]">{article?.title||'빈 기사 영역'}</h4>
             <div className="p-1 whitespace-pre-wrap break-words overflow-hidden"

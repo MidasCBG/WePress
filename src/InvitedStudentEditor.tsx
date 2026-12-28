@@ -341,6 +341,7 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
         '편집 시작 → 저장 및 공유 → 선생님께 발간 요청 순으로 진행하세요. 친구들은 마지막 저장본을 봅니다.'}
       {outdated&&!busy&&<span role="alert" className="block text-rose-800">다른 화면에서 지면이 변경됐어요. 최신 지면을 확인하세요.</span>}
     </p>
+    <p className="text-xs leading-relaxed text-slate-600">이 기기의 임시 지면은 마지막 수정 후 최대 7일간 복원할 수 있어요. 수업이 끝나기 전에 <strong>저장 및 공유</strong>를 누르세요. 저장한 지면과 제출된 기사는 7일 뒤에도 남아요.</p>
     {!preparedPreview?.baseVersion&&<p className="text-xs text-amber-900">편집장 권한은 등록돼 있습니다. 교사가 신문 지면을 한 번 공유하면 [편집 시작]을 눌러 바로 편집할 수 있습니다.</p>}
     {error&&<p role="alert" className="text-sm text-rose-900">{error}</p>}
     <p role="status" className={'wp-status '+(dirty?'wp-warning':'')}>

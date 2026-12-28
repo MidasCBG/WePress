@@ -9,9 +9,15 @@ export function resolveNewspaperCode(
   if(!/^[0-9]{4}$/.test(code))throw Error('신문사 코드는 숫자 4자리입니다.');
   if(!link||link.classFolderId!==folderId)
     throw Error('이 학급에서 사용할 수 있는 신문사 코드가 아닙니다. 선생님께 현재 코드를 확인해 주세요.');
+  if(link.status==='PUBLISHED')throw Error('이미 발간한 신문입니다. 새 신문사 코드를 입력해 주세요.');
   const id=typeof link.newspaperId==='string'?link.newspaperId:'';
   if(!id)throw Error('이 코드에 연결된 신문사가 없습니다. 선생님께 확인해 주세요.');
   return id;
+}
+export function canContinuePaper(status:unknown){
+  if(status==='PUBLISHED'||status==='ARCHIVED'||status==='DELETED')return false;
+  if(status==='WRITING'||status==='EDITING'||status==='REVIEW'||status==='REVISION')return true;
+  throw Error('신문 진행 상태를 확인할 수 없습니다. 선생님께 배정을 확인해 주세요.');
 }
 export function verifyReturningPaperAccess(
   record:Record<string,unknown>|null,

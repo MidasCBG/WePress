@@ -1,7 +1,8 @@
 /**
  * Shared Firebase directory for classroom discovery across teacher-owned projects.
- * Public documents contain ONLY a school/class -> Firebase web configuration route.
- * Student names, rosters, articles and credentials NEVER live in this directory.
+ * Public room listings include teacher display names and Firebase routing data.
+ * Private membership records hold student labels and approval state. Articles,
+ * images, surveys and layouts live in the teacher's own project.
  * A single centrally administered Firebase project is required for all classes.
  */
 import {getApps,initializeApp} from 'firebase/app';
@@ -14,10 +15,10 @@ export type ClassroomRoute={
   teacherUid:string;projectId:string;appId:string;apiKey:string;authDomain:string;
 };
 const directoryConfig={
-  apiKey:import.meta.env.VITE_WEPRESS_DIRECTORY_API_KEY||'',
-  authDomain:import.meta.env.VITE_WEPRESS_DIRECTORY_AUTH_DOMAIN||'wepress-515805.firebaseapp.com',
-  projectId:import.meta.env.VITE_WEPRESS_DIRECTORY_PROJECT_ID||'wepress-515805',
-  appId:import.meta.env.VITE_WEPRESS_DIRECTORY_APP_ID||''
+  apiKey:import.meta.env?.VITE_WEPRESS_DIRECTORY_API_KEY||'',
+  authDomain:import.meta.env?.VITE_WEPRESS_DIRECTORY_AUTH_DOMAIN||'wepress-515805.firebaseapp.com',
+  projectId:import.meta.env?.VITE_WEPRESS_DIRECTORY_PROJECT_ID||'wepress-515805',
+  appId:import.meta.env?.VITE_WEPRESS_DIRECTORY_APP_ID||''
 };
 export function directoryApp(){
   if(Object.values(directoryConfig).some(value=>!value)){

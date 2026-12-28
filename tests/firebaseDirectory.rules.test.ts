@@ -5,6 +5,7 @@ import {initializeTestEnvironment,assertFails,assertSucceeds} from '@firebase/ru
 import {doc,getDoc,getDocs,collection,setDoc,updateDoc,deleteDoc,serverTimestamp,writeBatch} from 'firebase/firestore';
 import {canRestoreStudent} from '../src/lib/studentSessionGuards';
 import {conflictsWithExistingStudent,visibleRoomMembers} from '../src/lib/roomStudentIdentity';
+import {numberedRoomMembers,replaceApprovedRoomStudent} from '../src/lib/teacherRoomDirectory';
 
 const projectId='demo-wepress-shared-directory';
 const rules=readFileSync(new URL('../firebase-directory.rules',import.meta.url),'utf8');
@@ -297,8 +298,8 @@ test('teacher-verified account replacement blocks old directory identity and app
   const oldRef=doc(original.firestore(),...base,'students','replacement-old');
   const newRef=doc(arriving.firestore(),...base,'students','replacement-new');
   const member={
-    name:'같은학생',schoolId:'B40002',year:2026,grade:6,classNum:2,
-    status:'WAITING',personalUid:null,createdAt:serverTimestamp()
+    name:'1번 같은학생',schoolId:'B40002',year:2026,grade:6,classNum:2,
+    status:'WAITING' as const,personalUid:null,createdAt:serverTimestamp()
   };
   await assertSucceeds(setDoc(oldRef,member));
   await assertSucceeds(setDoc(newRef,member));
@@ -308,10 +309,30 @@ test('teacher-verified account replacement blocks old directory identity and app
   // A newly signed-in student cannot approve themselves or take over the old UID.
   await assertFails(updateDoc(newRef,{status:'APPROVED'}));
   await assertFails(updateDoc(oldRef,{status:'BLOCKED'}));
-  const handoff=writeBatch(teacher.firestore());
-  handoff.update(oldAdmin,{status:'BLOCKED'});
-  handoff.update(newAdmin,{status:'APPROVED'});
-  await assertSucceeds(handoff.commit());
+  const room=doc(teacher.firestore(),...base);
+  const old={...member,uid:oldRef.id,status:'APPROVED' as const};
+  const incoming={...member,uid:newRef.id};
+  await env.withSecurityRulesDisabled(async (admin:any)=>{
+    const db=admin.firestore(),batch=writeBatch(db);
+    for(let i=2;i<=30;i++)for(const status of ['APPROVED','WAITING']){
+      batch.set(doc(db,...base,'students',status+i),{...member,status,name:i+'번 같은학생'});
+    }
+    await batch.commit();
+  });
+  const numbered=numberedRoomMembers(room,member.name);
+  assert.equal((await getDocs(collection(room,'students'))).size,60);
+  assert.equal((await getDocs(numbered)).size,2);
+  await assertFails(getDocs(numberedRoomMembers(doc(arriving.firestore(),...base),member.name)));
+  assert.throws(()=>numberedRoomMembers(room,'번호없음'),/번호/);
+  await assert.rejects(()=>replaceApprovedRoomStudent(room,{...old,personalUid:'stale'},incoming),/변경/);
+  const other=env.authenticatedContext('third-device',{firebase:{sign_in_provider:'anonymous'}});
+  await setDoc(doc(other.firestore(),...base,'students','third-device'),{...member,name:'1번 다른학생'});
+  assert.equal((await getDocs(numbered)).size,3);
+  await assert.rejects(()=>replaceApprovedRoomStudent(room,old,incoming),/같은 번호/);
+  assert.equal((await getDoc(oldRef)).data()?.status,'APPROVED');
+  assert.equal((await getDoc(newRef)).data()?.status,'WAITING');
+  await updateDoc(doc(room,'students','third-device'),{status:'BLOCKED'});
+  await assertSucceeds(replaceApprovedRoomStudent(room,old,incoming));
   assert.equal((await assertSucceeds(getDoc(oldRef))).data()?.status,'BLOCKED');
   assert.equal((await assertSucceeds(getDoc(newRef))).data()?.status,'APPROVED');
   await assertFails(updateDoc(oldRef,{status:'WAITING'}));

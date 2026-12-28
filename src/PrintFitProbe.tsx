@@ -18,7 +18,7 @@ export function usePrintFit(input:PrintInput,ready:boolean){
     return ()=>window.clearTimeout(timer);
   },[input,ready]);
   useEffect(()=>{
-    const host=root.current;
+    const host:HTMLDivElement|null=root.current;
     if(!host||!sample)return;
     let stopped=false;
     let run=0;

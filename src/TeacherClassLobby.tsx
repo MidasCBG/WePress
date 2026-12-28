@@ -3,9 +3,10 @@ import {collection,doc,getDoc,getDocs,onSnapshot,setDoc,updateDoc,writeBatch,Tim
 import {connectTeacherFirestore,createPersonalNewspapers,type ClassFolder,type PersonalNewspaper} from './lib/personalFirestore';
 import {getFirebaseConnection} from './lib/firebaseProvisioning';
 import {classFolderId,type LobbyEntry} from './lib/classroomDirectory';
-import {conflictsWithExistingStudent,visibleRoomMembers} from './lib/roomStudentIdentity';
+import {stageDeviceChange,syncStudentApproval} from './lib/studentDeviceChange';
+import {conflictsWithExistingStudent,studentNumber,visibleRoomMembers} from './lib/roomStudentIdentity';
 import {publishTeacherRoom,inspectOwnTeacherRoom,clearOwnTestTeacherRoom,watchRoomStudents,approveRoomStudents,replaceApprovedRoomStudent,blockRoomStudent,
- type TeacherRoom,type RoomStudent} from './lib/teacherRoomDirectory';
+ roomRef,type TeacherRoom,type RoomStudent} from './lib/teacherRoomDirectory';
 
 
 type RosterRow=LobbyEntry&{uid:string;accessPaperId?:string;accessActive?:boolean};
@@ -167,40 +168,27 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
   // The teacher then mirrors APPROVED into teacher-owned Firestore. Its rules
   // NEVER let anonymous students approve themselves.
   useEffect(()=>{
-    const pending=preRows.filter(row=>row.personalUid&&
-      (row.status==='APPROVED'||row.status==='BLOCKED'));
+    const pending=preRows.filter(row=>row.personalUid&&row.status==='APPROVED'&&
+      students.some(s=>s.uid===row.personalUid&&s.status==='WAITING'));
     if(!registered||!pending.length)return;
     let cancelled=false;
     void connect().then(async ctx=>{
       for(const row of pending){
         if(cancelled)break;
-        const ref=doc(ctx.db,'teachers',ctx.uid,'classLobbies',folder.id,'students',row.personalUid!);
-        const record=await getDoc(ref);
-        if(!record.exists()||record.data().name!==row.name||
-          record.data().schoolId!==session.schoolId)continue;
-        if(record.data().status!==row.status)
-          await updateDoc(ref,{status:row.status});
-        if(row.status==='BLOCKED'){
-          const access=doc(ctx.db,'teachers',ctx.uid,'studentAccess',row.personalUid!);
-          const current=await getDoc(access);
-          if(current.exists()&&current.data().active===true)
-            await updateDoc(access,{active:false});
-        }
+        await syncStudentApproval(ctx,folder.id,row,room?.scope==='GRADE'?folder.classNum:undefined);
       }
     }).catch(e=>{if(!cancelled)setProblem('학생 승인 동기화 오류: '+e.message);});
     return ()=>{cancelled=true;};
   },[registered,preRows,students.map(row=>row.uid+':'+row.status).join('|'),folder.id,session.userId,session.schoolId,session.googleCredential]);
 
   const approveAll=async()=>{
-    if(!securityReady){setProblem('학생을 승인하기 전에 개인 Firebase V5 보안 규칙을 업데이트해 주세요.');return;}
+    if(!securityReady){setProblem('학생을 승인하기 전에 개인 Firebase 보안 규칙을 업데이트해 주세요.');return;}
     const waiting=preRows.filter(x=>x.status==='WAITING');
     if(!waiting.length||!room)return;
-    const names=preRows.map(r=>r.classNum+':'+r.name);
-    const duplicateNames=new Set(names.filter((name,i)=>names.indexOf(name)!==i));
-    const safe=waiting.filter(row=>!duplicateNames.has(row.classNum+':'+row.name));
-    if(!safe.length){setProblem('동일한 이름으로 중복 입장한 학생이 있습니다. 학생을 확인하고 개별 승인하거나 잘못 들어온 학생을 퇴장시켜 주세요.');return;}
+    const safe=waiting.filter(row=>!row.previous?.length&&!conflictsWithExistingStudent(preRows,row).length);
+    if(!safe.length){setProblem('같은 번호로 중복 입장한 학생이 있습니다. 학생을 확인하고 개별 승인하거나 잘못 들어온 학생을 퇴장시켜 주세요.');return;}
     if(!window.confirm(safe.length+'명을 일괄 승인할까요?'+
-      (safe.length<waiting.length?' 중복된 이름 '+(waiting.length-safe.length)+'명은 확인이 필요하여 제외합니다.':' 학교·학급·이름을 확인해 주세요.')))return;
+      (safe.length<waiting.length?' 중복된 번호 '+(waiting.length-safe.length)+'명은 확인이 필요하여 제외합니다.':' 학교·학급·번호·이름을 확인해 주세요.')))return;
     setBusy(true);setProblem('');
     try{
       await approveRoomStudents({
@@ -211,17 +199,17 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
     finally{setBusy(false);}
   };
   const approveOne=async(row:RoomStudent)=>{
-    if(!securityReady){setProblem('학생을 승인하기 전에 개인 Firebase V5 보안 규칙을 업데이트해 주세요.');return;}
+    if(!securityReady){setProblem('학생을 승인하기 전에 개인 Firebase 보안 규칙을 업데이트해 주세요.');return;}
     const conflicts=conflictsWithExistingStudent(preRows,row);
     const approvedSame=conflicts.find(item=>item.status==='APPROVED');
     if(approvedSame){
       setProblem(row.name+' 학생은 이미 승인된 동일 학급의 계정이 있습니다. '+
-        '같은 이름과 신문사 공용 코드만으로 기존 학생인지 확인할 수 없으므로 새 계정을 자동 승인하지 않았습니다. '+
+        '번호와 이름만으로 기존 학생인지 확인할 수 없으므로 새 계정을 자동 승인하지 않았습니다. '+
         '기존 브라우저 계정으로 재접속하거나 교사가 동일인 여부를 별도로 확인해 주세요.');
       return;
     }
     if(conflicts.length){
-      setProblem('동일한 이름의 승인 대기 기록이 여러 개 있습니다. 학생을 확인한 뒤 중복 기록을 정리해 주세요.');
+      setProblem('같은 번호의 승인 대기 기록이 여러 개 있습니다. 학생을 확인한 뒤 중복 기록을 정리해 주세요.');
       return;
     }
     if(!window.confirm(row.name+' 학생이 실제 이 학급에 소속된 학생인지 확인하셨습니까?'))return;
@@ -235,40 +223,32 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
     finally{setBusy(false);}
   };
   const replaceDuplicate=async(row:RoomStudent)=>{
-    if(!securityReady){setProblem('새 학생 계정 승인을 위해 개인 Firebase V5 보안 규칙을 업데이트해 주세요.');return;}
+    if(!securityReady){setProblem('새 학생 계정 승인을 위해 개인 Firebase 보안 규칙을 업데이트해 주세요.');return;}
     if(!room||busy||row.status!=='WAITING')return;
-    const approved=conflictsWithExistingStudent(preRows,row)
+    const approved=conflictsWithExistingStudent<RoomStudent>(preRows,row)
       .filter(item=>item.status==='APPROVED');
+    if(!approved.length)approved.push(...(row.previous||[]));
     if(approved.length!==1){
       setProblem('기존 승인 계정을 한 명만 특정할 수 없습니다. 명단과 학생 신원을 직접 확인해 주세요.');
       return;
     }
     const old=approved[0];
-    if(!window.confirm(
-      row.name+' 학생을 직접 확인하셨습니까?\n\n'+
-      '기존 로그인 계정은 차단하고 새 계정을 승인합니다. 기존 기사·사진·편집장 권한은 자동으로 새 계정에 옮겨지지 않으며 교사 보관 자료로 남습니다.\n\n'+
-      '모둠 4자리 코드와 동일한 이름만으로는 학생 본인인지 증명할 수 없습니다. 확인하셨다면 계속하세요.'
-    ))return;
+    if(!studentNumber(row.name)||row.name!==old.name||old.classNum!==row.classNum){
+      setProblem('기존 학생과 번호 또는 이름이 달라 연결할 수 없습니다. 입력한 정보를 다시 확인하세요.');return;
+    }
+    if(!window.confirm(row.classNum+'반 '+row.name+' 학생의 새 기기 표시('+row.uid.slice(-5)+')를 직접 확인하셨나요?\n\n이전 기기의 입장을 차단하고 진행 중인 신문의 저장된 원고와 편집 권한을 새 기기로 옮깁니다. 이전 기기에만 남은 수정 내용은 옮겨지지 않습니다.'))return;
     setBusy(true);setProblem('');
     try{
-      await replaceApprovedRoomStudent({
+      const ctx=await connect();
+      if(old.personalUid)await stageDeviceChange(ctx,folder.id,old,row,room.scope==='GRADE'?folder.classNum:undefined);
+      await replaceApprovedRoomStudent(roomRef({
         schoolId:session.schoolId,grade:folder.grade,classNum:folder.classNum,year:folder.year
-      },room,old.uid,row.uid);
-      // Revoke the old personal-project UID immediately in addition to the
-      // teacher's BLOCKED mirror. The new student creates their own personal
-      // record after the central APPROVED listener updates.
+      },room.scope,room.ownerUid,true),old,row);
       if(old.personalUid){
-        const ctx=await connect();
         const oldRef=doc(ctx.db,'teachers',ctx.uid,'classLobbies',folder.id,'students',old.personalUid);
-        const oldRecord=await getDoc(oldRef);
-        const oldAccess=doc(ctx.db,'teachers',ctx.uid,'studentAccess',old.personalUid);
-        const oldAccessSnap=await getDoc(oldAccess);
-        const batch=writeBatch(ctx.db);
-        if(oldRecord.exists())batch.update(oldRef,{status:'BLOCKED'});
-        if(oldAccessSnap.exists())batch.update(oldAccess,{active:false});
-        if(oldRecord.exists()||oldAccessSnap.exists())await batch.commit();
+        await updateDoc(oldRef,{status:'BLOCKED'});
       }
-      showToast(row.name+' 학생의 새 계정 입장을 승인했습니다. 기존 계정은 차단했으며 기존 자료는 보존됩니다.','success');
+      showToast(row.name+' 학생을 확인했습니다. 새 기기가 연결되면 진행 중인 작업을 이어갑니다.','success');
     }catch(e:any){
       setProblem('계정 재승인 처리 확인 필요: '+(e?.message||'처리 실패')+
         '. 중앙 대기실 승인 여부와 기존 학생 접근 차단 여부를 다시 확인해 주세요.');
@@ -359,7 +339,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
           waiting++;continue;
         }
         if(data.data().status==='WAITING'){
-          await updateDoc(ref,{status:'APPROVED'});
+          await syncStudentApproval(ctx,folder.id,row,room?.scope==='GRADE'?folder.classNum:undefined);
           synced++;
         }
       }
@@ -412,7 +392,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
     paper,members:presentStudents.filter(row=>row.accessActive&&row.accessPaperId===paper.id)
   }));
   const repeatedWaiting=preRows.filter(row=>row.status==='WAITING'&&
-    conflictsWithExistingStudent(preRows,row).some(existing=>existing.status==='APPROVED'));
+    (row.previous?.length||conflictsWithExistingStudent(preRows,row).some(existing=>existing.status==='APPROVED')));
   const mainRows=preRows.filter(row=>row.status==='WAITING'&&
     !repeatedWaiting.some(duplicate=>duplicate.uid===row.uid));
   const approvalSyncNeeded=preRows.filter(row=>row.status==='APPROVED'&&
@@ -420,8 +400,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
       !students.some(student=>student.uid===row.personalUid&&student.status==='APPROVED')));
 
   const waiting = preRows.filter(row=>row.status==='WAITING');
-  const names = preRows.map(row=>row.classNum+':'+row.name);
-  const eligibleCount = waiting.filter(row=>names.filter(name=>name===row.classNum+':'+row.name).length===1).length;
+  const eligibleCount=waiting.filter(row=>!row.previous?.length&&!conflictsWithExistingStudent(preRows,row).length).length;
   return <section className="wp-workspace wp-teacher rounded-lg border bg-white p-4 space-y-4" aria-label="교사 대기실">
     <span className="wp-role">교사 · 학급 관리</span>
     <h4 className="font-extrabold text-lg text-indigo-950">선생님 대기실 현황 · {folder.label} · {session.name} 선생님</h4>
@@ -442,7 +421,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
           중복 제외 일괄 승인 ({eligibleCount}명)
         </button>
       </div>
-      {waiting.length>eligibleCount&&<p role="status" className="wp-status wp-warning">이름이 중복된 요청 {waiting.length-eligibleCount}건은 일괄 승인에서 제외됩니다.</p>}
+      {waiting.length>eligibleCount&&<p role="status" className="wp-status wp-warning">번호가 겹치거나 기기가 바뀐 요청 {waiting.length-eligibleCount}건은 일괄 승인에서 제외됩니다.</p>}
       <div className="grid gap-2 sm:grid-cols-2">
         {mainRows.length===0&&<span className="text-sm text-slate-500">일반 승인 대기 학생이 없습니다.</span>}
         {mainRows.map(row=><div key={row.uid} className="flex items-center gap-2 rounded-lg border bg-white px-3 py-2">
@@ -469,14 +448,17 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
       </div>}
       {repeatedWaiting.length>0&&<div role="alert"
         className="rounded-lg border border-amber-300 bg-white px-3 py-3 space-y-2">
-        <p className="font-bold text-xs text-amber-950">동일 이름의 재입장 요청 {repeatedWaiting.length}건 · 기존 승인 학생과 분리 보관</p>
-        <p className="text-xs text-amber-900">같은 이름과 모둠 공통 4자리 코드만으로 동일인임을 확인할 수 없습니다. 새 요청은 승인하지 않았고 기존 학생의 원고·권한은 그대로 보존됩니다. 기존 브라우저 인증으로 재입장하거나, 교사가 동일인임을 직접 확인한 뒤 '본인 확인 후 새 계정 승인'을 사용할 수 있습니다. 후자의 경우 이전 기사 및 편집장 권한은 새 계정으로 자동 이전되지 않고 보존됩니다.</p>
+        <p className="font-bold text-xs text-amber-950">기기 변경·번호 중복 요청 {repeatedWaiting.length}건 · 기존 승인 학생과 분리 보관</p>
+        <p className="text-xs text-amber-900">학생 화면과 아래의 기기 표시가 일치하는지 직접 확인하세요. 반·번호·이름이 모두 같은 학생만 확인 후 연결할 수 있습니다. 번호가 겹치면 학생에게 다시 입력하도록 안내하세요.</p>
         <div className="flex flex-wrap gap-2">
-          {repeatedWaiting.map(row=><div key={row.uid} className="flex items-center gap-2">
+          {repeatedWaiting.map(row=><div key={row.uid} className="flex flex-wrap items-center gap-2">
+            <span className="text-xs">기기 표시 · {row.uid.slice(-5)}</span>
             <span className="text-xs font-semibold">{row.name}{room?.scope==='GRADE'?' ('+row.classNum+'반)':''}</span>
-            <button type="button" disabled={busy||!securityReady} onClick={()=>void replaceDuplicate(row)}
+            <button type="button" disabled={busy||!securityReady||!studentNumber(row.name)||
+              ![...preRows,...(row.previous||[])].some(s=>['APPROVED','LEFT'].includes(s.status)&&s.classNum===row.classNum&&s.name===row.name)}
+              onClick={()=>void replaceDuplicate(row)}
               className="rounded border border-emerald-300 bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-900">
-              본인 확인 후 새 계정 승인
+              본인 확인 후 기기 변경
             </button>
             <button type="button" disabled={busy} onClick={()=>void blockPre(row)}
               className="rounded border border-rose-300 px-2 py-1 text-xs text-rose-800">중복 입장 요청 차단</button>
@@ -532,13 +514,16 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
           <div className="flex items-start justify-between gap-3">
             <div>
               <h5 className="font-black text-lg text-white">{paper.title}</h5>
-              <p className="text-xs font-bold text-amber-200">신문사(모둠) 입장 코드</p>
+              <p className="text-xs font-bold text-amber-200">{paper.status==='PUBLISHED'?'발간 완료':'신문사(모둠) 입장 코드'}</p>
             </div>
             <span className="text-xs font-black rounded-full bg-stone-800 text-white px-2 py-1">{members.length}명</span>
           </div>
-          <div className="font-mono text-5xl sm:text-6xl font-black tracking-[0.18em] text-yellow-300 text-center py-4 select-all" title="학생에게 안내할 4자리 신문사 코드">{paper.code}</div>
+          {paper.status==='PUBLISHED'?<p className="py-3 text-sm text-white">작업이 끝나 입장 코드를 닫았습니다.</p>:<>
+            <div className="font-mono text-5xl sm:text-6xl font-black tracking-[0.18em] text-yellow-300 text-center py-4 select-all" title="학생에게 안내할 4자리 신문사 코드">{paper.code}</div>
+            <p className="mb-3 text-center text-xs text-stone-300">모둠 신문은 학생별 첫 배정일부터 30일간 입장할 수 있어요.</p>
+          </>}
           <div className="border-t border-stone-700 pt-3 flex flex-wrap gap-2 min-h-12">
-            {members.length===0?<span className="text-sm text-stone-400">코드를 입력한 학생이 여기에 나타납니다.</span>:members.map(row=>
+            {members.length===0?<span className="text-sm text-stone-400">{paper.status==='PUBLISHED'?'':'코드를 입력한 학생이 여기에 나타납니다.'}</span>:members.map(row=>
               <span key={row.uid} className="flex items-center gap-2 bg-amber-300 text-stone-950 rounded-lg px-3 py-2 text-sm font-black">
                 {row.name}
                 <button type="button" disabled={busy} onClick={()=>void releasePaper(row)}

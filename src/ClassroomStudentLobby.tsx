@@ -2,7 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {getDocFromServer,onSnapshot,updateDoc} from 'firebase/firestore';
 import {getAuth} from 'firebase/auth';
 import {preLobbyStudentApp} from './lib/firebaseClassDirectory';
-import {joinSchoolClass,enterGroupNewspaper,leaveGroupNewspaper,studentAccessRef,classroomStudentContext,
+import {joinSchoolClass,resumeCurrentPaper,enterGroupNewspaper,leaveGroupNewspaper,studentAccessRef,classroomStudentContext,
   studentLobbyRef,type ClassStudent,type LobbyEntry} from './lib/classroomDirectory';
 import {enterYearClass,watchTeacherRooms,selectTeacherRoom,
   watchOwnRoomStudent,leaveTeacherRoom,attachRoomPersonalUid,
@@ -33,7 +33,8 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
   const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
   const switchingRef=useRef(false);
-  const navigatedPaperRef=useRef('');
+  const [resumeKey,setResumeKey]=useState('');
+  const [resumeRetry,setResumeRetry]=useState(0);
   const selectedRoom=rooms.find(room=>roomKey(room)===selectedKey)||null;
 
   // The base classroom exists independently of teachers and is scoped to
@@ -79,7 +80,7 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
       setLobby(null);
       setPreMember(null);
       setAssignedPaperId('');
-      navigatedPaperRef.current='';
+      setResumeKey('');setNotice('');setCode('');
       try{localStorage.setItem(selectionKey(identity),roomKey(room));}catch{}
       setSelectedKey(roomKey(room));
       if(showNewspaper)onBackToClassroom();
@@ -125,9 +126,10 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
         // permission error is not an additional instruction for the pupil.
         setError(previous=>/Missing or insufficient permissions|permission.denied/i.test(previous)?'':previous);
       }
+      if(row?.status!=='APPROVED'){setStudent(null);setLobby(null);setAssignedPaperId('');setResumeKey('');}
       setPreMember(row);
     },e=>{
-      if(e.code==='permission-denied')
+      if('code' in e&&e.code==='permission-denied')
         setError('교사 대기실 본인 정보 조회 권한을 확인할 수 없습니다. 선생님께 연결 상태를 확인해 달라고 요청하세요.');
       else setError('교사 대기실 본인 정보 조회 오류: '+e.message);
     });
@@ -152,7 +154,7 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
       const data=snapshot.data() as LobbyEntry;
       setLobby(data);
       if(data.status==='BLOCKED'||data.status==='LEFT'){
-        navigatedPaperRef.current='';setAssignedPaperId('');
+        setResumeKey('');setAssignedPaperId('');
         if(data.status==='BLOCKED')setError('교사가 학급 접속을 차단했습니다.');
       }
     },e=>setError(
@@ -163,7 +165,29 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
     return ()=>{stopLobby();};
   },[student?.uid,student?.route.projectId,student?.route.teacherUid]);
 
-  const approved=preMember?.status==='APPROVED'&&lobby?.status==='APPROVED';
+  const approved=!!student&&!!selectedRoom&&preMember?.status==='APPROVED'&&lobby?.status==='APPROVED'&&
+    preMember.personalUid===student.uid&&preMember.uid===identity.uid&&preMember.name===identity.name&&
+    preMember.classNum===identity.classNum&&student.route.projectId===selectedRoom.route.projectId&&
+    student.route.teacherUid===selectedRoom.route.teacherUid&&lobby.name===student.name;
+  const currentKey=approved&&student?[selectedKey,student.route.projectId,student.uid,lobby?.assignedNewspaperId||'',resumeRetry].join(':'):'';
+  const checking=!!currentKey&&resumeKey!==currentKey;
+  // Once per verified membership. Going back to the lobby must not bounce the pupil back into the paper.
+  useEffect(()=>{
+    if(!checking||!student)return;
+    let cancelled=false;
+    setError('');setNotice('');
+    void resumeCurrentPaper(student).then(({paperId,notice})=>{
+      if(cancelled||switchingRef.current)return;
+      setResumeKey(currentKey);setAssignedPaperId(paperId);setNotice(notice);
+      if(paperId)onNewspaperReady();
+      else if(showNewspaper)onBackToClassroom();
+    }).catch(e=>{
+      if(cancelled||switchingRef.current)return;
+      setResumeKey(currentKey);setAssignedPaperId('');
+      setError(e.message||'현재 신문을 확인할 수 없어요. 다시 시도해 주세요.');
+    });
+    return ()=>{cancelled=true;};
+  },[currentKey,checking]);
   const exitClassroom=async()=>{
     if(busy||switchingRef.current)return;
     setBusy(true);setError('');
@@ -202,7 +226,6 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
     setBusy(true);setError('');setNotice('');
     try{
       await leaveGroupNewspaper(student);
-      navigatedPaperRef.current='';
       setAssignedPaperId('');setCode('');
       onBackToClassroom();
       setNotice('신문사 배정이 해제되었습니다. 다른 신문사의 4자리 코드를 입력하세요.');
@@ -214,9 +237,9 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
     // The teacher may move a student out of the newspaper in real time.
     // Keep their classroom account APPROVED, but immediately close the
     // newspaper view when access is revoked or reassigned.
-    return onSnapshot(studentAccessRef(student),snap=>{
+    return onSnapshot(studentAccessRef(student),{includeMetadataChanges:true},snap=>{
+      if(snap.metadata.fromCache||snap.metadata.hasPendingWrites)return;
       if(snap.exists()&&snap.data().active===true&&snap.data().newspaperId===assignedPaperId)return;
-      navigatedPaperRef.current='';
       setAssignedPaperId('');setCode('');
       onBackToClassroom();
       setNotice('선생님이 신문사 배정을 해제했습니다. 새로운 코드를 입력해 입장해 주세요.');
@@ -229,21 +252,13 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
     try{
       const paperId=await enterGroupNewspaper(student,code.trim());
       setAssignedPaperId(paperId);
-      navigatedPaperRef.current=paperId;
       setCode('');
       onNewspaperReady();
     }catch(e:any){setError(e.message||'신문사에 입장하지 못했습니다.');}
     finally{setBusy(false);}
   };
-  // School/class identity may persist for seven days, but every newspaper
-  // entrance requires the four-digit code. Do NOT restore access from a stale
-  // saved paper assignment or silently bypass the code form after reopening.
-  useEffect(()=>{
-    if(showNewspaper&&!approved)onBackToClassroom();
-  },[showNewspaper,approved,onBackToClassroom]);
-
-  if(showNewspaper&&student&&approved&&assignedPaperId)
-    return <div>
+  if(showNewspaper&&student&&approved&&!checking&&assignedPaperId)
+    return <div key={student.uid+':'+assignedPaperId}>
       <div className="bg-white border-b border-slate-200 px-4 py-2">
         <div className="flex flex-wrap gap-2 items-center">
           <button type="button" onClick={onBackToClassroom}
@@ -295,19 +310,23 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
       </section>}
       {selectedRoom&&preMember?.status==='WAITING'&&<p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">
         {selectedRoom.teacherName} 선생님의 대기실에서 승인을 기다리고 있습니다.
-        선생님이 확인한 뒤 신문사에 입장할 수 있습니다.
+        다른 기기에서 왔다면 선생님께 이 화면을 보여 주세요.
+        <span className="block mt-1 text-xs">기기 표시 · {identity.uid.slice(-5)}</span>
       </p>}
       {selectedRoom&&preMember?.status==='APPROVED'&&!approved&&<p role="status" className="rounded-lg bg-sky-50 p-3 text-sm text-sky-950">
         {selectedRoom.teacherName} 선생님의 승인이 완료되었습니다. 해당 신문 제작실에 연결하는 중입니다.
       </p>}
       {approved&&<p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-950">
-        {selectedRoom?.teacherName} 선생님의 학급 입장이 승인되었습니다. 신문사에 들어갈 때마다 선생님이 알려 준 4자리 코드를 입력해 주세요.
+        {checking?'지금 만들고 있는 신문을 확인하고 있어요.':assignedPaperId?'진행 중인 신문이 있어요.':'학급 입장이 승인되었어요. 모둠 신문은 선생님이 알려 준 코드로 시작하세요.'}
       </p>}
       {error&&!(preMember?.status==='WAITING'&&
         /Missing or insufficient permissions|permission.denied|권한을 확인할 수 없습니다/.test(error))&&
         <p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
       {notice&&<p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p>}
-      {selectedRoom&&preMember?.status==='APPROVED'&&<form onSubmit={enter} className="space-y-3">
+      {approved&&!checking&&(assignedPaperId||error)&&<button type="button" disabled={busy}
+        className="rounded-lg bg-indigo-900 px-4 py-3 text-sm font-bold text-white"
+        onClick={()=>setResumeRetry(n=>n+1)}>{assignedPaperId?'내 신문 이어서 만들기':'배정 다시 확인'}</button>}
+      {selectedRoom&&preMember?.status==='APPROVED'&&!checking&&!assignedPaperId&&<form onSubmit={enter} className="space-y-3">
         <label className="block text-sm font-bold">모둠 신문사 코드
           <input value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,4))}
             inputMode="numeric" maxLength={4} placeholder="숫자 4자리"
@@ -317,12 +336,13 @@ export default function ClassroomStudentLobby({identity,onExit,showNewspaper,
           교사 승인은 완료되었습니다. 개인 신문 제작실 연결을 확인하고 있습니다.
           계속 이 상태라면 선생님께 ‘승인 연결 다시 확인’을 요청하세요.
         </p>}
+        <p className="text-xs leading-relaxed text-slate-600">모둠 신문에는 처음 배정된 날부터 30일간 들어갈 수 있어요. 기간이 끝나도 저장한 기사는 남아요.</p>
         <button type="submit" disabled={busy||!approved||code.length!==4}
           className="rounded-lg bg-indigo-900 px-4 py-3 text-white text-sm font-bold disabled:opacity-40">
           {busy?'입장 확인 중…':'해당 신문사 입장'}
         </button>
       </form>}
-      <p className="text-xs text-slate-500">7일간 학생의 학급 접속 정보는 유지되지만, 신문사 입장에는 매번 4자리 코드가 필요합니다. 코드는 실수로 다른 신문사에 들어가는 것을 줄여 주지만 개인 비밀번호처럼 강한 본인 인증은 아닙니다. 공용 기기에서는 사용 후 ‘학교·학급 다시 선택’을 눌러 학생 계정에서 나가세요.</p>
+      <p className="text-xs text-slate-500">같은 브라우저는 학급 입장 정보를 최대 7일 동안 기억해요. 다른 기기에서는 선생님이 번호와 이름을 확인한 뒤 이어서 작업할 수 있어요. 공용 기기는 사용 후 학급에서 나가세요.</p>
       <button type="button" disabled={busy} onClick={()=>void exitClassroom()}
         className="rounded-lg border px-3 py-2 text-xs disabled:opacity-40">
         {busy?'학급 퇴장 처리 중…':'학급에서 나가기 · 학교·학급 다시 선택'}

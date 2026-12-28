@@ -61,6 +61,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   const [deviceOnline,setDeviceOnline]=useState(()=>typeof navigator==='undefined'||navigator.onLine);
   const connectionIssue=accessSyncError||paperSyncError;
   const [accessReady,setAccessReady]=useState(false);
+  const [groupAccess,setGroupAccess]=useState(false);
   const [accessExpiresAt,setAccessExpiresAt]=useState<number|null>(null);
   const [revision,setRevision]=useState<string|null>(null);
   const [hydrated,setHydrated]=useState(false);
@@ -219,7 +220,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
         setCtx(result);
         setCodeVerified(Boolean(classroomSession));setEnteredCode('');
         setEnteredGrade('');setEnteredClass('');setSchoolConfirmed(false);
-        setAccessReady(false);setAccessExpiresAt(null);
+        setAccessReady(false);setGroupAccess(false);setAccessExpiresAt(null);
         setAccessRevoked(false);setPaperMissing(false);
         setAccessSyncError('');setPaperSyncError('');
         setPhoto(photoUrl);
@@ -279,6 +280,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
         setAccessRevoked(true);setAccessReady(false);return;
       }
       setAccessRevoked(false);
+      setGroupAccess(typeof record?.code==='string'&&record?.mode!=='PERSONAL');
       setAccessExpiresAt(expiresAt);setAccessReady(true);
     },e=>{
       // A subscription error is not a confirmed teacher ejection.
@@ -596,6 +598,9 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
         </form>}
         {ctx && accessBlocked && <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm font-bold text-amber-900">교사가 이 계정의 접속 권한을 종료했거나 이용 기한이 만료되었습니다. 다시 입장하려면 선생님께 문의해 주세요.</p>}
         {ctx && accessReady && codeVerified && !accessBlocked && <>
+          {groupAccess&&accessExpiresAt&&!published&&<p className="text-xs text-slate-600">
+            모둠 신문 입장 기간은 첫 배정부터 30일이에요. {new Date(accessExpiresAt).toLocaleString('ko-KR',{month:'long',day:'numeric',hour:'numeric',minute:'2-digit',timeZone:'Asia/Seoul'})}까지 들어올 수 있어요.
+          </p>}
           <NewsroomProgress submitted={submitted} requested={publicationRequested} published={published}
             isEditor={isEditor} editing={editing} revising={submitted&&!reporterLocked}
             shared={sharedPreview?.articles.some(a=>a.id===ctx.uid&&a.content===content&&a.title===title.trim()&&a.subtitle===subtitle.trim())}/>

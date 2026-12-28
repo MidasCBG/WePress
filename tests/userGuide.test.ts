@@ -20,7 +20,9 @@ test('guide: student flow and reentry rules are comprehensible',()=>{
   assert.match(QUICK_START.student,/교사 승인/);
   assert.match(QUICK_START.student,/4자리 코드/);
   assert.match(USER_GUIDE_SECTIONS[0].steps[3].description,/최대 7일/);
-  assert.match(USER_GUIDE_SECTIONS[0].steps[3].description,/매번|다시 입력/);
+  assert.match(USER_GUIDE_SECTIONS[0].steps[3].description,/다시 입력하지 않고 진행 중인 신문/);
+  assert.match(USER_GUIDE_SECTIONS[0].steps[3].description,/기기 변경.*30일.*발간/);
+  assert.match(JSON.stringify(USER_GUIDE_SECTIONS),/제출된 기사는 기간이 지나도 남습니다/);
   assert.match(USER_GUIDE_SECTIONS[0].note||'',/브라우저 프로필/);
 });
 test('guide: phase 3/4 functionality, backup, monitoring and safety are covered',()=>{
@@ -75,7 +77,7 @@ test('guide: in-app and HTML download use one set of five sections',()=>{
   }
   assert.match(html,/v1\.4\.4/);
   assert.doesNotMatch(html,/\bV5\b/);
-  assert.match(html,/학교·학년·반·이름 입력/);
+  assert.match(html,/학교·학년·반·번호·이름 입력/);
 });
 test('guide: downloadable HTML escapes input values and supports offline access',()=>{
   const html=renderUserGuideHtml('v<test>&"');

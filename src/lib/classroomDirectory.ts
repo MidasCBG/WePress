@@ -6,11 +6,11 @@
  */
 import { getApps,initializeApp } from 'firebase/app';
 import { getAuth,signInAnonymously,signOut } from 'firebase/auth';
-import { doc,getDocFromServer,getFirestore,setDoc,deleteDoc,serverTimestamp,Timestamp } from 'firebase/firestore';
+import { doc,getDocFromServer,getFirestore,setDoc,deleteDoc,serverTimestamp,Timestamp,runTransaction } from 'firebase/firestore';
 import {findClassInFirebase,publishClassToFirebase} from './firebaseClassDirectory';
 import type {StudentPersonalContext} from './personalStudent';
 import type {FirebaseConnection} from './firebaseProvisioning';
-import {resolveNewspaperCode,verifyReturningPaperAccess} from './newspaperReentry';
+import {canContinuePaper,resolveNewspaperCode,verifyReturningPaperAccess} from './newspaperReentry';
 
 export type ClassroomRoute={
   schoolId:string;schoolName:string;grade:number;classNum:number;year:number;
@@ -23,7 +23,7 @@ export type ClassStudent={
 };
 export type LobbyEntry={
   name:string;schoolId:string;year:number;grade:number;classNum:number;
-  status:'WAITING'|'APPROVED'|'BLOCKED';
+  status:'WAITING'|'APPROVED'|'BLOCKED'|'LEFT';
   assignedNewspaperId:string|null;
   createdAt?:unknown;
 };
@@ -100,10 +100,29 @@ export function studentLobbyRef(student:ClassStudent){
 export function studentAccessRef(student:ClassStudent){
   return doc(student.db,'teachers',student.route.teacherUid,'studentAccess',student.uid);
 }
-/** The 7-day classroom login does not unlock a newspaper.
- * A fresh four-digit code must be verified against the current Firebase
- * newspaper-code mapping and the student's own current assignment.
- */
+/** The browser's remembered route never determines which issue opens.
+ * Re-read the active assignment and its student-visible status together.
+ * A finished group link can be released without deleting any newspaper. */
+export async function resumeCurrentPaper(student:ClassStudent){
+  return runTransaction(student.db,async tx=>{
+    const ref=studentAccessRef(student);
+    const access=(await tx.get(ref)).data();
+    if(!access)return {paperId:'',notice:''};
+    const id=access.newspaperId;
+    if(access.classFolderId!==classFolderId(student.route)||typeof id!=='string'||!id||id.includes('/')||
+       !(access.mode==='PERSONAL'||typeof access.code==='string'&&/^\d{4}$/.test(access.code)))
+      throw Error('다른 학급의 배정입니다. 선생님께 현재 학급의 배정을 확인해 주세요.');
+    verifyReturningPaperAccess(access,id);
+    if(!Number.isFinite(access.expiresAt?.toMillis?.()))throw Error('입장 기간을 확인할 수 없습니다.');
+    const paper=(await tx.get(doc(student.db,'teachers',student.route.teacherUid,'publicPapers',id))).data();
+    if(!canContinuePaper(paper?.status)){
+      if(access.mode==='PERSONAL')return {paperId:'',notice:'이전 개인 신문이 끝났어요. 선생님께 새 신문 배정을 요청하세요.'};
+      tx.delete(ref);
+      return {paperId:'',notice:'이전 신문이 끝났어요. 새 신문사 코드를 입력해 주세요.'};
+    }
+    return {paperId:id,notice:''};
+  });
+}
 export async function enterGroupNewspaper(student:ClassStudent,code:string):Promise<string>{
   if(!/^[0-9]{4}$/.test(code))throw Error('신문사 코드는 숫자 4자리입니다.');
   const read=async<T>(label:string,readFn:()=>Promise<T>):Promise<T>=>{
@@ -131,6 +150,9 @@ export async function enterGroupNewspaper(student:ClassStudent,code:string):Prom
       active:true,expiresAt:Timestamp.fromMillis(Date.now()+30*86400000)
     }));
   }
+  // Older issues may still have a code after publication.
+  const current=await resumeCurrentPaper(student);
+  if(current.paperId!==paperId)throw Error(current.notice||'배정이 변경되었습니다. 다시 확인하세요.');
   return paperId;
 }
 /** Exit a mistaken group-paper assignment without leaving the classroom.
