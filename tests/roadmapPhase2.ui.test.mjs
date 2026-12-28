@@ -29,7 +29,8 @@ test('roadmap 2: article styles are rendered in teacher, student and PDF consist
     'src/PersonalPageCanvas.tsx','src/PersonalPrintablePage.tsx',
     'src/InvitedStudentSharedPreview.tsx'
   ]){
-    const file=read(path);
+    if(!path.includes('Printable'))assert.match(read(path),/<PaperProof /);
+    const file=read('src/PersonalPrintablePage.tsx');
     assert.match(file,/articleStyles/);
     assert.match(file,/paddingMm/);
     assert.match(file,/textAlign/);

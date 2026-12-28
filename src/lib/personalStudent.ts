@@ -129,9 +129,9 @@ export async function getMyPersonalArticle(ctx:StudentPersonalContext):Promise<M
 export async function saveMyPersonalArticle(ctx:StudentPersonalContext,values:{
   title:string;subtitle?:string;content:string;submitted:boolean;appearance?:ArticleAppearance
 },expectedRevision:string|null):Promise<string|null>{
-  const title=values.title.trim();
-  if(!title||title.length>200)throw Error('기사 제목은 1~200자로 입력해 주세요.');
-  const subtitle=(values.subtitle||'').trim();
+  const title=values.title;
+  if(!title.trim()||title.length>200)throw Error('기사 제목은 1~200자로 입력해 주세요.');
+  const subtitle=values.subtitle||'';
   if(subtitle.length>250)throw Error('부제목은 최대 250자까지 입력할 수 있습니다.');
   if(typeof values.content!=='string'||values.content.length>100000)
     throw Error('본문은 100,000자 이하여야 합니다.');
@@ -157,9 +157,9 @@ export async function saveMyPersonalArticle(ctx:StudentPersonalContext,values:{
     }
     transaction.set(ref,{
       authorUid:ctx.uid,title,subtitle,content:values.content,
-      ...(values.appearance?{appearance:normalizeArticleAppearance(values.appearance)}:{}),
+      appearance:values.appearance?normalizeArticleAppearance(values.appearance):null,
       submitted:values.submitted===true,updatedAt:serverTimestamp(),
-    },{merge:true});
+    },{mergeFields:['authorUid','title','subtitle','content','appearance','submitted','updatedAt']});
   });
   const saved=await getDocFromServer(ref);
   return saved.exists()?articleRevisionToken(saved.data().updatedAt):null;

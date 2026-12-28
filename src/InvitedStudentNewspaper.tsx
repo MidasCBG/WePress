@@ -637,14 +637,6 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
                   <option value="">반 선택</option>{Array.from({length:99},(_,n)=>n+1).map(n=><option key={n} value={n}>{n}반</option>)}
                 </select>
               </label>
-              {isEditor&&!final&&!published&&<>
-              <span className="wp-role self-center">신문사 편집장</span>
-              <button type="button" className={'desk-action '+(updates.length?'wp-notify':'')} aria-pressed={workspaceMode==='EDITOR'&&desk==='layout'}
-                onClick={()=>{setWorkspaceMode('EDITOR');setDesk('layout');setUpdates([]);}}>제출 기사 {live?.length||0}{updates.length?' · 새 기사 '+updates.length:''}</button>
-              <button type="button" className={'desk-action '+(pendingUnlocks.some(a=>a.status==='PENDING')?'wp-notify':'')} aria-pressed={desk==='team'}
-                onClick={()=>{setWorkspaceMode('EDITOR');setDesk('team');}}>기자 관리 · 수정 허가 {pendingUnlocks.filter(a=>a.status==='PENDING').length}</button>
-              <button type="button" className="desk-action" aria-pressed={desk==='survey'} onClick={()=>{setWorkspaceMode('EDITOR');setDesk('survey');}}>설문</button>
-            </>}
           </div>
           </div>:<p role="alert" className="text-xs text-amber-900">이전 시험 신문사는 학급 정보가 없어 새 입장 방식을 사용할 수 없습니다. 선생님께 새 신문사 초대를 요청하세요.</p>}
           <label className="block text-sm font-bold text-slate-800">신문사 코드 (4자리)
@@ -699,10 +691,18 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
               <BookOpen className="w-4 h-4 inline mr-1"/> 내 기사 작성
             </button>
             <button type="button" disabled={attaching} onClick={()=>{setWorkspaceMode('EDITOR');setDesk('layout');}}
-              aria-pressed={workspaceMode==='EDITOR'}
-              className={'rounded-lg px-4 py-2 text-sm font-extrabold '+(workspaceMode==='EDITOR'?'bg-indigo-900 text-white':'bg-white text-indigo-900')}>
-              {final||published?'최종 신문':isEditor?'편집 시작하기':'편집 작업 확인'}
+              aria-pressed={workspaceMode==='EDITOR'&&(!isEditor||desk==='layout')}
+              className={'rounded-lg px-4 py-2 text-sm font-extrabold '+(workspaceMode==='EDITOR'&&(!isEditor||desk==='layout')?'bg-indigo-900 text-white':'bg-white text-indigo-900')}>
+              {final||published?'최종 신문':isEditor?'지면 편집':'편집 작업 확인'}
             </button>
+              {isEditor&&!final&&!published&&<>
+              <span className="wp-role self-center order-first">신문사 편집장</span>
+              <button type="button" className={'desk-action '+(updates.length?'wp-notify':'')} aria-pressed={workspaceMode==='EDITOR'&&desk==='layout'}
+                onClick={()=>{setWorkspaceMode('EDITOR');setDesk('layout');setUpdates([]);}}>제출 기사 {live?.length||0}{updates.length?' · 새 기사 '+updates.length:''}</button>
+              <button type="button" className={'desk-action '+(pendingUnlocks.some(a=>a.status==='PENDING')?'wp-notify':'')} aria-pressed={desk==='team'}
+                onClick={()=>{setWorkspaceMode('EDITOR');setDesk('team');}}>기자 관리 · 수정 허가 {pendingUnlocks.filter(a=>a.status==='PENDING').length}</button>
+              <button type="button" className="desk-action" aria-pressed={desk==='survey'} onClick={()=>{setWorkspaceMode('EDITOR');setDesk('survey');}}>설문</button>
+            </>}
           </div>
           {isEditor&&!published&&!final&&!!updates.length&&<div className="wp-new-stories" role="status">
             <span>새로 제출한 기사 {updates.length}건 · {live?.filter(a=>updates.includes(a.id)).map(a=>a.title).slice(0,2).join(' · ')}</span>
@@ -747,7 +747,6 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
               <input ref={importRef} type="file" accept=".json,application/json" className="hidden"
                 onChange={e=>void importDraft(e.target.files?.[0]||null)}/>
               </div>
-            </div>
           </div>
 
 
@@ -838,6 +837,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
                 onBodyChange={value=>updateText('content',value)}
                 onCaretParagraph={index=>{cursorParagraphRef.current=index;}}
                 onPositionChange={position=>void updateImagePosition(position)}/>
+              </div>
             </div>
             {!!articleVisuals.length&&<div className="flex flex-wrap gap-2">
               {articleVisuals.map(item=><button key={item.key} type="button"

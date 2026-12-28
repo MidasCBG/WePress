@@ -2,7 +2,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, Timestamp, serverTimestamp } from 'firebase/firestore';
+import { collection, query, where, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, Timestamp, serverTimestamp } from 'firebase/firestore';
 import { ownerPinnedRules, isDefaultDenyRules, isPollableGoogleOperation, makeReleasePatchRequest } from '../src/lib/firebaseFirestoreSetup';
 import { assertNewspaperCount, createPersonalNewspapers, verifyPersonalNewspaperJoin, savePersonalArticle, listPersonalArticles, savePersonalLayout, validateClassFolder, schoolClassFolderId } from '../src/lib/personalFirestore';
 import {initialLayout,loadEditorialSnapshot,saveEditorialLayout,publishEditorial,validateLayout,correctEditorialArticle,requestArticleRevision,duplicateEditorialArticle,deleteDuplicatedEditorialArticle} from '../src/lib/personalEditorial';
@@ -1970,4 +1970,57 @@ test('교사가 신문사를 삭제하면 그 모둠의 승인과 원고는 남�
   assert.notEqual(newPersonal.id,personal.id);
   assert.equal(newPersonal.title,'4번 신문사');
   assert.deepEqual((await listPersonalNewspapers(ctx)).filter(row=>row.classFolderId===folder).map(row=>row.id),[a.id,b.id,personal.id,newPersonal.id]);
+});
+
+test('V14: no teacher preview, scoped submitted feed, edits, final proof and sealed edition',async()=>{
+  const teacherUid='teacher-uid-a';
+  const db=env.authenticatedContext(teacherUid,{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const teacher={uid:teacherUid,projectId,db,user:{uid:teacherUid}} as any;
+  const [paper]=await createPersonalNewspapers(teacher,{schoolId:'test-school',classFolderId:'2027-g6-c3',
+    teacherName:'Teacher',teacherType:'HOMEROOM',grade:6,classNum:3},1,crypto.randomUUID());
+  const root=['teachers',teacherUid],path=[...root,'newspapers',paper.id,'articles'];
+  async function student(uid:string){
+    await setDoc(doc(db,...root,'studentAccess',uid),{invitationId:uid+'-invite',newspaperId:paper.id,active:true,expiresAt:Timestamp.fromMillis(Date.now()+86400000)});
+    return {uid,paperId:paper.id,link:{teacherUid},db:env.authenticatedContext(uid,{firebase:{sign_in_provider:'anonymous'}}).firestore()} as any;
+  }
+  const editor=await student('press-editor'),writer=await student('press-writer'),late=await student('press-late');
+  await saveMyPersonalArticle(editor,{title:'첫 기사',content:'안녕',submitted:true},null);
+  await saveMyPersonalArticle(writer,{title:'원본',content:'기자 원문',submitted:true,appearance:{
+    fontFamily:'serif',color:'#111827',fontSizePct:100,textAlign:'left',sections:{title:{fontFamily:'sans-serif'},content:{ranges:[{start:0,end:2,color:'#bd1212',bold:true}]}}
+  }},null);
+  const rev=await saveMyPersonalArticle(late,{title:'초안',content:'비공개',submitted:false},null);
+  const feed=(s:any)=>query(collection(s.db,...path),where('submitted','==',true));
+  await assertFails(getDocs(feed(editor)));
+  await electSelfAsEditor(editor);await beginEditorSession(editor);
+  await assertFails(getDocs(collection(editor.db,...path)));
+  await assertFails(getDocs(feed(writer)));
+  assert.equal((await getDocs(feed(editor))).size,2);
+  await saveMyPersonalArticle(late,{title:'늦은 기사',content:'완료',submitted:true},rev);
+  assert.equal((await getDocs(feed(editor))).size,3);
+  const source=await loadEditorialSnapshot(teacher,paper.id);
+  const original=source.articles.find(a=>a.id===writer.uid)!;
+  assert.equal(original.appearance?.sections?.content?.ranges?.[0].color,'#bd1212');
+  const base=buildSharedPreview(source.articles,[],source.design,[],1);
+  const slots=assignArticle(createNewspaperSlots(1),writer.uid,'slot-1');
+  const design={...source.design,masthead:{...source.design.masthead,leftPct:14,rightPct:28,titleSize:96,rightImage:'data:image/png;base64,AAAA'},
+    edits:{[writer.uid]:{title:'교정',subtitle:'부제',content:'편집한 글',source:original.updatedAtToken}}};
+  await commitEditorDesign(editor,base,slots,design,1,0);
+  const view=(await getDoc(doc(writer.db,...root,'editorViews',paper.id))).data()!;
+  assert.equal(view.stories.length,1);
+  assert.equal(view.design.edits[writer.uid].content,'편집한 글');
+  assert.equal((await getDoc(doc(writer.db,...path,writer.uid))).data()?.content,'기자 원문');
+  await requestStudentPublication(editor,1,1);
+  const request={editorUid:editor.uid,baseVersion:1,revision:1};
+  const items=slotArticles(slots);
+  const preview=buildSharedPreview([original],items,design,slots,1);
+  await assert.rejects(saveEditorialLayout(teacher,paper.id,items,1,design,slots,preview,{request:{...request,revision:2},articles:source.articles}));
+  const version=await saveEditorialLayout(teacher,paper.id,items,1,design,slots,preview,{request,articles:source.articles});
+  const pub=doc(writer.db,...root,'publicPapers',paper.id);
+  assert.equal((await getDoc(pub)).data()?.status,'REVIEW');
+  await assert.rejects(saveEditorialLayout(teacher,paper.id,items,version,design,slots,preview));
+  await assert.rejects(commitEditorDesign(editor,base,slots,design,1,1));
+  await publishEditorial(teacher,paper.id,version,{request,articles:source.articles,preview});
+  const sealed=(await getDoc(pub)).data()!;
+  assert.equal(sealed.status,'PUBLISHED');
+  assert.equal(sealed.editorPreview.edits[writer.uid].title,'교정');
 });

@@ -82,6 +82,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const [logoBusy,setLogoBusy]=useState(false);
   const [design,setDesign]=useState<NewspaperDesign|null>(null);
   const [selectedArticle,setSelectedArticle]=useState<string|null>(null);
+  const [preflight,setPreflight]=useState<EditorialSnapshot|null>(null);
   const [copyId,setCopyId]=useState<string|null>(null);
   const handoff=React.useRef('');
   const frozen=data?.status==='REVIEW'||data?.status==='PUBLISHED';
@@ -351,6 +352,14 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       if(!slots.length)throw Error('신문 지면 영역 수를 먼저 설정해 주세요.');
       const savedSlots=final?slots.filter(s=>s.articleId):slots;
       const preview=final||sharing?buildSharedPreview(final?data.articles.filter(a=>items.some(i=>i.articleId===a.id)):data.articles,items,cleanDesign,savedSlots,data.version,reporterNames):undefined;
+      if(final){
+        flushSync(()=>setPreflight({...data,items,slots:savedSlots,design:cleanDesign}));
+        const proof=document.getElementById('wp-before-lock');
+        if(!proof)throw Error('인쇄 지면을 확인할 수 없습니다.');
+        await readyForOutput(proof);
+        const report=inspectRenderedNewspaper(proof);
+        if(printOverflowMessage(report))throw Error(printOverflowMessage(report)+' 지면 편집에서 먼저 크기를 조절해 주세요.');
+      }
       const version=await saveEditorialLayout(ctx,paper.id,items,data.version,cleanDesign,savedSlots,preview,
         final?{request:publicationRequest,articles:data.articles}:undefined);
       setDesign(cleanDesign);setSlots(savedSlots);
@@ -362,7 +371,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       if(final){setSharing(true);setCurrentPage(1);switchMode('proof');}
       showToast(final?'최종 지면을 학생들과 공유했습니다. 잘림을 확인하고 발간을 확정하세요.':'배치를 저장했습니다.','success');
     }catch(e:any){setError(e.message||'저장하지 못했습니다.');}
-    finally{setBusy(false);}
+    finally{setPreflight(null);setBusy(false);}
   };
   const checkProof=async()=>{
     if(outputBlocked||changed||printBusy||busy)return;
@@ -1327,6 +1336,9 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         }
       }
     `}</style>
+    {preflight&&<div id="wp-before-lock" aria-hidden style={{position:'fixed',left:0,top:0,visibility:'hidden',pointerEvents:'none'}}>
+      <PersonalPrintablePage data={preflight} photos={photos} charts={charts} imagePositions={imagePositions} reporterNames={reporterNames}/>
+    </div>}
     {data&&<div id="wepress-personal-print" aria-hidden="true"
       className={'text-stone-950 '+(measuringPrint?'wepress-print-measure':'')+(exportingImage?' wepress-print-export':'')}>
       {printMode==='page'?<PersonalPrintablePage data={data} photos={photos} charts={charts} imagePositions={imagePositions} reporterNames={reporterNames} paperSize={paperSize}/>:<>
