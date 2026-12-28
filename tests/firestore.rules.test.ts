@@ -1860,3 +1860,49 @@ test('teacher-confirmed change transfers a current paper only, restores saved wo
   assert.equal(await enterGroupNewspaper(student,'0944'),'second-paper');
   assert.equal((await getDoc(doc(db,...paper,'articles',to))).data()?.title,'내 원고');
 });
+
+import {previewYearEnd,finishYearEnd} from '../src/lib/yearEnd';
+
+test('학년말 정리는 미리 본 학급만 종료하고 선택한 원고와 하위 자료만 삭제한다',async()=>{
+  const uid='teacher-uid-a';
+  const db=env.authenticatedContext(uid,{firebase:{sign_in_provider:'google.com'}}).firestore();
+  const ctx={uid,db,projectId} as any;
+  const f={...validateClassFolder(2026,6,7),schoolId:'SCH91',id:schoolClassFolderId('SCH91',2026,6,7)};
+  const ref=(path:string)=>doc(db,'teachers',uid,path);
+  const lobby='classLobbies/'+f.id;
+  const root='classrooms/'+f.id;
+  const paper={teacherId:uid,classFolderId:f.id,schoolId:f.schoolId,status:'WRITING'};
+  const del=['newspapers/yearDraft/articles/a','newspapers/yearDraft/articleImages/a',
+    'newspapers/yearDraft/articleMedia/a','newspapers/yearDraft/articleCharts/a',
+    'newspapers/yearDraft/surveys/s','newspapers/yearDraft/surveys/s/responses/user',
+    'publicPapers/yearDraft','editorViews/yearDraft',lobby+'/students/user',lobby+'/deviceChanges/user',
+    lobby+'/surveys/s1',lobby+'/surveys/s1/responses/student'];
+  const keep=['newspapers/yearPrinted/articles/a','newspapers/yearArchived/articles/a','classLobbies/other/students/user'];
+  await Promise.all([...del,...keep].map(path=>setDoc(ref(path),{content:'test'})));
+  await setDoc(ref(root),f);
+  await setDoc(ref('newspapers/yearDraft'),paper);
+  await setDoc(ref('newspapers/yearPrinted'),{...paper,status:'PUBLISHED'});
+  await setDoc(ref('newspapers/yearArchived'),{...paper,status:'ARCHIVED',publishedAt:serverTimestamp()});
+  await setDoc(ref('studentAccess/yearLegacy'),{newspaperId:'yearPrinted'});
+  await setDoc(ref('studentAccess/yearOther'),{newspaperId:'other',classFolderId:'other'});
+  await setDoc(ref('newspaperCodes/9917'),{newspaperId:'yearDraft',classFolderId:f.id});
+  const options={surveys:true,drafts:true,published:false};
+  const preview=()=>previewYearEnd(ctx,f,[],options);
+  const plan=await preview();
+  assert.equal(plan.targets.length,1);
+  assert.equal(plan.keep.length,2);
+  assert.equal((await getDoc(ref(root))).get('yearEndClosed'),undefined);
+  await updateDoc(ref('newspapers/yearDraft'),{status:'PUBLISHED'});
+  await assert.rejects(finishYearEnd(plan),/다시 확인/);
+  assert.equal((await getDoc(ref(root))).get('yearEndClosed'),undefined);
+  await updateDoc(ref('newspapers/yearDraft'),{status:'WRITING'});
+  await finishYearEnd(await preview());
+  assert.equal((await getDoc(ref(root))).get('yearEndClosed'),true);
+  for(const path of [...del,'newspapers/yearDraft','studentAccess/yearLegacy','newspaperCodes/9917'])
+    assert.equal((await getDoc(ref(path))).exists(),false,path);
+  for(const path of [...keep,'studentAccess/yearOther','newspapers/yearPrinted','newspapers/yearArchived'])
+    assert.equal((await getDoc(ref(path))).exists(),true,path);
+  await finishYearEnd(await preview());
+  assert.equal((await preview()).targets.length,0);
+  await assert.rejects(previewYearEnd(ctx,{...f,schoolId:'other'},[],options));
+});

@@ -1536,7 +1536,12 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
                         </div>
                       </div>
                     </li>
-                    <li><strong>[Google]</strong> 저장 후 제공업체 목록에서 <strong>[새 제공업체 추가]</strong>를 누릅니다. 선택 화면에서 <strong>[익명]</strong>을 선택하고 <strong>[사용 설정] → [저장]</strong>합니다. 이미 활성화되어 있으면 건너뜁니다.</li>
+                    <li><strong>[Google]</strong> 저장 후 제공업체 목록에서 <strong>[새 제공업체 추가]</strong>를 누릅니다. 선택 화면에서 <strong>[익명]</strong>을 선택하고 <strong>[사용 설정] → [저장]</strong>합니다. 이미 활성화되어 있으면 건너뜁니다.
+                      <div className="mt-2 rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm leading-relaxed">
+                        <strong>익명 로그인은 켜고, ‘익명 사용자 자동 정리’는 꺼 두세요.</strong>
+                        <p>자동 정리 항목이 보이면 선택하지 마세요. 계정을 만든 지 30일이 지나면 수업 중인 학생도 기존 작업에 다시 연결하기 어려울 수 있습니다. 항목이 없으면 그대로 진행하세요.</p>
+                      </div>
+                    </li>
                     <li>WePress로 돌아와 아래 <strong>[Google·익명 로그인 설정 확인]</strong>을 누릅니다. 선생님 계정으로 실제로 들어갈 수 있는지 확인합니다.</li>
                   </ol>
 

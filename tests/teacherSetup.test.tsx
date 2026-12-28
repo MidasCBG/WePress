@@ -89,3 +89,16 @@ test('offline, partial setup and verified classrooms have distinct next steps',(
   assert.match(visible('connected'),/실제 규칙 확인.*우리 반 신문사/);
   assert.doesNotMatch(visible('checking'),/<button/);
 });
+
+import TeacherSetupHelp from '../src/TeacherSetupHelp';
+import YearEndCleanup from '../src/YearEndCleanup';
+
+test('2단계는 익명 자동 정리를 구분하고 학년말 추가 삭제는 모두 선택 해제로 시작한다',()=>{
+  assert.match(renderToStaticMarkup(<TeacherSetupHelp step={1}/>),/익명 사용자 자동 정리.*꺼 두세요/);
+  const html=renderToStaticMarkup(<YearEndCleanup folder={{id:'test',year:2026,grade:6,classNum:1,label:'1반'}}
+    schoolName="시험초" token="" connect={async()=>{throw Error('예기치 않은 연결');}} refresh={async()=>{}} onClose={()=>{}}/>);
+  assert.match(html,/시험초.*2026학년도.*6학년 1반/);
+  assert.equal(html.match(/type="checkbox"/g)?.length,3);
+  assert.doesNotMatch(html,/checked|학급 종료 및 선택 자료 삭제/);
+  assert.match(html,/정리 대상 미리 보기/);
+});

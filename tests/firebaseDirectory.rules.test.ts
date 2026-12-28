@@ -338,3 +338,35 @@ test('teacher-verified account replacement blocks old directory identity and app
   await assertFails(updateDoc(oldRef,{status:'WAITING'}));
   await assertFails(updateDoc(newRef,{name:'다른 학생'}));
 });
+
+import {previewYearEnd,finishYearEnd} from '../src/lib/yearEnd';
+
+test('학년말 정리는 같은 교사의 다른 학급으로 연결된 학년 대기실과 타 교사 명단을 보존한다',async()=>{
+  const owner='end-teacher';
+  const shared=env.authenticatedContext(owner,{firebase:{sign_in_provider:'google.com'},email_verified:true}).firestore();
+  const f={id:'B10001-2026-g6-c2',schoolId:'B10001',year:2026,grade:6,classNum:2,label:'6학년 2반'};
+  const path='classGroups/B10001-g6-c2-y2026/rooms/';
+  const grade='gradeGroups/B10001-g6-y2026/rooms/'+owner;
+  const room=doc(shared,path+owner);
+  const alternate=doc(shared,grade);
+  const entry={route:{...route,folderId:f.id},ownerUid:owner,scope:'CLASS',active:true};
+  await env.withSecurityRulesDisabled(async admin=>{
+    const db=admin.firestore();
+    const ctx={db,uid:route.teacherUid,projectId:route.projectId} as any;
+    await setDoc(doc(db,'teachers',ctx.uid,'classrooms',f.id),f);
+    await setDoc(doc(db,path+owner),entry);
+    await setDoc(doc(db,path+'another'),{...entry,ownerUid:'another'});
+    await setDoc(doc(db,grade),{...entry,scope:'GRADE',route:{...route,folderId:'another-class'}});
+    for(const prefix of [path+owner,grade,path+'another'])
+      await setDoc(doc(db,prefix+'/students/stu'),{status:'APPROVED'});
+    const preview=await previewYearEnd(ctx,f,[room,alternate],{surveys:false,drafts:false,published:false});
+    assert.equal(preview.rooms.length,1);
+    await finishYearEnd(preview);
+    assert.equal((await getDoc(room)).get('active'),false);
+    assert.equal((await getDocs(collection(room,'students'))).size,0);
+    for(const prefix of [grade,path+'another']){
+      assert.equal((await getDoc(doc(db,prefix))).get('active'),true);
+      assert.equal((await getDoc(doc(db,prefix+'/students/stu'))).exists(),true);
+    }
+  });
+});

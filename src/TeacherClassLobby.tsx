@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react';
-import {collection,doc,getDoc,getDocs,onSnapshot,setDoc,updateDoc,writeBatch,Timestamp} from 'firebase/firestore';
+import {collection,doc,getDoc,getDocs,onSnapshot,runTransaction,updateDoc,writeBatch,Timestamp} from 'firebase/firestore';
 import {connectTeacherFirestore,createPersonalNewspapers,type ClassFolder,type PersonalNewspaper} from './lib/personalFirestore';
 import {getFirebaseConnection} from './lib/firebaseProvisioning';
 import {classFolderId,type LobbyEntry} from './lib/classroomDirectory';
@@ -92,11 +92,17 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
       if(!cancelled)setSecurityReady(rulesVerified);
       // A teacher entering a class automatically publishes the class directory.
       // No separate classroom registration action is required.
-      await setDoc(doc(ctx.db,'teachers',ctx.uid,'classrooms',folder.id),{
-        schoolId:session.schoolId,schoolName:session.schoolName||'',
-        year:folder.year,grade:folder.grade,classNum:folder.classNum,
-        id:folder.id,label:folder.label
-      },{merge:true});
+      const folderRef=doc(ctx.db,'teachers',ctx.uid,'classrooms',folder.id);
+      await runTransaction(ctx.db,async tx=>{
+        const existing=await tx.get(folderRef);
+        if(existing.get('yearEndClosed'))throw Error('이미 종료한 학급입니다. 새로고침해 주세요.');
+        const values={
+          schoolId:session.schoolId,schoolName:session.schoolName||'',
+          year:folder.year,grade:folder.grade,classNum:folder.classNum,
+          id:folder.id,label:folder.label
+        };
+        if(Object.entries(values).some(([name,value])=>existing.get(name)!==value))tx.set(folderRef,values,{merge:true});
+      });
       if(cancelled)return;
       classroomSaved=true;
       if(!cancelled)setLocalClassReady(true);

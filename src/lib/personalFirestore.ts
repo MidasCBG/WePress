@@ -228,6 +228,7 @@ export async function createPersonalNewspapers(
     // The selected folder, rather than a possibly stale teacher login choice,
     // defines the newspaper's year, grade, and class.
     const folder=folderSnapshot?.data();
+    if(folder?.yearEndClosed)throw Error('학년말 정리를 마친 학급에는 신문사를 만들 수 없습니다.');
     if(folderRef && (!Number.isInteger(folder?.year)||!Number.isInteger(folder?.grade)||
        !Number.isInteger(folder?.classNum)))
       throw Error('학급 보관함의 학년도·학년·반 정보가 올바르지 않습니다.');
@@ -327,6 +328,7 @@ export async function verifyPersonalNewspaperJoin(
  * Keep a single Firebase project; use a stable doc key for duplicate prevention.
  */
 export type ClassFolder = {
+  yearEndClosed?: boolean;
   id: string;
   year: number;
   grade: number;

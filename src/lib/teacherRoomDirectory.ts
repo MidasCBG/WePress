@@ -55,6 +55,11 @@ export async function registeredYearClass(entry:YearClassIdentity):Promise<YearC
     throw Error('기존 학생 계정의 학급 정보가 일치하지 않습니다. 선생님께 확인해 주세요.');
   return {...entry,name:data.name};
 }
+export async function yearEndRoomRefs(token:string,entry:Pick<YearClassIdentity,'schoolId'|'year'|'grade'|'classNum'>){
+  const user=(await signInWithCredential(getAuth(directoryApp()),GoogleAuthProvider.credential(token))).user;
+  if(!user.uid||!user.emailVerified)throw Error('교사 Google 로그인을 확인해 주세요.');
+  return (['CLASS','GRADE'] as const).map(scope=>roomRef(entry,scope,user.uid,true));
+}
 export async function enterYearClass(entry:YearClassIdentity):Promise<void>{
   const db=getFirestore(preLobbyStudentApp());
   const ref=doc(db,'classGroups',classYearKey(entry),'students',entry.uid);
