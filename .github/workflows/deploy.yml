@@ -21,11 +21,11 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      # v1.8.0 production. Previous release for rollback: 70e3a891bf1d1ac94fff20c0d12e30061e513c9c.
+      # v1.8.1 production. Previous release for rollback: fbd589328a8bdb29fdb981747bfed41c720a2126.
       - name: Check out the classroom release for the official site
         uses: actions/checkout@v4
         with:
-          ref: fbd589328a8bdb29fdb981747bfed41c720a2126
+          ref: 3121ec08347c56bc33db19d1704ec2c2d0cea4e4
           path: production-src
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -64,7 +64,7 @@ jobs:
         run: |
           prod="$(node -p "require('./package.json').version")"
           test "$prod" = "$(cat VERSION)"
-          test "$prod" = "1.8.0"
+          test "$prod" = "1.8.1"
           grep -R -F -q "$prod" dist/assets/
           test ! -e dist/test
       - name: Setup Pages
@@ -91,7 +91,7 @@ jobs:
             asset="$(printf '%s' "$html" | grep -oE 'src="/WePress/assets/[^"]+\.js"' | head -n 1 | cut -d '"' -f2 || true)"
             if [[ -n "$asset" ]]; then
               bundle="$(curl -fsSL --retry 2 "https://midascbg.github.io${asset}?verify=$check")" || true
-              if [[ "$bundle" == *"$expected"* && "$bundle" == *"학생 관리로 이동"* && "$bundle" == *"발간·보관"* && "$bundle" == *"지면 잘림 검사"* ]]; then
+              if [[ "$bundle" == *"$expected"* && "$bundle" == *"학생 관리로 이동"* && "$bundle" == *"발간·보관"* && "$bundle" == *"지면 잘림 검사"* && "$bundle" == *"desk-code-actions"* ]]; then
                 echo "Verified public WePress v$expected"
                 exit 0
               fi
