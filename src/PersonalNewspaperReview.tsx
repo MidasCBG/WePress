@@ -37,12 +37,24 @@ import {
   type EditorialSnapshot,type PaperLayoutItem,
 } from './lib/personalEditorial';
 
-export default function PersonalNewspaperReview({session,paper,showToast,onClose}:{
+export default function PersonalNewspaperReview({session,paper,showToast,onClose,output=false,onSummary}:{
+  output?:boolean;
+  onSummary?:(id:string,status:PersonalNewspaper['status'],submitted:number)=>void;
   session:{userId:string;googleCredential?:string;googleEmail?:string};
   paper:PersonalNewspaper;
   showToast:(message:string,kind:string)=>void;
   onClose:()=>void;
 }){
+  const modeKey='wp-editor-step:'+session.userId+':'+paper.id;
+  const [mode,setMode]=useState(()=>{
+    if(output||paper.status==='PUBLISHED')return 'proof';
+    try{const saved=sessionStorage.getItem(modeKey);if(saved==='layout'||saved==='proof')return saved;}catch{}
+    return 'articles';
+  });
+  const switchMode=(step:string)=>{
+    setMode(step);try{sessionStorage.setItem(modeKey,step);}catch{}
+    window.scrollTo(0,0);
+  };
   const [data,setData]=useState<EditorialSnapshot|null>(null);
   const [photos,setPhotos]=useState<Record<string,string>>({});
   const [reporterNames,setReporterNames]=useState<Record<string,string>>({});
@@ -742,6 +754,12 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const printArticles=data?.status==='PUBLISHED' && data.items.length>0
     ? data.items.map(item=>data.articles.find(article=>article.id===item.articleId)).filter((article):article is NonNullable<typeof article>=>!!article&&article.submitted)
     : data?.articles.filter(article=>article.submitted)||[];
+  useEffect(()=>{if(data&&paper.status!=='ARCHIVED')onSummary?.(paper.id,data.status,submitted.length);},
+    [data?.status,submitted.length,paper.id,paper.status,onSummary]);
+  const back=()=>{
+    if((changed||editingId||feedbackId)&&!window.confirm('저장하지 않은 편집 내용이 있습니다. 저장하지 않고 신문사 목록으로 돌아갈까요?'))return;
+    onClose();
+  };
   if(paper.status==='ARCHIVED'){
     const pages=Math.max(1,...slots.map(slot=>slot.page||1));
     return <section className="rounded-xl border-2 border-indigo-200 bg-white p-4 space-y-4" aria-label="보관된 신문 읽기">
@@ -753,7 +771,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         <div className="flex gap-2">
           <button type="button" disabled={busy} onClick={()=>void refresh()}
             className="rounded-lg border px-3 py-2 text-xs">새로고침</button>
-          <button type="button" onClick={onClose}
+          <button type="button" onClick={onClose} className="desk-action">← 신문사 목록으로</button>
             className="rounded-lg border px-3 py-2 text-xs">닫기</button>
         </div>
       </div>
@@ -813,8 +831,12 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         </button>
         {sharing&&<button type="button" disabled={busy||shareBusy||remoteUpdate||changed}
           onClick={()=>void toggleShare(false)} className="rounded-lg border px-3 py-2 text-xs">공유 종료</button>}
-        <button type="button" onClick={onClose} className="wp-secondary">닫기</button>
+        <button type="button" disabled={busy||driveBusy||printBusy} onClick={back} className="wp-secondary">← 신문사 목록으로</button>
       </div>
+    </div>
+    <div className="desk-choices">
+      {[['articles','기사 검토'],['layout','지면 편집'],['proof',data?.status==='PUBLISHED'?'인쇄·저장':'발간 전 확인']].map(([id,label])=>
+        <button type="button" key={id} aria-pressed={mode===id} onClick={()=>switchMode(id)}>{label}</button>)}
     </div>
     <p role="status" className={'wp-status '+(error?'wp-warning':changed?'wp-warning':'')}>
       {busy?'처리 중…':error?'작업 결과를 확인해 주세요.':remoteUpdate?'최신 자료 확인 필요':changed?'저장하지 않은 지면 변경 사항이 있습니다.':data?'저장된 지면을 표시하고 있습니다.':'지면 불러오는 중…'}
@@ -846,7 +868,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
           기기 작업본 정리</button>
       </div>
     </div>}
-    <details className="wp-disclosure">
+    {mode==='proof'&&<details className="wp-disclosure" open={output||data?.status==='PUBLISHED'}>
       <summary>인쇄 및 Drive 보관</summary>
       <div className="flex flex-wrap items-center gap-2 mt-3">
         <label className="inline-flex items-center gap-2 rounded-lg border border-indigo-200 bg-white px-3 py-2 text-xs font-bold text-indigo-950">
@@ -899,7 +921,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         </button>
       </div>
     <p className="mt-3 text-xs text-slate-600">A4/A3 용지를 선택한 뒤 PDF는 인쇄 화면에서 PDF 저장을 선택하세요. JPG·PNG는 내 컴퓨터에 저장됩니다. Drive 저장 버튼은 교사가 직접 승인할 때만 사용하며, 발간본 PNG와 재편집용 JSON이 교사 Drive에 별도 파일로 저장됩니다. 발간된 원본은 덮어쓰지 않습니다.</p>
-    </details>
+    </details>}
     {driveBusy&&<p role="status" className="text-xs font-semibold text-indigo-800">Google Drive에 연결·처리 중입니다. 중복 실행하지 마세요.</p>}
     {driveOpen&&<div role="dialog" aria-modal="true" aria-label="Google Drive 신문사 보관본"
       className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/60 p-4">
@@ -947,7 +969,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     </div>}
 
     {data&&<>
-      <div className="grid grid-cols-1 xl:grid-cols-[220px_minmax(0,1fr)_220px] gap-4 items-start">
+      <div className={'desk-review '+mode}>
         <aside className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-3 xl:sticky xl:top-4">
           <h5 className="text-sm font-extrabold text-slate-900">디자인 도구</h5>
           <p className="text-[11px] text-slate-600">신문 헤드의 이름·날짜·발간자 외 장식과 스타일을 선택할 수 있습니다.</p>
@@ -1056,6 +1078,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
               + 지면 추가
             </button>}
           </div>
+          {mode==='layout'&&<>
           <NewspaperEditToolbar zoom={zoom} onZoom={setZoom} onUndo={undoLocal} onRedo={redoLocal}
             canUndo={history.canUndo} canRedo={history.canRedo} disabled={!editable}
             selectedTitle={data.articles.find(a=>a.id===selectedArticle)?.title}
@@ -1073,6 +1096,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
           <NewspaperObjectInspector selected={selectedArticle} selectedTitle={data.articles.find(a=>a.id===selectedArticle)?.title}
             slots={slots} design={design||defaultDesign(data.title)} disabled={!editable}
             onSlotsChange={setSlotPlacement} onDesignChange={setDesign}/>
+          </>}
           <div className="overflow-auto max-h-[75vh] rounded-lg border border-slate-200 bg-slate-100 p-2"
             aria-label="신문 편집 지면 확대 보기">
             <div style={{zoom:zoom/100}}>
@@ -1080,13 +1104,13 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
             photos={photos} charts={charts} imagePositions={imagePositions} reporterNames={reporterNames} design={design||defaultDesign(data.title)} onMediaChange={updateMedia}
             onMastheadHeightChange={height=>updateMasthead('headerHeightPct',height)}
             onChange={setSlotPlacement} selected={selectedArticle} onSelect={setSelectedArticle}
-            disabled={busy||data.status==='PUBLISHED'||remoteUpdate}/>
+              disabled={mode!=='layout'||busy||data.status==='PUBLISHED'||remoteUpdate}/>
             </div>
           </div>
         </div>
         <aside className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2 xl:sticky xl:top-4">
           <h5 className="text-sm font-extrabold text-slate-900">제출 기사 보관함</h5>
-          <p className="text-[11px] text-slate-600">제목을 잡아 가운데 신문으로 옮기거나 기사 위에 놓아 위치를 바꿉니다.</p>
+          <p className="text-xs text-slate-600">{mode==='articles'?'원문을 확인하고 교정하거나 학생에게 수정을 요청하세요.':'제목을 잡아 가운데 신문으로 옮기거나 기사 위에 놓아 위치를 바꿉니다.'}</p>
           {submitted.length===0&&<p className="text-xs text-slate-500">제출된 기사가 없습니다.</p>}
           {submitted.map(article=><div key={article.id} draggable={!busy&&data.status!=='PUBLISHED'}
             onDragStart={e=>{
@@ -1101,7 +1125,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
                 disabled={busy||data.status==='PUBLISHED'}
                 onChange={()=>toggle(article.id)}/>
             </div>
-            <p className="text-[11px] line-clamp-3 text-slate-500">{article.content}</p>
+            <p className={mode==='articles'?'whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-800':'text-[11px] line-clamp-3 text-slate-500'}>{article.content}</p>
             {slots.some(slot=>slot.articleId===null&&slot.reservedArticleId===article.id)&&
               <button type="button" disabled={busy||data.status==='PUBLISHED'}
                 onClick={()=>setSlotPlacement(restoreReserved(slots,article.id))}
@@ -1154,16 +1178,18 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         </aside>
       </div>
       <div className="flex flex-wrap gap-2 items-center border-t pt-3">
+        {mode==='articles'&&<button type="button" className="desk-primary" onClick={()=>switchMode('layout')}>지면 편집 →</button>}
+        {mode==='layout'&&<button type="button" className="desk-action" onClick={()=>switchMode('proof')}>발간 전 확인 →</button>}
         <button type="button" onClick={saveLayout}
           disabled={busy||!changed||data.status==='PUBLISHED'}
           className="rounded-lg bg-indigo-800 text-white px-4 py-2 text-xs font-bold disabled:opacity-40">
           배치 저장
         </button>
-        <button type="button" onClick={publish}
+        {mode==='proof'&&data.status!=='PUBLISHED'&&<button type="button" onClick={publish}
           disabled={outputBlocked||busy||changed||data.status==='PUBLISHED'||items.length===0||(!!studentEditor&&!publicationRequest)}
           className="rounded-lg bg-stone-900 text-amber-300 px-4 py-2 text-xs font-bold disabled:opacity-40 flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4"/> 교사 최종 발간
-        </button>
+        </button>}
         {changed&&<p className="text-xs text-amber-800">배치 변경 사항을 저장해야 발간할 수 있습니다.</p>}
         {publicationRequest&&data.status!=='PUBLISHED'&&<button type="button" disabled={busy}
           onClick={()=>void returnToEditor()}

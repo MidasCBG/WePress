@@ -1,0 +1,21 @@
+name: Verify teacher desk
+on:
+  push:
+    branches: [review/teacher-desk-180]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund --no-save @types/react@18 @types/react-dom@18
+      - run: npm run build
+      - run: node node_modules/typescript/bin/tsc --noEmit --jsx react-jsx --moduleResolution bundler --module esnext --target es2022 --lib es2022,dom,dom.iterable --skipLibCheck --types react,react-dom node_modules/vite/client.d.ts src/main.tsx src/TeacherClassLobby.tsx
+      - run: node --import tsx --test tests/teacherDesk.test.tsx tests/teacherSetup.test.tsx tests/userGuide.test.ts tests/storageRecovery.test.ts
