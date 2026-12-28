@@ -148,12 +148,12 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
       const added=entries.filter(a=>a.id!==ctx.uid&&(!previous.has(a.id)||previous.get(a.id)!==a.updatedAtToken)).map(a=>a.id);
       previous=new Map(entries.map(a=>[a.id,a.updatedAtToken]));
       setUpdates(old=>[...new Set([...old,...added])].filter(id=>previous.has(id)));
-      setLive(entries);
+      setLive(entries.sort((a,b)=>String(b.updatedAtToken).localeCompare(String(a.updatedAtToken),'en',{numeric:true})));
     },e=>{if(active)setFeedError(e.code==='permission-denied'?'제출 기사 연결에 최신 규칙이 필요해요. 선생님께 Firebase 설정 3단계에서 V14 규칙을 적용해 달라고 알려 주세요.':'제출 기사 연결이 끊겼어요. 인터넷을 확인하고 새로고침해 주세요.');});
     return ()=>{active=false;unsubscribe();};
   },[ctx,isEditor,codeVerified,accessReady,revoked,published,final,connectionEpoch]);
   const livePreview=React.useMemo(()=>base&&live?{...base,articles:live.map(a=>{
-    const authorName=paperMembers.find(c=>c.uid===a.id)?.name||base.articles.find(b=>b.id===a.id)?.authorName;
+    const authorName=paperMembers.find(c=>c.uid===a.id)?.name.replace(/^[1-9]\d?번 /,'')||base.articles.find(b=>b.id===a.id)?.authorName;
     return {...a,...(authorName?{authorName}:{})};
   })}:base,[base,live,paperMembers]);
   const sharingView=React.useMemo(()=>{

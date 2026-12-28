@@ -1,7 +1,7 @@
 import {applyTypoPatches} from './editorProofs';
 /**
  * Self-governed newspaper editor election and low-frequency committed design.
- * The editor can save *presentation only*. Student content and teacher-owned
+ * The editor saves a page copy with corrections. Original submissions and teacher-owned
  * publication/review records remain completely separate.
  */
 import {

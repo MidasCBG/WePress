@@ -36,6 +36,11 @@ try{
   const sliders=p.locator('fieldset input[type="range"]');
   assert.equal(await sliders.count(),4);
   for(const slider of await sliders.all())await slider.press('Home');
+  await check('safe');
+  const first=sliders.first();
+  assert.ok((await first.boundingBox()).width>100);
+  await first.press('End');assert.equal(await first.inputValue(),'100');
+  await first.press('Home');assert.equal(await first.inputValue(),'25');
   await check('safe');await button('오류');await check('error');await check('safe',2);
   assert.deepEqual(errors,[]);
   console.log('PASS fit, empty, loading, long text, reader, 4 visuals, zoom, resize and image error');

@@ -530,9 +530,6 @@ service cloud.firestore {
               && exists(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)/articles/$(studentUid))
               && get(/databases/$(database)/documents/teachers/${uid}/newspapers/$(paperId)/articles/$(studentUid)).data.submitted == true;
           }
-          // Queries must explicitly filter by submitted. Drafts stay private.
-          allow list: if hasPaperAccess(paperId) && resource.data.submitted == true
-            && get(/databases/$(database)/documents/teachers/${uid}/editorAssignments/$(paperId)).data.editorUid == request.auth.uid;
           allow get: if teacher() || (hasPaperAccess(paperId) &&
             (request.auth.uid == studentUid || appointed()));
           allow list: if teacher() || appointed();
@@ -681,6 +678,9 @@ service cloud.firestore {
           allow delete: if teacher();
         }
         match /articles/{articleId} {
+          // Queries must explicitly filter by submitted. Drafts stay private.
+          allow list: if hasPaperAccess(paperId) && resource.data.submitted == true
+            && get(/databases/$(database)/documents/teachers/${uid}/editorAssignments/$(paperId)).data.editorUid == request.auth.uid;
           function validWriterAppearance() {
             return request.resource.data.get('appearance',null) == null || (
               request.resource.data.appearance is map

@@ -150,7 +150,6 @@ export async function saveEditorialLayout(
     const safeDesign=design?validateDesign({...design,fonts:Object.fromEntries(Object.entries(design.fonts).filter(([id])=>ids.has(id)))},ids):current.design||defaultDesign(String(current.title||'신문사'));
     tx.update(ref,{layoutItems:valid,...(safeSlots?{slotLayouts:safeSlots}:{}),design:safeDesign,status,version:version+1,
       updatedAt:serverTimestamp()});
-    tx.set(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paperId),{layoutVersion:version+1},{merge:true});
     tx.set(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paperId),{
       title:String(current.title||'신문사'),status,layoutVersion:version+1,
       ...(preview?{sharePreview:true,editorPreview:{...preview,baseVersion:version+1},previewUpdatedAt:serverTimestamp()}:{}),
@@ -269,7 +268,6 @@ export async function duplicateEditorialArticle(
       teacherEditedAt:serverTimestamp(),updatedAt:serverTimestamp()
     });
     tx.set(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paperId),{layoutVersion:version+1},{merge:true});
-    tx.set(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paperId),{layoutVersion:version+1},{merge:true});
     tx.update(paperRef,{version:version+1,updatedAt:serverTimestamp()});
     return {articleId:cloneRef.id,version:version+1};
   });
@@ -301,6 +299,7 @@ export async function deleteDuplicatedEditorialArticle(
         slot.articleId===copyId||slot.reservedArticleId===copyId)))
       throw Error('지면에 배치된 복제본은 먼저 배치를 해제하고 저장해야 삭제할 수 있습니다.');
     tx.delete(copyRef);
+    tx.set(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paperId),{layoutVersion:version+1},{merge:true});
     tx.update(paperRef,{version:version+1,updatedAt:serverTimestamp()});
     return version+1;
   });
@@ -379,7 +378,7 @@ export async function requestArticleRevision(
       status:'REVISION',version:version+1,updatedAt:serverTimestamp(),
     });
     tx.set(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paperId),{
-      title:String(paper.data().title||'신문사'),status:'REVISION',
+      title:String(paper.data().title||'신문사'),status:'REVISION',layoutVersion:version+1,
       updatedAt:serverTimestamp(),
     },{merge:true});
     return version+1;
