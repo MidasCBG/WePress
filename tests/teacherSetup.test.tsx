@@ -77,7 +77,7 @@ test('teacher setup separates classroom work from optional file backups',()=>{
 test('invalid Firebase connection offers a retry before mutually exclusive recovery choices',()=>{
   const invalid=status('invalid');
   assert.match(invalid,/demo-missing.*1\. 먼저 연결.*연결 다시 확인.*2\. 계속.*기존 Firebase 다시 연결.*옮겨지지 않습니다.*새 Firebase 만들기/);
-  assert.doesNotMatch(invalid,/Firebase 설정 열기|실제 규칙 확인|저장 구조 다시 보기/);
+  assert.doesNotMatch(invalid,/Firebase 설정 열기|보안 규칙 확인·업데이트|저장 구조 다시 보기/);
   assert.match(invalid,/<details class=.*이 브라우저에서 연결 해제.*<\/details>/);
   assert.doesNotMatch(invalid,/<details open/);
 });
@@ -86,7 +86,7 @@ test('offline, partial setup and verified classrooms have distinct next steps',(
   assert.match(visible('offline'),/인터넷 연결.*연결 다시 확인/);
   assert.doesNotMatch(visible('offline'),/새 Firebase 만들기/);
   assert.match(visible('setup'),/Firebase 설정 이어하기/);
-  assert.match(visible('connected'),/실제 규칙 확인.*우리 반 신문사/);
+  assert.match(visible('connected'),/보안 규칙 확인·업데이트<\/button>.*우리 반 신문사/);
   assert.doesNotMatch(visible('checking'),/<button/);
 });
 

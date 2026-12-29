@@ -11,7 +11,8 @@ import {publishTeacherRoom,inspectOwnTeacherRoom,clearOwnTestTeacherRoom,watchRo
 
 type RosterRow=LobbyEntry&{uid:string;accessPaperId?:string;accessActive?:boolean};
 import type {ClassSummary} from './TeacherDesk';
-export default function TeacherClassLobby({session,folder,papers,refreshPapers,showToast,report,visit}:{
+export default function TeacherClassLobby({session,folder,papers,refreshPapers,showToast,report,visit,reportRecord,verified}:{
+  reportRecord?:(r:{project:string;version:number})=>void;verified?:boolean;
   visit?:number;
   report?:(summary:ClassSummary)=>void;
   session:{
@@ -107,6 +108,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
       const security=await getDoc(doc(ctx.db,'teachers',ctx.uid,'securityStatus','rules'));
       if(cancelled)return;
       const rulesVersion=security.exists()?Number(security.data().version||0):0;
+      if(!security.metadata.fromCache)reportRecord?.({project:connection!.projectId,version:rulesVersion});
       const rulesVerified=rulesVersion>=5;
       if(!cancelled)setSecurityReady(rulesVerified);
       // A teacher entering a class automatically publishes the class directory.
@@ -134,12 +136,18 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
       },session.name,session.teacherType,session.teacherType==='SUBJECT'?'GRADE':'CLASS');
       if(!cancelled){
         setRoom(published);setRegistered(true);
-        setProblem(!rulesVerified?'학생 승인을 위한 저장 확인이 필요합니다. 대기 명단은 볼 수 있습니다. [개인 Firebase 설정 열기]에서 [학생 승인 보안 규칙 업데이트·점검]을 실행하세요.':rulesVersion<6?'기존 학급을 계속 사용할 수 있습니다. 기사 서식 저장 전에 [실제 규칙 확인]을 눌러 주세요.':'');
+        setProblem(!rulesVerified?'학생 승인을 위한 저장 확인이 필요합니다. 대기 명단은 볼 수 있습니다. [설정] → [수업용 Firebase] → [보안 규칙 확인·업데이트]에서 확인하세요.':rulesVersion<6?'기존 학급을 계속 사용할 수 있습니다. 기사 서식 저장 전에 제작실 상단 [업데이트 안내]에서 실제 규칙을 확인하세요.':'');
       }
     }).catch(e=>{if(!cancelled)setProblem((classroomSaved?'학생용 학급 연결 실패: ':'학급 준비 또는 학생용 연결 실패: ')+e.message);})
       .finally(()=>{if(!cancelled)setRegistrationPending(false);});
     return ()=>{cancelled=true;};
   },[folder.id,session.schoolId,session.schoolName,session.userId,session.googleCredential,session.name,session.teacherType,retryRegistration]);
+  useEffect(()=>{
+    if(verified){
+      setSecurityReady(true);
+      setProblem(old=>old.startsWith('학생 승인을 위한 저장 확인')||old.startsWith('기존 학급을 계속 사용할')?'':old);
+    }
+  },[verified]);
   // An existing room may belong to an old test Firebase project. Show the
   // exact teacher-owned roster before any destructive action.
   useEffect(()=>{

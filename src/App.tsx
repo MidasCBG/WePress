@@ -1,3 +1,5 @@
+import {createPortal} from 'react-dom';
+import TeacherRulesGuide from './TeacherRulesGuide';
 import { APP_VERSION } from './version';
 import {USER_GUIDE_SECTIONS,QUICK_START,GUIDE_FLOW_STEPS,GUIDE_TROUBLESHOOTING,renderUserGuideHtml,type UserGuideSection} from './lib/userGuideContent';
 import React, { useState, useEffect, useRef } from 'react';
@@ -1002,7 +1004,7 @@ function OnboardingLanding({ onCompleteSession, showToast, onClassroomJoin }) {
 // 5. 교사 작업실: 신문 목록, 코드 관리, 학생 직접 배정, 실시간 검토·메모·Drive 저장
 // ============================================================================
 
-function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, reportHealth,area,finish,reportRules }) {
+function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, reportHealth,area,finish,reportRules,rulesHost,record,onVerified }) {
   const [open,setOpen] = useState(false);
   const [wizardStep,setWizardStep] = useState(-1);
   const [stepDirection,setStepDirection] = useState('next');
@@ -1032,27 +1034,47 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
   const storageReady=verified&&firestoreCheck!=='error'&&firestoreCheck!=='checking';
   const canPrepare=!!connection&&!needsRepair&&(providerReady||canCheckRules||firestoreCheck==='ready');
   const rulesCheckKey=project=>flags(project).rules;
-  const [rulesStatus,setRulesStatus]=useState(()=>
+  const [rulesStatus,setRulesStatus]=useState<React.ComponentProps<typeof TeacherRulesGuide>['status']>(()=>
     connection?.status==='READY'&&readFlag(rulesCheckKey(connection.projectId))?'checked-on-device':'needs-check');
   const [rulesChecking,setRulesChecking]=useState(false);
   const [rulesNotice,setRulesNotice]=useState('');
-  const [rulesBannerDismissed,setRulesBannerDismissed]=useState(false);
+  const [guide,setGuide]=useState(false);
+  const [manualCheck,setManualCheck]=useState(false);
+  const [actualVersion,setActualVersion]=useState<number|null>(null);
   const [rulesJustUpdated,setRulesJustUpdated]=useState(false);
-  useEffect(()=>{reportRules(['outdated','unconfigured','custom','check-failed'].includes(rulesStatus));},[rulesStatus,reportRules]);
-  const openRulesWizard=()=>{
-    setRulesBannerDismissed(false);
-    setWizardStep(canPrepare?2:1);
-    setStepDirection('next');
-    setOpen(true);
+  // Reuse the lobby's existing security status read. Neither this nor a local
+  // flag is proof of what the server is currently enforcing.
+  const previousVersion=React.useMemo(()=>{
+    if(connection?.status!=='READY')return null;
+    if(record?.project===connection.projectId&&record.version>0)return record.version;
+    for(let v=WEPRESS_PERSONAL_RULES_VERSION-1;v>0;v--)
+      if(readFlag(linkKeys(session.userId,connection.projectId,v).rules))return v;
+    return null;
+  },[connection,record,session.userId]);
+  const staleRecord=record?.project===connection?.projectId&&record?.version>0&&record.version!==WEPRESS_PERSONAL_RULES_VERSION;
+  const guideState=rulesStatus==='checked-on-device'&&staleRecord&&!rulesJustUpdated?'needs-check':rulesStatus;
+  const needsRules=canCheckRules&&guideState!=='checked-on-device';
+  useEffect(()=>{reportRules(needsRules);},[needsRules,reportRules]);
+  const openGuide=()=>{
+    if(isWorking)return;
+    setOpen(false);
+    setManualCheck(guideState==='checked-on-device');
+    setGuide(true);
   };
   const confirmRulesVersion=async()=>{
-    if(!connection||!session.googleCredential||!session.googleEmail||isWorking||!canCheckRules)return;
-    setRulesChecking(true);setRulesNotice('');setRulesBannerDismissed(false);setRulesJustUpdated(false);
+    if(!connection||isWorking||!canCheckRules)return;
+    setManualCheck(false);
+    setRulesStatus('needs-check');
+    if(!session.googleCredential||!session.googleEmail){
+      setRulesStatus('check-failed');setRulesNotice('교사 Google 계정으로 다시 로그인해 주세요.');return;
+    }
+    setRulesChecking(true);setRulesNotice('');setRulesJustUpdated(false);
     try{
       const result=await inspectPersonalFirestoreRules({
         connection,clientId:GOOGLE_CLIENT_ID,ownerSub:session.userId,
         googleIdToken:session.googleCredential,email:session.googleEmail
       });
+      setActualVersion(result.version);
       if(result.status==='current'){
         try{localStorage.setItem(rulesCheckKey(connection.projectId),'verified');}catch{}
         setRulesStatus('checked-on-device');
@@ -1084,9 +1106,9 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
     if(!window.confirm(previous+' 연결을 이 브라우저에서 해제할까요?\n'+next+'\nFirebase 자료와 Drive 백업은 삭제되지 않습니다. 다른 창에서 편집 중이라면 먼저 저장하세요.'))return;
     try{forgetLink(session.userId,connection,WEPRESS_PERSONAL_RULES_VERSION);}
     catch(e){showToast(storageErrorMessage(e),'error');return;}
-    setConnection(null);setSavedOnDrive(false);setProviderReady(false);setProviderMessage('');
+    setActualVersion(null);setGuide(false);setConnection(null);setSavedOnDrive(false);setProviderReady(false);setProviderMessage('');
     setFirestoreCheck('idle');setFirestoreMessage('');setRulesStatus('needs-check');setRulesNotice('');
-    setRulesBannerDismissed(false);setRulesJustUpdated(false);setProgress('');setCustomProjectSuffix('');setProjectIdMode('auto');
+    setRulesJustUpdated(false);setProgress('');setCustomProjectSuffix('');setProjectIdMode('auto');
     setMode(choice==='existing'?'existing':'create');
     setProjectId(choice==='existing'?previous:'wepress-'+crypto.randomUUID().slice(0,8));
     setWizardStep(choice==='forget'?-1:0);setStepDirection('previous');setOpen(choice!=='forget');
@@ -1132,7 +1154,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
 
   // Initial setup and its real read/write/security smoke check form one step.
   // Reopening an already READY project performs a non-destructive smoke check.
-  const runStorageCheck = async () => {
+  const runStorageCheck = async (rulesOnly=false) => {
     if(!connection||!session.googleCredential||!session.googleEmail){
       showToast('개인 프로젝트 연결과 교사 Google 로그인을 먼저 완료해 주세요.','error');
       return;
@@ -1141,14 +1163,15 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
     if(!canPrepare){
       showToast('2단계 Google·익명 로그인 사전 확인을 완료해 주세요.','error');setWizardStep(1);return;
     }
-    if(!window.confirm(
+    if(rulesOnly&&(connection.status!=='READY'||!['outdated','unconfigured'].includes(rulesStatus)))return;
+    if(!rulesOnly&&!window.confirm(
       connection.status==='READY'
         ? '승인된 학생만 신문사에 접근하도록 개인 Firebase 보안 규칙을 업데이트합니다. 기존 신문사·기사 데이터는 보존됩니다. Google 관리 권한 승인 후 진행할까요?'
         : '현재 연결된 개인 프로젝트에 데이터베이스·인증·보안 규칙을 준비합니다. 기존 사용자 지정 규칙은 덮어쓰지 않습니다. 계속할까요?'
     ))return;
     showToast(null);
     setPreparingFirestore(true);
-    setRulesBannerDismissed(false);setRulesJustUpdated(false);
+    setRulesJustUpdated(false);
     setFirestoreCheck('checking');
     setFirestoreMessage('');
     setProgress(connection.status==='READY'?'기존 저장 공간 인증 및 실제 저장 확인':'Google 권한 요청 및 저장 공간 준비');
@@ -1160,30 +1183,31 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
       await preparePersonalFirestore({
         connection,clientId:GOOGLE_CLIENT_ID,ownerSub:session.userId,
         googleIdToken:session.googleCredential,email:session.googleEmail,
-        region:'asia-northeast3',onProgress:setProgress
+        rulesOnly,region:'asia-northeast3',onProgress:setProgress
       });
       const ready={...connection,status:'READY' as const};
-      if(!saveFirebaseConnection(ready,connection))throw Error('이 브라우저에서 설정을 저장할 수 없습니다. 사이트 저장 권한을 확인하세요.');
+      if(!rulesOnly&&!saveFirebaseConnection(ready,connection))throw Error('이 브라우저에서 설정을 저장할 수 없습니다. 사이트 저장 권한을 확인하세요.');
       setConnection(ready);
       setFirestoreMessage('개인 데이터베이스·보안 규칙 V'+WEPRESS_PERSONAL_RULES_VERSION+'·저장 검증 완료');
       try{localStorage.setItem(rulesCheckKey(ready.projectId),'verified');}catch{}
       setRulesStatus('checked-on-device');setRulesNotice('최신 보안 규칙과 실제 저장을 확인했습니다.');
       setRulesJustUpdated(true);
-      onStorageChanged?.();
+      onVerified({project:ready.projectId,version:WEPRESS_PERSONAL_RULES_VERSION});
+      if(!rulesOnly||health!=='connected')onStorageChanged?.();
       setFirestoreCheck('ready');
       setProgress('모든 저장 공간 점검 완료');
-      showToast('저장 공간 준비 및 검증이 완료되었습니다.','success');
+      if(!rulesOnly)showToast('저장 공간 준비 및 검증이 완료되었습니다.','success');
     }catch(e){
       const message=storageErrorMessage(e);
       if(storageFailure(e)==='invalid')reportHealth('invalid');
-      setFirestoreCheck('error');
+      setFirestoreCheck(rulesOnly&&health==='connected'?'ready':'error');
       try{localStorage.removeItem(rulesCheckKey(connection.projectId));}catch{}
       setRulesStatus('check-failed');setRulesJustUpdated(false);
       setRulesNotice('업데이트가 완료되지 않았습니다. '+message+' · 기존 자료는 유지됩니다.');
       setFirestoreMessage('설정 중단 · '+message);
       setProgress('설정 중단 · 기존 저장 공간과 데이터는 그대로 유지됩니다.');
       if(e?.name==='ApprovalInterrupted'){
-        setRulesStatus('needs-check');setRulesNotice('');
+        setRulesStatus('check-failed');setRulesNotice(message);
         setProgress('');setFirestoreMessage(message);
         showToast(message,'warning');
       }else showToast('저장 공간 점검 실패: '+message,'error');
@@ -1216,7 +1240,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
         ? await startTeacherFirebaseSetup({...args,displayName:'WePress '+name})
         : await connectExistingTeacherFirebase(args);
       setBlockedLink(null);
-      setConnection(item);
+      setConnection(item);setRulesJustUpdated(false);setActualVersion(null);
       setRulesStatus('needs-check');setRulesNotice('');
       onStorageChanged?.();
       setFirestoreCheck('idle');setProviderReady(false);setProviderMessage('');
@@ -1267,7 +1291,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
       if(!item){showToast('이 Google 계정에는 저장된 Firebase 연결 정보가 없습니다.','info');return;}
       setConnection(item);
       setFirestoreCheck('idle');setProviderReady(false);setProviderMessage('');setFirestoreMessage('');
-      setSavedOnDrive(true);setProjectId(item.projectId);setRulesStatus('needs-check');setRulesBannerDismissed(false);
+      setRulesJustUpdated(false);setActualVersion(null);setSavedOnDrive(true);setProjectId(item.projectId);setRulesStatus('needs-check');
       try{localStorage.setItem(flags(item.projectId).backup,'yes');}catch{}
       setProgress('');onStorageChanged();
       if(item.status==='READY')setOpen(false);else setWizardStep(1);
@@ -1277,6 +1301,12 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
   };
   return (
     <>
+    {rulesHost&&canCheckRules&&connection&&createPortal(
+      <TeacherRulesGuide status={manualCheck?'needs-check':guideState} project={connection.projectId}
+        version={WEPRESS_PERSONAL_RULES_VERSION} previous={previousVersion} actual={actualVersion}
+        visible={guide} showBanner={!open&&needsRules} checking={rulesChecking} applying={preparingFirestore}
+        notice={manualCheck?'이 브라우저에서 최신 규칙을 확인한 적이 있습니다.':rulesNotice} progress={progress} open={openGuide} inspect={confirmRulesVersion}
+        apply={()=>void runStorageCheck(true)} close={()=>{setGuide(false);setManualCheck(false);if(!manualCheck&&guideState==='checked-on-device')finish();}}/>,rulesHost)}
     {verified&&area==='drive'&&<section className="desk-card space-y-3">
       <h2 className="text-lg font-bold">Google Drive 백업</h2>
       <p>다른 컴퓨터에서 같은 수업용 Firebase를 연결할 수 있도록 연결 정보를 저장합니다.</p>
@@ -1303,60 +1333,10 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
         <p className="text-xs text-slate-600">다른 컴퓨터에서 사용하셨다면 1단계에서 기존 Firebase를 연결하세요.</p>
       </div>:<TeacherStorageStatus project={connection.projectId}
         health={connection.status==='READY'?health:'setup'} busy={isWorking}
-        retry={onStorageChanged} change={recover} inspect={confirmRulesVersion}
+        retry={onStorageChanged} change={recover} inspect={openGuide}
         openSetup={()=>{setWizardStep(storageReady?3:1);setStepDirection('next');setOpen(true);}}
-        version={WEPRESS_PERSONAL_RULES_VERSION} checked={rulesStatus==='checked-on-device'}/>}
-      {!open&&canCheckRules&&(!rulesBannerDismissed||preparingFirestore||rulesChecking)&&
-        (rulesStatus!=='checked-on-device'||rulesJustUpdated||preparingFirestore||rulesChecking)&&
-        <aside role="status" aria-live="polite" aria-label="WePress 보안 규칙 업데이트"
-          className="rounded-xl border border-indigo-200 bg-white px-4 py-3 space-y-2">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-sm font-extrabold text-slate-900">
-                {preparingFirestore?'보안 규칙 업데이트 진행 중':
-                  rulesChecking?'Firebase 보안 규칙 확인 중':
-                  rulesJustUpdated&&rulesStatus==='checked-on-device'?'✓ 보안 규칙 확인 완료':
-                  rulesStatus==='check-failed'?'업데이트 상태를 확인해 주세요':
-                  rulesStatus==='outdated'?'새 보안 규칙이 필요합니다':
-                  rulesStatus==='custom'?'직접 설정한 규칙이 있습니다':rulesStatus==='unconfigured'?'보안 규칙 설정이 필요합니다':'보안 규칙 버전을 확인해 주세요'}
-              </p>
-              <p className="mt-1 text-xs leading-relaxed text-slate-700">
-                {preparingFirestore?'Firebase 서버에 보안 규칙을 적용하고 저장 기능을 확인하고 있습니다.':
-                  rulesChecking?'교사 계정으로 실제 서버에 게시된 규칙을 확인하고 있습니다.':
-                  rulesJustUpdated&&rulesStatus==='checked-on-device'?'최신 규칙 V'+WEPRESS_PERSONAL_RULES_VERSION+' 확인이 완료됐습니다.':
-                  rulesStatus==='custom'?'사용자 지정 규칙을 발견했습니다. 자동으로 덮어쓰지 않습니다.':
-                  rulesStatus==='check-failed'?'실제 확인이나 업데이트를 완료하지 못했습니다. 다시 점검할 수 있습니다.':
-                  rulesStatus==='outdated'||rulesStatus==='unconfigured'?'학생과 기사를 주고받기 전에 설정을 마쳐 주세요.':
-                  '이 브라우저에는 최신 규칙 V'+WEPRESS_PERSONAL_RULES_VERSION+' 확인 기록이 없습니다. [실제 규칙 확인]은 적용된 규칙을 읽기만 합니다.'}
-              </p>
-            </div>
-            {!preparingFirestore&&!rulesChecking&&
-              <button type="button" aria-label="업데이트 알림 닫기"
-                onClick={()=>{setRulesBannerDismissed(true);setRulesJustUpdated(false);}}
-                className="shrink-0 rounded-md border border-slate-200 px-2 py-1 text-slate-600 hover:bg-slate-100">
-                ×
-              </button>}
-          </div>
-          {(preparingFirestore||rulesChecking)&&<>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100" aria-label="업데이트 작업 중">
-              <div className="h-full w-1/2 animate-pulse rounded-full bg-indigo-600"/>
-            </div>
-            <p className="text-xs font-semibold text-amber-800">
-              완료 안내가 나타날 때까지 브라우저를 닫거나 기기를 끄지 마세요.
-            </p>
-            {preparingFirestore&&progress&&<p className="text-[11px] text-slate-600">{progress}</p>}
-          </>}
-          {!preparingFirestore&&!rulesChecking&&rulesNotice&&
-            <p className="text-xs text-slate-700 break-words">{rulesNotice}</p>}
-          {!preparingFirestore&&!rulesChecking&&!(rulesJustUpdated&&rulesStatus==='checked-on-device')&&
-            <div className="flex flex-wrap justify-end gap-2">
-              {(rulesStatus==='outdated'||rulesStatus==='unconfigured')&&
-                <button type="button" onClick={openRulesWizard} disabled={isWorking}
-                  className="rounded-lg bg-indigo-900 px-3 py-2 text-xs font-bold text-white disabled:opacity-40">
-                  보안 규칙 업데이트
-                </button>}
-            </div>}
-        </aside>}
+        version={WEPRESS_PERSONAL_RULES_VERSION} checked={guideState==='checked-on-device'}/>}
+
     </section>
       {open&&<div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/65 p-3 sm:p-6"
           role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)closeWizard();}}>
@@ -1411,7 +1391,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
               <p className="text-sm">같은 Firebase를 계속 쓰려면 다음 단계로 이동하세요.</p>
               <TeacherStorageStatus project={connection.projectId} health={connection.status==='READY'?health:'setup'}
                 busy={isWorking} retry={()=>{setOpen(false);onStorageChanged();}} change={recover}
-                inspect={()=>{setOpen(false);void confirmRulesVersion();}} version={WEPRESS_PERSONAL_RULES_VERSION} checked={rulesStatus==='checked-on-device'}/>
+                inspect={openGuide} version={WEPRESS_PERSONAL_RULES_VERSION} checked={guideState==='checked-on-device'}/>
             </div>:blockedLink?<div className="space-y-3">
               <FirebaseFirstUse project={blockedLink.projectId}/>
               <button type="button" className={primaryAction} disabled={isWorking} onClick={createOrConnect}>
@@ -1586,7 +1566,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
             </p>
             <p className="text-xs font-semibold text-slate-700">{rulesStatus==='custom'?'직접 설정한 규칙은 변경하지 않습니다. 해당 프로젝트 관리자에게 확인하세요.':'완료될 때까지 이 창을 열어 두세요.'}</p>
             <button type="button" disabled={!connection||!session.googleCredential||isWorking||!canPrepare||rulesStatus==='custom'}
-              onClick={runStorageCheck}
+              onClick={()=>connection?.status==='READY'&&canCheckRules?openGuide():void runStorageCheck()}
               className="rounded-lg bg-indigo-900 px-4 py-2.5 text-white text-xs font-extrabold disabled:opacity-40">
                 {preparingFirestore?'저장 공간 준비·점검 중…':firestoreCheck==='error'?'다시 시도':connection?.status==='READY'?'학생 승인 보안 규칙 업데이트·점검':'저장 공간 준비 및 연결 확인'}
             </button>
@@ -1644,7 +1624,10 @@ export function TeacherWorkspace({ session, showToast }) {
   const [externalChange,setExternalChange]=useState(false);
   const [area,setArea]=useState('');
   const [rulesWarning,setRulesWarning]=useState(false);
-  const refreshPersonalStorage=()=>{setHealth('checking');setStorageRevision(v=>v+1);};
+  const [rulesHost,setRulesHost]=useState<HTMLDivElement|null>(null);
+  const [record,setRecord]=useState<{project:string;version:number}|null>(null);
+  const [completed,setCompleted]=useState<string|null>(null);
+  const refreshPersonalStorage=()=>{setRecord(null);setCompleted(null);setHealth('checking');setStorageRevision(v=>v+1);};
   useEffect(()=>{
     const changed=(e)=>{if(e.storageArea===localStorage&&(e.key===null||e.key===firebaseConnectionKey(session.userId)))setExternalChange(true);};
     window.addEventListener('storage',changed);
@@ -1657,9 +1640,11 @@ export function TeacherWorkspace({ session, showToast }) {
   return (
     <div className="wp-desk max-w-7xl mx-auto w-full px-3 sm:px-5 py-4">
       {health!=='connected'&&<h1 className="text-xl font-extrabold mb-3">{session.name}의 신문 제작실</h1>}
-      <PersonalNewspapersPanel key={storageRevision} session={session} showToast={showToast} reportHealth={setHealth}
+      <div ref={setRulesHost}/>
+      <PersonalNewspapersPanel reportRecord={setRecord} verifiedProject={completed} key={storageRevision} session={session} showToast={showToast} reportHealth={setHealth}
         area={area} setArea={setArea} rulesWarning={rulesWarning}/>
       <TeacherFirebaseSetup session={session} showToast={showToast} health={health} reportHealth={setHealth}
+        rulesHost={rulesHost} record={record} onVerified={result=>{setRecord(result);setCompleted(result.project);}}
         area={area} reportRules={setRulesWarning} finish={()=>setArea('')} onStorageChanged={refreshPersonalStorage}/>
       {health==='connected'&&area==='usage'&&<FirebaseUsageMonitor ownerSub={session.userId} clientId={GOOGLE_CLIENT_ID}/>} 
     </div>

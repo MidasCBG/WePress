@@ -127,6 +127,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   const [final,setFinal]=useState(false);
   const publicationRequested=pendingPublication||final;
   const [live,setLive]=useState<SharedArticle[]|null>(null);
+  const [feedRetry,setFeedRetry]=useState(0);
   const [feedError,setFeedError]=useState('');
   const [updates,setUpdates]=useState<string[]>([]);
   const [base,setBase]=useState<SharedPreview|null>(null);
@@ -146,9 +147,9 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
       previous=new Map(entries.map(a=>[a.id,a.updatedAtToken]));
       setUpdates(old=>[...new Set([...old,...added])].filter(id=>previous.has(id)));
       setLive(entries.sort((a,b)=>String(b.updatedAtToken).localeCompare(String(a.updatedAtToken),'en',{numeric:true})));
-    },e=>{if(active)setFeedError(e.code==='permission-denied'?'제출 기사 연결에 최신 규칙이 필요해요. 선생님께 Firebase 설정 3단계에서 V14 규칙을 적용해 달라고 알려 주세요.':'제출 기사 연결이 끊겼어요. 인터넷을 확인하고 새로고침해 주세요.');});
+    },e=>{if(active)setFeedError(e.code==='permission-denied'?'제출 기사를 불러올 권한이 없어요. 선생님께 제작실에서 보안 규칙을 확인해 달라고 하세요. 업데이트가 끝나면 잠시 후 다시 연결하세요.':'제출 기사 연결이 끊겼어요. 인터넷을 확인하고 다시 연결해 주세요.');});
     return ()=>{active=false;unsubscribe();};
-  },[ctx,isEditor,codeVerified,accessReady,revoked,published,final,connectionEpoch]);
+  },[ctx,isEditor,codeVerified,accessReady,revoked,published,final,connectionEpoch,feedRetry]);
   const livePreview=React.useMemo(()=>base&&live?{...base,articles:live.map(a=>{
     const authorName=paperMembers.find(c=>c.uid===a.id)?.name.replace(/^[1-9]\d?번 /,'')||base.articles.find(b=>b.id===a.id)?.authorName;
     return {...a,...(authorName?{authorName}:{})};
@@ -582,7 +583,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
       setSaveMessage(final?'기사 제출이 저장되었습니다.':'원고가 개인 저장 공간에 저장되었습니다.');
     }catch(e:any){
       const securityError=appearanceCustomized&&(/permission-denied|missing or insufficient permissions/i.test(e?.code||'')||/permission-denied|missing or insufficient permissions/i.test(e?.message||''));
-      setError(securityError?'기사 글꼴 설정을 저장할 권한이 없습니다. 선생님께 개인 Firebase 설정 → 보안 규칙·저장 확인 → 학생 승인 보안 규칙 업데이트·점검을 부탁하세요. 기기에 작업본을 유지합니다.':e?.message||'저장에 실패했습니다.');
+      setError(securityError?'기사 글꼴 설정을 저장할 권한이 없습니다. 선생님께 제작실에서 [보안 규칙 확인·업데이트]를 부탁하세요. 이 창을 열어 두고 업데이트 후 다시 저장하세요.':e?.message||'저장에 실패했습니다.');
       setAutoRetryPaused(true);
       setSaveMessage('자동저장을 중지했습니다. 연결과 원고 충돌을 확인한 뒤 [임시 저장]을 다시 눌러 주세요.');
     }
@@ -845,7 +846,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
           <div style={{display:workspaceMode==='EDITOR'?'block':'none'}}>
             <section className="min-w-0 space-y-4" aria-label="편집장 화면">
               {isEditor&&desk!=='team'&&editorError&&<p role="alert">{editorError}</p>}
-              {isEditor&&feedError&&<p role="alert" className="wp-warning">{feedError}</p>}
+              {isEditor&&feedError&&<p role="alert" className="wp-warning">{feedError} <button type="button" className="desk-action" disabled={!deviceOnline} onClick={()=>setFeedRetry(n=>n+1)}>제출 기사 다시 연결</button></p>}
           {!revoked&&!final&&!published&&(!isEditor||desk==="team")&&<section className="mt-5 rounded-xl border border-indigo-200 bg-white p-4 space-y-3">
             <h2 className="font-extrabold text-indigo-950">우리 신문사 편집장</h2>
             {assignment?<p className="text-xs text-slate-600">{isEditor?'현재 내가 편집장입니다.':'현재 다른 친구가 편집장을 맡고 있습니다.'}</p>:

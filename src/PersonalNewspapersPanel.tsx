@@ -65,9 +65,9 @@ import {TeacherDeskNav,useDeskAlerts,recommendedTab,readTab,type ClassSummary,ty
 import PersonalClassFolders from './PersonalClassFolders';
 import PaperThumbnail from './PaperThumbnail';
 export default function PersonalNewspapersPanel({
-  session,showToast,reportHealth,area,setArea,rulesWarning,
+  session,showToast,reportHealth,area,setArea,rulesWarning,reportRecord,verifiedProject,
 }:{
-  area:string;setArea:(name:string)=>void;rulesWarning:boolean;
+  area:string;setArea:(name:string)=>void;rulesWarning:boolean;reportRecord?:(r:{project:string;version:number})=>void;verifiedProject?:string|null;
   reportHealth:(health:StorageHealth)=>void;
   session:{
     userId:string;googleCredential?:string;googleEmail?:string;
@@ -470,7 +470,7 @@ export default function PersonalNewspapersPanel({
             </select>
           </label>
           <button type="button" onClick={()=>settings('firebase')} className={'desk-health '+(rulesWarning?'inspect':'')}>
-            {rulesWarning?'보안 규칙 확인':'✓ Firebase 연결됨'}</button>
+            {rulesWarning?'● 규칙 확인 필요':'✓ Firebase 연결됨'}</button>
           <SoundChoice alerts={alerts}/>
         </div>
       </div>
@@ -662,7 +662,7 @@ export default function PersonalNewspapersPanel({
           <p className="text-sm text-slate-600">1인 1신문 수업은 [학생 관리]에서 학생을 승인한 뒤 일괄 생성할 수 있습니다.</p>
         </div>}
         <div hidden={!showing('students')}>
-          <TeacherClassLobby key={selectedFolder} session={session} folder={active} papers={selectedPapers} report={setSummary} visit={studentVisit} refreshPapers={refresh} showToast={showToast}/>
+          <TeacherClassLobby reportRecord={reportRecord} verified={!!link&&verifiedProject===link.projectId} key={selectedFolder} session={session} folder={active} papers={selectedPapers} report={setSummary} visit={studentVisit} refreshPapers={refresh} showToast={showToast}/>
         </div>
       </>}
       {reviewPaper&&<div hidden={!editing}>
