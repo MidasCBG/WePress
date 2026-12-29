@@ -21,11 +21,11 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      # v1.9.0 production. Previous release for rollback: 3121ec08347c56bc33db19d1704ec2c2d0cea4e4.
+      # v1.9.1 production. Previous release for rollback: 8b2a1b63c6a647bd577046ee4ca883161deaa52e.
       - name: Check out the classroom release for the official site
         uses: actions/checkout@v4
         with:
-          ref: 8b2a1b63c6a647bd577046ee4ca883161deaa52e
+          ref: 846e654e3898e884df7e923a00dd27cb466e1525
           path: production-src
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -64,7 +64,7 @@ jobs:
         run: |
           prod="$(node -p "require('./package.json').version")"
           test "$prod" = "$(cat VERSION)"
-          test "$prod" = "1.9.0"
+          test "$prod" = "1.9.1"
           grep -R -F -q "$prod" dist/assets/
           test ! -e dist/test
       - name: Setup Pages
@@ -91,7 +91,7 @@ jobs:
             asset="$(printf '%s' "$html" | grep -oE 'src="/WePress/assets/[^"]+\.js"' | head -n 1 | cut -d '"' -f2 || true)"
             if [[ -n "$asset" ]]; then
               bundle="$(curl -fsSL --retry 2 "https://midascbg.github.io${asset}?verify=$check")" || true
-              if [[ "$bundle" == *"$expected"* && "$bundle" == *"학생 관리로 이동"* && "$bundle" == *"발간·보관"* && "$bundle" == *"지면 잘림 검사"* && "$bundle" == *"desk-code-actions"* && "$bundle" == *"wp-stamp"* && "$bundle" == *"기사 직접 수정"* && "$bundle" == *"색상 팔레트"* && "$bundle" == *"WEPRESS_RULES_V14"* && "$bundle" == *"이 기기에 임시 저장됨"* ]]; then
+              if [[ "$bundle" == *"$expected"* && "$bundle" == *"학생 관리로 이동"* && "$bundle" == *"발간·보관"* && "$bundle" == *"지면 잘림 검사"* && "$bundle" == *"desk-code-actions"* && "$bundle" == *"wp-stamp"* && "$bundle" == *"기사 직접 수정"* && "$bundle" == *"색상 팔레트"* && "$bundle" == *"WEPRESS_RULES_V14"* && "$bundle" == *"이 기기에 임시 저장됨"* && "$bundle" == *"wp-rule-banner"* && "$bundle" == *"보안 규칙 확인·업데이트"* && "$bundle" == *"제출 기사 다시 연결"* ]]; then
                 echo "Verified public WePress v$expected"
                 exit 0
               fi
