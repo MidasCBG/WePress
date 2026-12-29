@@ -15,6 +15,7 @@ export function designForPlacedArticles(design:NewspaperDesign,items:Placement[]
   );
   return {
     ...design,
+    ...(design.edits?{edits:permitted(design.edits)}:{}),
     fonts:permitted(design.fonts),
     media:permitted(design.media),
     faces:permitted(design.faces),

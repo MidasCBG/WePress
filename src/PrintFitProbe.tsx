@@ -31,7 +31,7 @@ export function usePrintFit(input:PrintInput,ready:boolean){
         try{
           await readyForOutput(tile);
           if(tile.clientWidth&&tile.clientHeight)
-            values[id]=measuredOverflow(tile,0)?'overflow':'safe';
+            values[id]=measuredOverflow(tile)?'overflow':'safe';
         }catch{values[id]='error';}
       }));
       if(!stopped&&sequence===run)setResult({input:sample,values});

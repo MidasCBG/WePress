@@ -6,14 +6,14 @@ import { assertPersonalProject, type FirebaseConnection } from './firebaseProvis
 import { connectTeacherFirestore, verifyPersonalFirestoreWrites } from './personalFirestore';
 import {doc,setDoc,serverTimestamp} from 'firebase/firestore';
 
-export const WEPRESS_PERSONAL_RULES_VERSION=13;
+export const WEPRESS_PERSONAL_RULES_VERSION=14;
 export const WEPRESS_PERSONAL_RULES_MARKER='WEPRESS_RULES_V'+WEPRESS_PERSONAL_RULES_VERSION;
 
 export function ownerPinnedRules(uid: string): string {
   if (!/^[A-Za-z0-9:_-]{1,128}$/.test(uid)) throw Error('잘못된 Firebase 사용자 식별자입니다.');
   return `rules_version = '2';
 // WEPRESS_OWNER_UID:${uid}
-// WEPRESS_RULES_V13: adjustable newspaper title divider and previous safeguards
+// WEPRESS_RULES_V14: submitted desk feed, formatted stories and three-part masthead
 service cloud.firestore {
   match /databases/{database}/documents {
     function teacher() {
@@ -379,7 +379,9 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/teachers/${uid}/editorAssignments/$(paperId)).data.editorUid == request.auth.uid;
         }
         function boundedDesign() {
-          return request.resource.data.keys().hasOnly(['editorUid','baseVersion','revision','slots','design','updatedAt'])
+          return request.resource.data.keys().hasOnly(['editorUid','baseVersion','revision','slots','design','updatedAt','stories'])
+            && request.resource.data.get('stories',{}) is map
+            && request.resource.data.get('stories',{}).size() <= 36
             && request.resource.data.keys().hasAll(['editorUid','baseVersion','revision','slots','design','updatedAt'])
             && request.resource.data.editorUid == request.auth.uid
             && request.resource.data.baseVersion is int
@@ -390,7 +392,9 @@ service cloud.firestore {
             && request.resource.data.slots.size() > 0
             && request.resource.data.slots.size() <= 36
             && request.resource.data.design is map
-            && request.resource.data.design.keys().hasOnly(['masthead','fonts','media','faces','ink','proofs','articleStyles','inlineMarks'])
+            && request.resource.data.design.keys().hasOnly(['masthead','fonts','media','faces','ink','proofs','articleStyles','inlineMarks','edits'])
+            && request.resource.data.design.get('edits',{}) is map
+            && request.resource.data.design.get('edits',{}).size() <= 36
             && request.resource.data.design.keys().hasAll(['masthead','fonts'])
             && request.resource.data.design.fonts is map
             && request.resource.data.design.fonts.size() <= 36
@@ -407,7 +411,15 @@ service cloud.firestore {
             && request.resource.data.design.get('inlineMarks',{}) is map
             && request.resource.data.design.get('inlineMarks',{}).size() <= 36
             && request.resource.data.design.masthead is map
-            && request.resource.data.design.masthead.keys().hasOnly(['paperTitle','date','publishers','kicker','tagline','accent','background','align','titleSize','headerHeightPct','logoDataUrl'])
+            && request.resource.data.design.masthead.keys().hasOnly(['paperTitle','date','publishers','kicker','tagline','accent','background','align','titleSize','headerHeightPct','logoDataUrl','rightImage','leftPct','rightPct'])
+            && request.resource.data.design.masthead.get('rightImage','') is string
+            && request.resource.data.design.masthead.get('rightImage','').size() <= 35000
+            && request.resource.data.design.masthead.get('leftPct',20) is int
+            && request.resource.data.design.masthead.get('leftPct',20) >= 8
+            && request.resource.data.design.masthead.get('leftPct',20) <= 35
+            && request.resource.data.design.masthead.get('rightPct',20) is int
+            && request.resource.data.design.masthead.get('rightPct',20) >= 8
+            && request.resource.data.design.masthead.get('rightPct',20) <= 35
             && request.resource.data.design.masthead.get('headerHeightPct',24) is int
             && request.resource.data.design.masthead.get('headerHeightPct',24) >= 15
             && request.resource.data.design.masthead.get('headerHeightPct',24) <= 40
@@ -666,10 +678,15 @@ service cloud.firestore {
           allow delete: if teacher();
         }
         match /articles/{articleId} {
+          // Queries must explicitly filter by submitted. Drafts stay private.
+          allow list: if hasPaperAccess(paperId) && resource.data.submitted == true
+            && get(/databases/$(database)/documents/teachers/${uid}/editorAssignments/$(paperId)).data.editorUid == request.auth.uid;
           function validWriterAppearance() {
             return request.resource.data.get('appearance',null) == null || (
               request.resource.data.appearance is map
-              && request.resource.data.appearance.keys().hasOnly(['fontFamily','fontSizePct','color','textAlign'])
+              && request.resource.data.appearance.keys().hasOnly(['fontFamily','fontSizePct','color','textAlign','sections'])
+              && request.resource.data.appearance.get('sections',{}) is map
+              && request.resource.data.appearance.get('sections',{}).keys().hasOnly(['title','subtitle','content'])
               && request.resource.data.appearance.keys().hasAll(['fontFamily','fontSizePct','color','textAlign'])
               && request.resource.data.appearance.fontFamily in ['serif','sans-serif','monospace']
               && request.resource.data.appearance.fontSizePct in [80,90,100,110,120,130,140]

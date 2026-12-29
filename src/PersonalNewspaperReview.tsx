@@ -1,3 +1,7 @@
+import {CopyEditor} from './CopyEditor';
+import {withEdit} from './lib/storyEdit';
+import {RightImage,PaperProof} from './PaperProof';
+import {cleanCommittedDesign} from './lib/personalEditorWorkspace';
 import React,{useCallback,useEffect,useMemo,useState} from 'react';
 import {flushSync} from 'react-dom';
 import {toJpeg,toPng} from 'html-to-image';
@@ -30,7 +34,7 @@ import {readTeacherLayoutDraft,writeTeacherLayoutDraft,clearTeacherLayoutDraft,
   teacherDraftFilename,type TeacherLayoutDraft,type TeacherDraftIdentity}
   from './lib/classroomRecovery';
 import ClassroomConnectivityBanner from './ClassroomConnectivityBanner';
-import {type EditorAssignment,type EditorCommittedDesign,normalizeSharedView,editingIsActive} from './lib/personalEditorWorkspace';
+import {type EditorAssignment,type EditorCommittedDesign,readEditorView,normalizeSharedView,editingIsActive} from './lib/personalEditorWorkspace';
 import {
   editorialArticle,loadEditorialSnapshot,saveEditorialLayout,publishEditorial,initialLayout,correctEditorialArticle,requestArticleRevision,
   duplicateEditorialArticle,deleteDuplicatedEditorialArticle,
@@ -78,6 +82,10 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const [logoBusy,setLogoBusy]=useState(false);
   const [design,setDesign]=useState<NewspaperDesign|null>(null);
   const [selectedArticle,setSelectedArticle]=useState<string|null>(null);
+  const [preflight,setPreflight]=useState<EditorialSnapshot|null>(null);
+  const [copyId,setCopyId]=useState<string|null>(null);
+  const handoff=React.useRef('');
+  const frozen=data?.status==='REVIEW'||data?.status==='PUBLISHED';
   const [sharing,setSharing]=useState(false);
   const [shareBusy,setShareBusy]=useState(false);
   const [busy,setBusy]=useState(false);
@@ -101,7 +109,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const [editBody,setEditBody]=useState('');
   const [feedbackId,setFeedbackId]=useState<string|null>(null);
   const [feedbackText,setFeedbackText]=useState('');
-  const editable=!!data&&data.status!=='PUBLISHED'&&!busy&&!remoteUpdate;
+  const editable=!!data&&!frozen&&mode==='layout'&&!busy&&!remoteUpdate;
   const history=useEditorialHistory(design?{slots,design}:null,editable);
   const undoLocal=()=>{
     if(!editable)return;
@@ -134,35 +142,11 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         listStudentInvitations(ctx,paper.id),
         getDoc(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paper.id)),
       ]);
-      // Only the first teacher review initializes a student editor workspace.
-      // Respect intentionally disabled sharing and unsaved teacher drafts.
-      let automaticallyShared=false;
-      const localBeforeSetup=teacherDraftIdentity?readTeacherLayoutDraft(teacherDraftIdentity,snapshot.version):null;
-      if(paper.status!=='ARCHIVED'&&snapshot.status!=='PUBLISHED' &&
-        snapshot.articles.some(article=>article.submitted) &&
-        publicDoc.data()?.sharePreview===undefined &&
-        !publicDoc.data()?.editorPreview &&
-        localBeforeSetup?.reason!=='ok'){
-        try{
-          const nextSlots=snapshot.slots.length?snapshot.slots:
-            migrateToSlots(snapshot.items,Math.max(4,snapshot.items.length));
-          // Share only a preview: leave the teacher's saved page version,
-          // unpublished layout, and recovery history untouched.
-          await updateDoc(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paper.id),{
-            sharePreview:true,
-            editorPreview:buildSharedPreview(snapshot.articles,snapshot.items,
-              snapshot.design,nextSlots,snapshot.version),
-            previewUpdatedAt:serverTimestamp()
-          });
-          automaticallyShared=true;
-        }catch(error){
-          setError('편집장 기본 지면 자동 준비 실패: '+
-            (error instanceof Error?error.message:String(error)));
-        }
-      }
+      handoff.current='';setLoadedRequest('');
+      if(snapshot.status==='REVIEW'||snapshot.status==='PUBLISHED')setMode('proof');
       if(teacherDraftIdentity){
         const local=readTeacherLayoutDraft(teacherDraftIdentity,snapshot.version);
-        setRecoverableTeacher(snapshot.status==='PUBLISHED'?null:local.reason==='ok'?local.draft:null);
+        setRecoverableTeacher(['PUBLISHED','REVIEW'].includes(snapshot.status)?null:local.reason==='ok'?local.draft:null);
         setStaleTeacher(local.reason==='outdated'?local.draft:null);
         if(local.reason==='invalid')setTeacherDraftWarning('이 기기에 남은 지면 작업본이 손상되었거나 오래되어 자동 복원할 수 없습니다.');
       }
@@ -170,7 +154,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       setData(snapshot);setItems(snapshot.items);setDesign(snapshot.design);setRemoteUpdate(false);
       setSlots(snapshot.slots);setSlotCount(snapshot.slots.length||Math.max(2,snapshot.items.length));
       setInvitations(invitationList);
-      setSharing(automaticallyShared||publicDoc.data()?.sharePreview===true);
+      setSharing(publicDoc.data()?.sharePreview===true);
       const names:Record<string,string>={};
       if(paper.classFolderId){
         try{
@@ -193,8 +177,12 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const [incoming,setIncoming]=useState<EditorialSnapshot['articles']|null>(null);
   const [mediaReady,setMediaReady]=useState(false);
   const [retryStream,setRetryStream]=useState(0);
+  const published=data?.status==='PUBLISHED';
+  // Keep the proof in memory. On a fresh visit wait for all four server snapshots.
+  const proofLoaded=published&&mediaReady;
   useEffect(()=>{
     let stopped=false;
+    if(proofLoaded)return;
     const stops:Array<()=>void>=[];
     setIncoming(null);setMediaReady(false);
     setPhotos({});setCharts({});setImagePositions({});
@@ -240,9 +228,10 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       );
     }).catch(()=>{if(!stopped)setError('신문사 연결을 확인하세요.');});
     return ()=>{stopped=true;stops.forEach(stop=>stop());};
-  },[connect,paper.id,retryStream]);
+  },[connect,paper.id,retryStream,proofLoaded]);
 
   useEffect(()=>{
+    if(published)return;
     let stops:Array<()=>void>=[];
     let stopped=false;
     void connect().then(ctx=>{
@@ -252,7 +241,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
           setStudentEditor(snapshot.exists()?snapshot.data() as EditorAssignment:null);
         }),
         onSnapshot(doc(ctx.db,'teachers',ctx.uid,'editorViews',paper.id),snapshot=>{
-          setStudentDesign(snapshot.exists()?snapshot.data() as EditorCommittedDesign:null);
+          setStudentDesign(snapshot.exists()?readEditorView(snapshot.data()):null);
         }),
         onSnapshot(doc(ctx.db,'teachers',ctx.uid,'publicationRequests',paper.id),snapshot=>{
           setPublicationRequest(snapshot.exists()?snapshot.data() as {editorUid:string;baseVersion:number;revision:number}:null);
@@ -260,7 +249,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       ];
     }).catch(()=>{});
     return ()=>{stopped=true;stops.forEach(stop=>stop());};
-  },[connect,paper.id]);
+  },[connect,paper.id,published]);
   const applyStudentDesign=async()=>{
     if(!data||!studentDesign||busy||changed||remoteUpdate)return;
     if(!window.confirm('학생 편집장이 마지막으로 저장한 지면을 공식 신문에 적용하시겠습니까?'))return;
@@ -272,7 +261,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       const merged=normalizeSharedView(baseline,studentDesign);
       if(!merged.slots?.length)throw Error('저장된 지면 영역이 없습니다.');
       const updatedSlots=merged.slots.map(s=>({...s,reservedArticleId:null}));
-      const updatedDesign={masthead:merged.masthead,fonts:merged.fonts,media:merged.media||{},
+      const updatedDesign={edits:merged.edits||{},masthead:merged.masthead,fonts:merged.fonts,media:merged.media||{},
         faces:merged.faces||{},ink:merged.ink||{},proofs:merged.proofs||{},
         articleStyles:merged.articleStyles||{},inlineMarks:merged.inlineMarks||{}};
       const ctx=await connect();
@@ -357,23 +346,37 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       return {...old,fonts:{...old.fonts,[id]:size}};
     });
   };
-  const saveLayout=async()=>{
-    if(!data)return;
+  const saveLayout=async(final=false)=>{
+    if(!data||busy||frozen||outputBlocked||(!final&&!changed))return;
+    if(final&&(!items.length||(studentEditor&&!publicationRequest)))return;
+    if(final&&!window.confirm('최종 저장하면 모든 학생에게 읽기 전용 지면이 공유됩니다. 빈 기사 칸은 제외됩니다. 계속할까요?'))return;
     setBusy(true);setError('');
     try{
       const ctx=await connect();
       const cleanDesign=designForPlacedArticles(design||data.design,items);
       if(!slots.length)throw Error('신문 지면 영역 수를 먼저 설정해 주세요.');
-      const version=await saveEditorialLayout(ctx,paper.id,items,data.version,cleanDesign,slots,
-        sharing?buildSharedPreview(data.articles,items,cleanDesign,slots,data.version,reporterNames):undefined);
-      setDesign(cleanDesign);
-      setData({...data,items,slots,design:cleanDesign,status:'EDITING',version});
-      history.reset({slots,design:cleanDesign});
+      const savedSlots=final?slots.filter(s=>s.articleId):slots;
+      const preview=final||sharing?buildSharedPreview(final?data.articles.filter(a=>items.some(i=>i.articleId===a.id)):data.articles,items,cleanDesign,savedSlots,data.version,reporterNames):undefined;
+      if(final){
+        flushSync(()=>setPreflight({...data,items,slots:savedSlots,design:cleanDesign}));
+        const proof=document.getElementById('wp-before-lock');
+        if(!proof)throw Error('인쇄 지면을 확인할 수 없습니다.');
+        await readyForOutput(proof);
+        const report=inspectRenderedNewspaper(proof);
+        if(printOverflowMessage(report))throw Error(printOverflowMessage(report)+' 지면 편집에서 먼저 크기를 조절해 주세요.');
+      }
+      const version=await saveEditorialLayout(ctx,paper.id,items,data.version,cleanDesign,savedSlots,preview,
+        final?{request:publicationRequest,articles:data.articles}:undefined);
+      setDesign(cleanDesign);setSlots(savedSlots);
+      setData({...data,items,slots:savedSlots,design:cleanDesign,status:final?'REVIEW':'EDITING',version});
+      history.reset({slots:savedSlots,design:cleanDesign});
       if(teacherDraftIdentity){clearTeacherLayoutDraft(teacherDraftIdentity);
         setRecoverableTeacher(null);setStaleTeacher(null);setTeacherDraftWarning('');}
-      showToast('신문 지면 배치가 개인 Firestore에 저장되었습니다.','success');
+      setPrintReport(null);
+      if(final){setSharing(true);setCurrentPage(1);switchMode('proof');}
+      showToast(final?'최종 지면을 학생들과 공유했습니다. 잘림을 확인하고 발간을 확정하세요.':'배치를 저장했습니다.','success');
     }catch(e:any){setError(e.message||'저장하지 못했습니다.');}
-    finally{setBusy(false);}
+    finally{setPreflight(null);setBusy(false);}
   };
   const checkProof=async()=>{
     if(outputBlocked||changed||printBusy||busy)return;
@@ -391,8 +394,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     finally{setMeasuringPrint(false);setPrintBusy(false);}
   };
   const publish=async()=>{
-    if(!data)return;
-    if(outputBlocked||changed)return;
+    if(!data||data.status!=='REVIEW'||!printReport||printOverflowMessage(printReport)||outputBlocked||changed)return;
     if(studentEditor&&!publicationRequest){setError('편집장 학생이 저장 및 공유 후 발간 요청을 보내야 합니다.');return;}
     if(studentDesign&&publicationRequest&&studentDesign.baseVersion===data.version){
       setError('편집장 저장본을 공식 신문에 적용한 뒤 최종 지면을 확인하세요.');return;
@@ -402,8 +404,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     try{
       const ctx=await connect();
       await publishEditorial(ctx,paper.id,data.version,{
-        articles:data.articles,request:publicationRequest,
-        preview:sharing?buildSharedPreview(data.articles,items,data.design,slots,data.version,reporterNames):undefined
+        articles:data.articles,request:publicationRequest
       });
       setData({...data,status:'PUBLISHED',version:data.version+1});
       showToast('신문 발간이 완료되었으며 학생 원고 수정이 차단됩니다.','success');
@@ -694,6 +695,23 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     JSON.stringify(slots)!==JSON.stringify(data.slots)||
     JSON.stringify(design)!==JSON.stringify(data.design));
   // Keep edits in progress intact. Apply the latest article list without reloading
+  const awaiting=!!publicationRequest&&!!data&&publicationRequest.baseVersion===data.version&&!frozen;
+  const [loadedRequest,setLoadedRequest]=useState('');
+  const requestKey=publicationRequest?[publicationRequest.editorUid,publicationRequest.baseVersion,publicationRequest.revision].join(':'):'';
+  useEffect(()=>{
+    if(!awaiting||!publicationRequest||!data||!studentDesign||!mediaReady||incoming||busy||changed||remoteUpdate||
+       handoff.current===requestKey||studentDesign.revision!==publicationRequest.revision||
+       studentDesign.baseVersion!==data.version||studentDesign.editorUid!==publicationRequest.editorUid)return;
+    try{
+      const baseline=buildSharedPreview(data.articles,data.items,data.design,data.slots,data.version,reporterNames);
+      const checked=cleanCommittedDesign(baseline,studentDesign.slots,studentDesign.design);
+      handoff.current=requestKey;setLoadedRequest(requestKey);
+      setDesign(checked.design);setSlots(checked.slots);setSlotCount(checked.slots.length);
+      setItems(slotArticles(checked.slots));history.reset(checked);setMode('layout');
+      setSharing(true);setCurrentPage(1);
+    }catch(e:any){setError('발간 요청 지면을 확인할 수 없습니다. '+e.message);}
+  },[data,studentDesign,publicationRequest,awaiting,mediaReady,incoming,busy,changed,remoteUpdate,requestKey]);
+  const waitingForLayout=awaiting&&loadedRequest!==requestKey;
   // the entire roster, layout and every attachment on each reporter autosave.
   useEffect(()=>{
     if(!incoming||!data||busy||changed||editingId||feedbackId||shareBusy||printBusy||driveBusy)return;
@@ -840,19 +858,29 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         <button type="button" disabled={busy||changed} onClick={()=>{if(!mediaReady)setRetryStream(n=>n+1);void refresh();}} className="rounded-lg border px-3 py-2 text-xs font-bold flex items-center gap-1">
           <RefreshCcw className="w-4 h-4"/> 새로고침
         </button>
+        {!frozen&&!studentEditor&&<>
         <button type="button" disabled={!data||!mediaReady||busy||shareBusy||remoteUpdate||changed||!submitted.length||!!incoming}
           onClick={()=>void toggleShare(true)} className="rounded-lg bg-indigo-900 text-white px-3 py-2 text-xs font-bold disabled:opacity-50">
           {shareBusy?'처리 중…':'제출 원고 모둠에 보내기'}
         </button>
         {sharing&&<button type="button" disabled={busy||shareBusy||remoteUpdate||changed}
           onClick={()=>void toggleShare(false)} className="rounded-lg border px-3 py-2 text-xs">공유 종료</button>}
+        </>}
         <button type="button" disabled={busy||driveBusy||printBusy} onClick={back} className="wp-secondary">← 신문사 목록으로</button>
       </div>
     </div>
     <div className="desk-choices">
       {[['articles','기사 검토'],['layout','지면 편집'],['proof',data?.status==='PUBLISHED'?'인쇄·저장':'발간 전 확인']].map(([id,label])=>
-        <button type="button" key={id} aria-pressed={mode===id} onClick={()=>switchMode(id)}>{label}</button>)}
+        <button type="button" key={id} disabled={(frozen&&id!=='proof')||(!!publicationRequest&&id==='articles')} aria-pressed={mode===id} onClick={()=>switchMode(id)}>{label}</button>)}
     </div>
+    {copyId&&design&&submitted.filter(a=>a.id===copyId).map(article=><CopyEditor key={article.id} article={article}
+      design={design} disabled={!editable||!!incoming} close={()=>setCopyId(null)}
+      apply={edit=>{setDesign(withEdit(design,article.id,edit));setCopyId(null);}}/>)}
+    {mode==='layout'&&!frozen&&<div className="wp-new-stories">
+      <strong>{publicationRequest?'편집장 발간 요청 · 교사 최종 검토':studentEditor?'편집장 발간 요청 대기':'교사 편집'}</strong>
+      <button type="button" disabled={!!(waitingForLayout||busy||outputBlocked||!items.length||(studentEditor&&!publicationRequest))}
+        onClick={()=>void saveLayout(true)}>최종 저장 · 학생에게 공유</button>
+    </div>}
     <p role="status" className={'wp-status '+(error?'wp-warning':changed?'wp-warning':'')}>
       {busy?'처리 중…':error?'작업 결과를 확인해 주세요.':remoteUpdate?'최신 자료 확인 필요':changed?'저장하지 않은 지면 변경 사항이 있습니다.':data?'저장된 지면을 표시하고 있습니다.':'지면 불러오는 중…'}
     </p>
@@ -884,7 +912,8 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       </div>
     </div>}
     {mode==='proof'&&<div className="desk-banner">
-      <p>{changed?'지면을 저장한 뒤 잘림을 확인하세요.':'저장한 지면의 제목과 기사가 인쇄할 때 잘리는지 확인하세요.'}</p>
+      <p>{data?.status==='PUBLISHED'?'발간 확정 · 인쇄물에는 도장이 표시되지 않습니다.':!frozen?'지면 편집에서 최종 저장을 눌러 학생에게 공유하세요.':printReport&&!printOverflowMessage(printReport)?'잘림 검사 통과 · 최종 발간을 확정할 수 있어요.':'읽기 전용 · 지면 잘림 검사를 진행하세요.'}</p>
+      {data?.status==='REVIEW'&&<button type="button" className="desk-primary" disabled={outputBlocked||busy||printBusy||!printReport||!!printOverflowMessage(printReport)} onClick={publish}>발간 확정</button>}
       <button type="button" className="desk-action" disabled={!data||outputBlocked||busy||changed||printBusy||!items.length}
         onClick={checkProof}>지면 잘림 검사</button>
     </div>}
@@ -1017,8 +1046,8 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
                 <option value="left">왼쪽</option><option value="center">가운데</option><option value="right">오른쪽</option>
               </select>
             </label>
-            <label className="block text-[11px] font-bold text-slate-700">헤드 제목 크기 · {design.masthead.titleSize}px
-              <input type="range" min="18" max="52" step="1" value={design.masthead.titleSize}
+            <label className="block text-[11px] font-bold text-slate-700">헤드 제목 크기 · {design.masthead.titleSize}pt
+              <input type="range" min="18" max="144" step="1" value={design.masthead.titleSize}
                 disabled={busy||data.status==='PUBLISHED'} className="w-full"
                 onChange={e=>updateMasthead('titleSize',Number(e.target.value))}/>
             </label>
@@ -1047,6 +1076,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
                 className="rounded border bg-white px-2 py-1 text-xs">마크 삭제</button>}
               <p className="text-[11px] text-slate-500">이미지 파일을 작은 PNG 마크로 변환해 제목 왼쪽에 배치합니다.</p>
             </div>
+            <RightImage header={design.masthead} change={v=>updateMasthead('rightImage',v)} disabled={!editable}/>
             <label className="block text-[11px] font-bold text-slate-700">신문 바탕
               <select value={design.masthead.background} className="mt-1 w-full rounded-lg border bg-white p-2 text-xs"
                 disabled={busy||data.status==='PUBLISHED'} onChange={e=>updateMasthead('background',e.target.value)}>
@@ -1117,16 +1147,18 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
             slots={slots} design={design||defaultDesign(data.title)} disabled={!editable}
             onSlotsChange={setSlotPlacement} onDesignChange={setDesign}/>
           </>}
+          {mode==='proof'?<PaperProof input={{data,photos,charts,imagePositions,reporterNames}} stamp={data.status==='PUBLISHED'} page={currentPage}/>:(
           <div className="overflow-auto max-h-[75vh] rounded-lg border border-slate-200 bg-slate-100 p-2"
             aria-label="신문 편집 지면 확대 보기">
             <div style={{zoom:zoom/100}}>
           <PersonalPageCanvas mediaReady={mediaReady&&!incoming} articles={data.articles} slots={slots} page={currentPage}
             photos={photos} charts={charts} imagePositions={imagePositions} reporterNames={reporterNames} design={design||defaultDesign(data.title)} onMediaChange={updateMedia}
-            onMastheadHeightChange={height=>updateMasthead('headerHeightPct',height)}
+            onColumn={updateMasthead} onMastheadHeightChange={height=>updateMasthead('headerHeightPct',height)}
             onChange={setSlotPlacement} selected={selectedArticle} onSelect={setSelectedArticle}
-              disabled={mode!=='layout'||busy||data.status==='PUBLISHED'||remoteUpdate}/>
+              disabled={!editable}/>
             </div>
           </div>
+          )}
         </div>
         <aside className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2 xl:sticky xl:top-4">
           <h5 className="text-sm font-extrabold text-slate-900">제출 기사 보관함</h5>
@@ -1146,6 +1178,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
                 onChange={()=>toggle(article.id)}/>
             </div>
             <p className={mode==='articles'?'whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-800':'text-[11px] line-clamp-3 text-slate-500'}>{article.content}</p>
+            {mode==='layout'&&<button className="desk-action" type="button" disabled={!editable} onClick={()=>setCopyId(article.id)}>기사 직접 수정</button>}
             {slots.some(slot=>slot.articleId===null&&slot.reservedArticleId===article.id)&&
               <button type="button" disabled={busy||data.status==='PUBLISHED'}
                 onClick={()=>setSlotPlacement(restoreReserved(slots,article.id))}
@@ -1154,7 +1187,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
               </button>}
             {photos[article.id]&&<img src={photos[article.id]} alt="" className="w-full max-h-24 object-contain"/>}
             {article.teacherFeedback&&<p className="text-[11px] text-amber-800">{article.teacherFeedback}</p>}
-            {data.status!=='PUBLISHED'&&<div className="flex flex-wrap gap-1">
+            {!frozen&&!publicationRequest&&mode==='articles'&&<div className="flex flex-wrap gap-1">
               <button type="button" disabled={busy||changed} onClick={()=>{
                 setEditingId(article.id);setFeedbackId(null);
                 setEditTitle(article.title);setEditBody(article.content);
@@ -1199,29 +1232,21 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       </div>
       <div className="flex flex-wrap gap-2 items-center border-t pt-3">
         {mode==='articles'&&<button type="button" className="desk-primary" onClick={()=>switchMode('layout')}>지면 편집 →</button>}
-        {mode==='layout'&&<button type="button" className="desk-action" onClick={()=>switchMode('proof')}>발간 전 확인 →</button>}
-        <button type="button" onClick={saveLayout}
-          disabled={busy||!changed||data.status==='PUBLISHED'}
-          className="rounded-lg bg-indigo-800 text-white px-4 py-2 text-xs font-bold disabled:opacity-40">
-          배치 저장
-        </button>
-        {mode==='proof'&&data.status!=='PUBLISHED'&&<button type="button" onClick={publish}
-          disabled={outputBlocked||busy||printBusy||changed||items.length===0||(!!studentEditor&&!publicationRequest)}
-          className="rounded-lg bg-stone-900 text-amber-300 px-4 py-2 text-xs font-bold disabled:opacity-40 flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4"/> 교사 최종 발간
-        </button>}
-        {changed&&<p className="text-xs text-amber-800">배치 변경 사항을 저장해야 발간할 수 있습니다.</p>}
-        {publicationRequest&&data.status!=='PUBLISHED'&&<button type="button" disabled={busy}
+        {!frozen&&<button type="button" onClick={()=>void saveLayout(false)}
+          disabled={outputBlocked||busy||!changed||waitingForLayout}
+          className="desk-action">배치 저장</button>}
+        {changed&&<p className="text-xs text-amber-800">최종 저장하면 읽기 전용 지면을 공유합니다.</p>}
+        {publicationRequest&&!frozen&&<button type="button" disabled={busy}
           onClick={()=>void returnToEditor()}
           className="rounded-lg border border-amber-300 bg-amber-50 text-amber-900 px-3 py-2 text-xs font-bold disabled:opacity-40">
           수정 요청 · 학생 편집 다시 열기
         </button>}
-        {publicationRequest
+        {!frozen&&(publicationRequest
           ?<p role="status" className="text-xs text-emerald-800 font-semibold">편집장 발간 요청 접수 완료 · 학생 편집 잠금 · 교사 최종 검토 중</p>
-          :studentEditor&&<p role="status" className="text-xs text-amber-800">편집장이 저장 및 공유 후 발간 요청을 보내면 최종 발간을 선택할 수 있습니다.</p>}
+          :studentEditor&&<p role="status" className="text-xs text-amber-800">편집장이 저장 및 공유 후 발간 요청을 보내면 최종 발간을 선택할 수 있습니다.</p>)}
 
       </div>
-      <details className="wp-disclosure">
+      {!frozen&&<details className="wp-disclosure">
         <summary>신문사 관리 · 학생 초대 및 편집장</summary>
         <div className="mt-3 space-y-3">
       <p className="text-xs rounded-lg border border-indigo-100 bg-indigo-50 p-3 text-indigo-950">
@@ -1276,7 +1301,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         </div>)}
       </div>
         </div>
-      </details>
+      </details>}
     </>}
     <style>{`${personalPrintableCss}
       @page { size: ${paperSize} portrait; margin: 0; }
@@ -1315,6 +1340,9 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         }
       }
     `}</style>
+    {preflight&&<div id="wp-before-lock" aria-hidden style={{position:'fixed',left:0,top:0,visibility:'hidden',pointerEvents:'none'}}>
+      <PersonalPrintablePage data={preflight} photos={photos} charts={charts} imagePositions={imagePositions} reporterNames={reporterNames}/>
+    </div>}
     {data&&<div id="wepress-personal-print" aria-hidden="true"
       className={'text-stone-950 '+(measuringPrint?'wepress-print-measure':'')+(exportingImage?' wepress-print-export':'')}>
       {printMode==='page'?<PersonalPrintablePage data={data} photos={photos} charts={charts} imagePositions={imagePositions} reporterNames={reporterNames} paperSize={paperSize}/>:<>

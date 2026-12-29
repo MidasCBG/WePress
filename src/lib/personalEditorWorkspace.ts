@@ -1,11 +1,11 @@
 import {applyTypoPatches} from './editorProofs';
 /**
  * Self-governed newspaper editor election and low-frequency committed design.
- * The editor can save *presentation only*. Student content and teacher-owned
+ * The editor saves a page copy with corrections. Original submissions and teacher-owned
  * publication/review records remain completely separate.
  */
 import {
-  doc,runTransaction,serverTimestamp,Timestamp,
+  doc,runTransaction,serverTimestamp,Timestamp,deleteField,
 } from 'firebase/firestore';
 import type {StudentPersonalContext} from './personalStudent';
 import {type NewspaperSlot,validateSlots,slotArticles} from './personalSlots';
@@ -19,7 +19,7 @@ export function editingIsActive(assignment:EditorAssignment|null,now=Date.now())
   return !!assignment?.editingUntil&&assignment.editingUntil.toMillis()>now;
 }
 export type EditorCommittedDesign={
-  editorUid:string;baseVersion:number;revision:number;
+  stories?:SharedPreview['articles'];editorUid:string;baseVersion:number;revision:number;
   slots:NewspaperSlot[];design:NewspaperDesign;updatedAt?:unknown;
 };
 const identifier=(v:string)=>/^[A-Za-z0-9_-]{1,128}$/.test(v);
@@ -60,7 +60,7 @@ export function cleanCommittedDesign(
       ...s,reservedArticleId:null,
     })),
     design:validateDesign({
-      ...design,
+      ...design,edits:Object.fromEntries(Object.entries(design.edits||{}).filter(([id])=>allowed.has(id))),
       fonts:Object.fromEntries(Object.entries(design.fonts)
         .filter(([id])=>allowed.has(id))),
       media:Object.fromEntries(Object.entries(design.media||{})
@@ -123,6 +123,47 @@ export async function beginEditorSession(ctx:StudentPersonalContext):Promise<voi
   });
 }
 
+// Firestore map key order is not stable. Compare the normalized data, and patch
+// individual map fields (including removed overrides). Arrays are atomic.
+type Fields=Record<string,any>;
+function isMap(value:unknown):value is Fields{
+  return !!value&&typeof value==='object'&&!Array.isArray(value);
+}
+function sameContent(a:any,b:any):boolean{
+  if(a===b)return true;
+  if(Array.isArray(a))return Array.isArray(b)&&a.length===b.length&&a.every((v,i)=>sameContent(v,b[i]));
+  if(!isMap(a)||!isMap(b))return false;
+  return Object.keys(a).length===Object.keys(b).length&&
+    Object.keys(a).every(k=>Object.hasOwn(b,k)&&sameContent(a[k],b[k]));
+}
+export function sharedChanges(previous:Fields,next:Fields){
+  const changes:Fields={};
+  function visit(path:string,old:any,value:any){
+    if(old===value)return;
+    if(isMap(old)&&isMap(value)){
+      const keys=new Set([...Object.keys(old),...Object.keys(value)]);
+      if([...keys].every(key=>/^[A-Za-z0-9_-]+$/.test(key))){
+        for(const key of keys)visit(path+'.'+key,Object.hasOwn(old,key)?old[key]:undefined,
+          Object.hasOwn(value,key)?value[key]:undefined);
+        return;
+      }
+    }
+    if(!sameContent(old,value))changes[path]=value===undefined?deleteField():value;
+  }
+  for(const field of ['slots','stories','design','editorUid','baseVersion'])
+    visit(field,previous[field],next[field]);
+  return changes;
+}
+
+/** The UI consumes a list. In Firestore, key stories by ID so a revised
+ * manuscript doesn't upload every other article again. Read old arrays too. */
+export function readEditorView(data:Fields):EditorCommittedDesign{
+  if(!isMap(data.stories))return data as EditorCommittedDesign;
+  const stories=Object.entries(data.stories).flatMap(([id,story])=>
+    isMap(story)&&story.id===id?[story]:[]);
+  return {...(data as EditorCommittedDesign),stories:stories as SharedPreview['articles']};
+}
+
 export async function commitEditorDesign(
   ctx:StudentPersonalContext,base:SharedPreview,slots:NewspaperSlot[],
   design:NewspaperDesign,baseVersion:number,expectedRevision:number
@@ -131,31 +172,41 @@ export async function commitEditorDesign(
      !Number.isInteger(expectedRevision)||expectedRevision<0)
     throw Error('신문 지면 버전이 올바르지 않습니다.');
   const prepared=cleanCommittedDesign(base,slots,design);
+  const ids=new Set(prepared.slots.map(slot=>slot.articleId));
+  const stories=Object.fromEntries(base.articles.filter(a=>ids.has(a.id))
+    .map(a=>[a.id,JSON.parse(JSON.stringify(a))]));
+
+  if(new TextEncoder().encode(JSON.stringify({stories,...prepared})).byteLength>850000)
+    throw Error('공유할 지면이 너무 큽니다. 이미지나 기사 분량을 조정해 주세요.');
   const ref=doc(ctx.db,...designPath(ctx.link.teacherUid,ctx.paperId));
   const assignmentRef=doc(ctx.db,...assignmentPath(ctx.link.teacherUid,ctx.paperId));
   const paperRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'publicPapers',ctx.paperId);
   const next=expectedRevision+1;
-  await runTransaction(ctx.db,async tx=>{
+  return runTransaction(ctx.db,async tx=>{
     const [current,assignment,paper]=await Promise.all([
       tx.get(ref),tx.get(assignmentRef),tx.get(paperRef),
     ]);
     if(!assignment.exists()||assignment.data().editorUid!==ctx.uid)
       throw Error('현재 편집장 권한이 없습니다.');
     if(!paper.exists()||paper.data().status==='PUBLISHED'||
-       paper.data().editorPreview?.baseVersion!==baseVersion||paper.data().sharePreview!==true)
+       (paper.data().layoutVersion??paper.data().editorPreview?.baseVersion??1)!==baseVersion)
       throw Error('교사가 신문을 갱신했습니다. 최신 신문을 불러와 다시 편집해 주세요.');
     const revision=current.exists()?Number(current.data().revision||0):0;
     if(revision!==expectedRevision)
       throw Error('다른 화면에서 지면을 저장했습니다. 새로고침 후 다시 편집해 주세요.');
-    tx.set(ref,{
-      ...prepared,editorUid:ctx.uid,baseVersion,revision:next,
-      updatedAt:serverTimestamp(),
-    });
+    const payload={...prepared,stories,editorUid:ctx.uid,baseVersion};
+    const patch=current.exists()?sharedChanges(current.data(),payload):payload;
+    const changed=Object.keys(patch).length>0;
+    if(changed){
+      const write={...patch,revision:next,updatedAt:serverTimestamp()};
+      if(current.exists())tx.update(ref,write);
+      else tx.set(ref,write);
+    }
     // The completed layout and the end-of-editing notice become visible atomically.
-    tx.update(assignmentRef,{editingUntil:EDITOR_IDLE_TIMESTAMP,
-      updatedAt:serverTimestamp()});
+    if(assignment.data().editingUntil?.toMillis()!==0)
+      tx.update(assignmentRef,{editingUntil:EDITOR_IDLE_TIMESTAMP,updatedAt:serverTimestamp()});
+    return changed?next:revision;
   });
-  return next;
 }
 
 /**
@@ -183,7 +234,7 @@ export async function requestStudentPublication(
        !view.exists()||view.data().editorUid!==ctx.uid)
       throw Error('마지막 지면을 저장한 편집장만 발간을 요청할 수 있습니다.');
     if(!paper.exists()||paper.data().status==='PUBLISHED'||
-       paper.data().editorPreview?.baseVersion!==baseVersion||
+       (paper.data().layoutVersion??paper.data().editorPreview?.baseVersion??1)!==baseVersion||
        view.data().baseVersion!==baseVersion||
        view.data().revision!==revision)
       throw Error('공유된 지면 버전이 변경됐습니다. 다시 확인해 주세요.');
@@ -191,9 +242,8 @@ export async function requestStudentPublication(
       editorUid:ctx.uid,baseVersion,revision,
       requestedAt:serverTimestamp()
     });
-    tx.update(assignmentRef,{
-      editingUntil:EDITOR_IDLE_TIMESTAMP,updatedAt:serverTimestamp()
-    });
+    if(assignment.data().editingUntil?.toMillis()!==0)
+      tx.update(assignmentRef,{editingUntil:EDITOR_IDLE_TIMESTAMP,updatedAt:serverTimestamp()});
   });
 }
 
@@ -202,7 +252,7 @@ export function normalizeSharedView(preview:SharedPreview,view:EditorCommittedDe
   if(!view||view.baseVersion!==preview.baseVersion)return preview;
   try{
     const {slots,design}=cleanCommittedDesign(preview,view.slots,view.design);
-    return {...preview,masthead:design.masthead,fonts:design.fonts,media:design.media||{},
+    return {...preview,edits:design.edits||{},masthead:design.masthead,fonts:design.fonts,media:design.media||{},
       faces:design.faces||{},ink:design.ink||{},proofs:design.proofs||{},articleStyles:design.articleStyles||{},inlineMarks:design.inlineMarks||{},
       articles:preview.articles,items:slotArticles(slots),
       slots:slots.map(({slotId,articleId,x,y,width,height,page})=>({

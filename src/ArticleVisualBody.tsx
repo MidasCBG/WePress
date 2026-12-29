@@ -1,3 +1,5 @@
+import {styledText} from './StoryFormatting';
+import {inkStyle,type Span} from './lib/articleAppearance';
 import React from 'react';
 import {
   defaultImagePosition,paragraphs,type ArticleImagePosition,type ArticleImagePositionMap
@@ -5,21 +7,45 @@ import {
 import type {MediaPlacement} from './lib/personalDesign';
 import {articleTextRuns,type ArticleInlineMark} from './lib/articleInlineFormatting';
 
+function placeCaret(node:HTMLElement,offset:number){
+  const walker=document.createTreeWalker(node,NodeFilter.SHOW_TEXT);
+  let part=walker.nextNode();
+  while(part){const size=part.textContent?.length||0;
+    if(offset<=size){window.getSelection()?.collapse(part,offset);return;}
+    offset-=size;part=walker.nextNode();
+  }
+  window.getSelection()?.collapse(node,node.childNodes.length);
+}
 /** A plain-text paragraph edited in place. All text remains in the legacy
  * article.content field: no HTML is stored, and image locations stay in their
  * existing stable paragraph-anchor records. */
-function EditableArticleParagraph({value,index,onEdit,onSplit,onMerge,onCaret}:{
-  value:string;index:number;
+function EditableArticleParagraph({value,index,offsetStart,spans,onEdit,onSplit,onMerge,onCaret}:{
+  value:string;index:number;offsetStart:number;spans:Span[];
   onEdit:(index:number,text:string)=>void;
   onSplit:(index:number,offset:number)=>void;
   onMerge:(index:number)=>void;
   onCaret:(index:number)=>void;
 }){
   const ref=React.useRef<HTMLParagraphElement|null>(null);
+  const composing=React.useRef(false);
+  const [composition,setComposition]=React.useState(0);
+  const key=JSON.stringify(spans);
   React.useLayoutEffect(()=>{
-    const node=ref.current;
-    if(node&&node.textContent!==value)node.textContent=value;
-  },[value]);
+    const node=ref.current;if(!node||composing.current)return;
+    if(node.textContent===value&&!spans.length&&!node.querySelector('span'))return;
+    const focused=document.activeElement===node,caret=focused?offset():0;
+    const nodes:Node[]=[];let pos=0;
+    for(const span of spans){
+      const start=Math.max(0,span.start-offsetStart),end=Math.min(value.length,span.end-offsetStart);
+      if(end<=start)continue;
+      if(pos<start)nodes.push(document.createTextNode(value.slice(pos,start)));
+      const el=document.createElement('span');el.textContent=value.slice(start,end);
+      Object.assign(el.style,inkStyle(span));nodes.push(el);pos=end;
+    }
+    if(pos<value.length)nodes.push(document.createTextNode(value.slice(pos)));
+    node.replaceChildren(...nodes);
+    if(focused)placeCaret(node,caret);
+  },[value,key,offsetStart,composition]);
   const offset=()=>{
     const node=ref.current;const selection=window.getSelection();
     if(!node||!selection||!selection.rangeCount||!node.contains(selection.anchorNode))return 0;
@@ -31,14 +57,17 @@ function EditableArticleParagraph({value,index,onEdit,onSplit,onMerge,onCaret}:{
     role="textbox" aria-multiline="true" aria-label={'기사 본문 '+(index+1)+'번째 문단'}
     data-article-paragraph={index}
     spellCheck={true}
+    onCompositionStart={()=>{composing.current=true;}}
+    onCompositionEnd={()=>{composing.current=false;setComposition(n=>n+1);}}
     onFocus={()=>onCaret(index)}
     onClick={()=>onCaret(index)}
     onKeyUp={()=>onCaret(index)}
     onInput={event=>{onCaret(index);onEdit(index,event.currentTarget.textContent||'');}}
     onKeyDown={event=>{
-      if(event.key==='Enter'&&!event.shiftKey){
+      if(event.nativeEvent.isComposing)return;
+      if(event.key==='Enter'){
         event.preventDefault();onSplit(index,offset());
-      }else if(event.key==='Backspace'&&index>0&&offset()===0){
+      }else if(event.key==='Backspace'&&index>0&&window.getSelection()?.isCollapsed&&offset()===0){
         event.preventDefault();onMerge(index);
       }
     }}
@@ -57,7 +86,7 @@ function EditableArticleParagraph({value,index,onEdit,onSplit,onMerge,onCaret}:{
 }
 export type ArticleVisual={key:string;src:string;title:string};
 export type ArticleVisualsProps={
-  body:string;visuals:ArticleVisual[];inlineMarks?:ArticleInlineMark[];
+  body:string;visuals:ArticleVisual[];inlineMarks?:ArticleInlineMark[];spans?:Span[];
   positions?:ArticleImagePositionMap;
   widthStyles?:Record<string,MediaPlacement>;
   editable?:boolean;
@@ -79,7 +108,7 @@ export type ArticleVisualsProps={
  * No automatic image rearrangement is performed when the article box resizes.
  */
 export default function ArticleVisualBody({
-  body,visuals,inlineMarks=[],positions={},widthStyles={},editable=false,allowWidthEdit=false,onPositionChange,onWidthChange,onStyleChange,onBodyChange,onCaretParagraph,simpleEditingControls=false,compact=false,printMode=false,printMaxHeight='18mm'
+  body,visuals,inlineMarks=[],spans=[],positions={},widthStyles={},editable=false,allowWidthEdit=false,onPositionChange,onWidthChange,onStyleChange,onBodyChange,onCaretParagraph,simpleEditingControls=false,compact=false,printMode=false,printMaxHeight='18mm'
 }:ArticleVisualsProps){
   const renderText=(from:number,to:number)=>articleTextRuns(body,inlineMarks,from,to).map(run=>
     run.style?<span key={run.start} style={{
@@ -88,7 +117,7 @@ export default function ArticleVisualBody({
       textDecoration:run.style.underline?'underline':undefined,
       fontFamily:run.style.fontFace||undefined,
       fontSize:run.style.sizePct?run.style.sizePct+'%':undefined
-    }}>{run.text}</span>:<React.Fragment key={run.start}>{run.text}</React.Fragment>
+    }}>{styledText(run.text,spans,run.start)}</span>:<React.Fragment key={run.start}>{styledText(run.text,spans,run.start)}</React.Fragment>
   );
   const [dragged,setDragged]=React.useState<string|null>(null);
   const [cutKey,setCutKey]=React.useState<string|null>(null);
@@ -178,7 +207,7 @@ export default function ArticleVisualBody({
       onDragEnd={()=>setDragged(null)}
       className={(printMode?'border-0 bg-transparent my-0 ':'my-2 rounded border border-stone-300 bg-white/85 ')+ 'overflow-hidden '+(editable?'cursor-grab':'')}
       style={row?{clear:'both',width:'100%',margin:printMode?'0':undefined,padding:printMode?'0':gap+'px',boxSizing:'border-box'}:{
-        float:side,width:Math.min(95,width)+'%',
+        float:side,width:Math.min(100,width)+'%',
         margin:printMode?'0':side==='left'?gap+'px '+gap+'px '+gap+'px 0':gap+'px 0 '+gap+'px '+gap+'px',
         boxSizing:'border-box'
       }}>
@@ -286,12 +315,7 @@ export default function ArticleVisualBody({
       const node=document.querySelector<HTMLElement>('[data-article-paragraph="'+index+'"]');
       if(!node)return;
       node.focus();
-      const selection=window.getSelection();
-      const range=document.createRange();
-      const first=node.firstChild;
-      if(first&&first.nodeType===Node.TEXT_NODE)range.setStart(first,Math.min(at,first.textContent?.length||0));
-      else range.selectNodeContents(node);
-      range.collapse(true);selection?.removeAllRanges();selection?.addRange(range);
+      placeCaret(node,at);
     });
   };
   const splitParagraph=(index:number,offset:number)=>{
@@ -332,7 +356,7 @@ export default function ArticleVisualBody({
       </div>}
       {images.map(imageCard)}
       {at<parts.length&&(editable&&onBodyChange
-        ? <EditableArticleParagraph key={'edit-'+at} index={at} value={parts[at]||''}
+        ? <EditableArticleParagraph key={'edit-'+at} index={at} offsetStart={starts[at]} spans={spans} value={parts[at]||''}
             onEdit={editParagraph} onSplit={splitParagraph} onMerge={mergeParagraph}
             onCaret={index=>onCaretParagraph?.(index)}/>
         : <p className="whitespace-pre-wrap break-words min-h-[1em]">{parts[at]?renderText(starts[at],starts[at]+parts[at].length):'\u00a0'}</p>)}

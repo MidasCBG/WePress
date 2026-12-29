@@ -3,7 +3,9 @@ import React,{useEffect,useMemo,useState} from 'react';
 import type {StudentPersonalContext} from './lib/personalStudent';
 import type {ArticleChart} from './lib/personalArticleCharts';
 import type {ArticleImagePosition} from './lib/articleImagePositions';
-import {applyTypoPatches,createTypoPatch} from './lib/editorProofs';
+import {CopyEditor} from './CopyEditor';
+import {withEdit} from './lib/storyEdit';
+import {RightImage} from './PaperProof';
 import {sendEditorRevisionRequest} from './lib/editorRevisionRequests';
 import type {EditorialArticle} from './lib/personalEditorial';
 import type {SharedPreview} from './lib/personalSharedPreview';
@@ -37,7 +39,8 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
   const [selected,setSelected]=useState<string|null>(null);
   const [currentPage,setCurrentPage]=useState(1);
   const [zoom,setZoom]=useState(100);
-  const [proofText,setProofText]=useState('');
+  const [editingStory,editStory]=useState<string|null>(null);
+  const [localSaved,setLocalSaved]=useState(false);
   const [requestTarget,setRequestTarget]=useState<string|null>(null);
   const [requestMessage,setRequestMessage]=useState('');
   const [busy,setBusy]=useState(false);
@@ -80,10 +83,10 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
     if(started)return; // Never overwrite unsaved student changes.
     if(!current){setSlots([]);setDesign(null);return;}
     setSlots((current.slots||[]).map(slot=>({...slot,reservedArticleId:null})));
-    setDesign({masthead:current.masthead,fonts:current.fonts,media:current.media||{},
+    setDesign({edits:current.edits||{},masthead:current.masthead,fonts:current.fonts,media:current.media||{},
       faces:current.faces||{},ink:current.ink||{},proofs:current.proofs||{},articleStyles:current.articleStyles||{},inlineMarks:current.inlineMarks||{}});
     history.reset({slots:(current.slots||[]).map(slot=>({...slot,reservedArticleId:null})),
-      design:{masthead:current.masthead,fonts:current.fonts,media:current.media||{},
+      design:{edits:current.edits||{},masthead:current.masthead,fonts:current.fonts,media:current.media||{},
         faces:current.faces||{},ink:current.ink||{},proofs:current.proofs||{},
         articleStyles:current.articleStyles||{},inlineMarks:current.inlineMarks||{}}});
     setDirty(false);
@@ -95,11 +98,12 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
 
   // Autosave only on this device. No network requests while editing.
   useEffect(()=>{
+    setLocalSaved(false);
     if(!started||!dirty||!design||!baseVersion)return;
     const id=window.setTimeout(()=>{
       if(!writeEditorDraft(draftIdentity,baseVersion,committedRevision,slots,design))
         setDraftWarning('기기 임시 저장 공간이 부족합니다. 이미지를 줄이거나 작업을 마치고 [저장 및 공유]를 눌러 주세요.');
-      else setDraftWarning('');
+      else {setDraftWarning('');setLocalSaved(true);}
     },500);
     return ()=>window.clearTimeout(id);
   },[started,dirty,design,slots,draftIdentity,baseVersion,committedRevision]);
@@ -137,7 +141,7 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
   };
 
   const articles=useMemo<EditorialArticle[]>(()=>(preview?.articles||[]).map(a=>({
-    ...a,authorUid:a.id,submitted:true,updatedAtToken:null
+    ...a,authorUid:a.id,submitted:true,updatedAtToken:a.updatedAtToken??null
   })),[preview]);
   const reporterNames=useMemo(()=>Object.fromEntries((preview?.articles||[]).map(a=>
     [a.id,a.authorName||classmates?.find(student=>student.uid===a.id)?.name||'']
@@ -179,26 +183,7 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
     setDesign(old=>old?{...old,ink:{...(old.ink||{}),[articleId]:ink}}:old);
     setDirty(true);
   };
-  const proofArticle=()=>{
-    if(!started||disabled||!design||!selected)return;
-    const article=articles.find(a=>a.id===selected);
-    if(!article)return;
-    try{
-      const previous=applyTypoPatches(article.content,design.proofs?.[selected]||[]);
-      const patch=createTypoPatch(previous,proofText);
-      const updated=[...(design.proofs?.[selected]||[]),patch];
-      applyTypoPatches(article.content,updated);
-      setDesign(old=>old?{...old,proofs:{...(old.proofs||{}),[selected]:updated}}:old);
-      setDirty(true);
-      setNotice('짧은 오타 수정만 임시 적용했습니다. 문장 축약이나 이미지 위치 변경은 기자에게 수정 요청하세요.');
-    }catch(e:any){setError(e?.message||'이 변경은 오타 수정 범위를 벗어났습니다.');}
-  };
-  useEffect(()=>{
-    const article=articles.find(a=>a.id===selected);
-    if(!article){setProofText('');return;}
-    try{setProofText(applyTypoPatches(article.content,design?.proofs?.[article.id]||[]));}
-    catch{setProofText(article.content);}
-  },[selected,design?.proofs,preview?.baseVersion]);
+
   const changeFont=(articleId:string,size:number)=>{
     if(!started||disabled)return;
     setDesign(old=>old?{...old,fonts:{...old.fonts,[articleId]:size}}:old);
@@ -215,12 +200,13 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
       await beginEditorSession(ctx);
       setEditingBase({version:baseVersion,revision:committedRevision});
       setStarted(true);
-      setNotice('편집 중입니다. 변경한 내용은 [저장 및 공유]를 누르기 전까지 다른 친구들에게 보이지 않습니다.');
+      setNotice('편집을 시작했어요. 변경 내용은 이 기기에 자동으로 보관됩니다.');
     }catch(e:any){setError(e?.message||'신문 편집을 시작하지 못했습니다.');}
     finally{setBusy(false);}
   };
   const save=async()=>{
     if(!preparedPreview||!design||!started||disabled||busy)return false;
+    if(!mediaReady&&articles.length){setError('사진과 그래프를 모두 불러온 뒤 저장해 주세요.');return false;}
     if(!navigator.onLine){
       writeEditorDraft(draftIdentity,baseVersion,committedRevision,slots,design);
       setError('기기의 인터넷 연결이 끊겼습니다. 지면은 이 기기에 임시 보관되며, 연결 복원 후 [저장 및 공유]를 다시 눌러야 합니다.');
@@ -229,13 +215,13 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
     setBusy(true);setError('');setNotice('');
     try{
       if(outdated)throw Error('다른 화면에서 지면이 바뀌었습니다. 최신 지면을 확인하세요.');
-      await commitEditorDesign(ctx,preparedPreview,slots,design,baseVersion,committedRevision);
+      const savedRevision=await commitEditorDesign(ctx,preparedPreview,slots,design,baseVersion,committedRevision);
       setStarted(false);setDirty(false);
       history.reset({slots,design});
       clearEditorDraft(draftIdentity);setRecoverable(null);setDraftWarning('');
-      setNotice('신문 지면 전체를 저장하고 친구들에게 공유했습니다.');
+      setNotice(savedRevision===committedRevision?'이미 공유한 지면과 같아 편집만 마쳤어요.':'지면을 공유했어요. 계속하려면 편집 시작하기를 누르세요.');
       return true;
-    }catch(e:any){setError(e?.code==='permission-denied'||/permission/i.test(e?.message||'')?'서식 저장 권한을 확인할 수 없습니다. 선생님께 개인 Firebase 설정의 학생 승인 보안 규칙·저장 확인을 다시 실행해 최신 V13 보안 규칙을 확인해 달라고 요청하세요. 작업본은 이 기기에 유지됩니다.':e?.message||'신문 디자인을 저장하지 못했습니다. 변경 내용을 유지한 채 다시 확인해 주세요.');return false;}
+    }catch(e:any){setError(e?.code==='permission-denied'||/permission/i.test(e?.message||'')?'서식 저장 권한을 확인할 수 없습니다. 선생님께 개인 Firebase 설정의 학생 승인 보안 규칙·저장 확인을 다시 실행해 최신 V14 보안 규칙을 확인해 달라고 요청하세요. 작업본은 이 기기에 유지됩니다.':e?.message||'신문 디자인을 저장하지 못했습니다. 변경 내용을 유지한 채 다시 확인해 주세요.');return false;}
     finally{setBusy(false);}
   };
   const returnToMyArticle=async()=>{
@@ -264,7 +250,12 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
       setError('내가 마지막으로 저장 및 공유한 지면이 있어야 발간 요청이 가능합니다.');
       return;
     }
-    if(!window.confirm('신문을 선생님께 발간 요청할까요? 요청 후에는 학생의 기사·지면 편집이 잠깁니다.'))return;
+        const missing=articles.filter(a=>!committed.slots.some(s=>s.articleId===a.id));
+    if(!committed.slots.some(s=>s.articleId)){setError('한 편 이상 배치하고 저장해 주세요.');return;}
+    if(committed.stories?.some(s=>s.updatedAtToken!==articles.find(a=>a.id===s.id)?.updatedAtToken)){
+      setError('저장 후 기사가 변경됐어요. 다시 편집을 시작하고 확인 후 저장 및 공유해 주세요.');return;
+    }
+    if(!window.confirm((missing.length?'지면에 넣지 않은 기사가 '+missing.length+'편 있습니다. ':'')+'선생님께 발간 요청할까요? 요청하면 새 기사 제출과 학생 편집이 잠깁니다.'))return;
     setBusy(true);setError('');setNotice('');
     try{
       await requestStudentPublication(ctx,committed.baseVersion,committed.revision);
@@ -307,23 +298,21 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
       if(key==='z'&&!event.shiftKey){event.preventDefault();undoLocal();}
       else if(key==='y'||(key==='z'&&event.shiftKey)){event.preventDefault();redoLocal();}
     }}>
+    {editingStory&&design&&articles.filter(a=>a.id===editingStory).map(article=>
+      <CopyEditor key={article.id} article={article} design={design} disabled={!canEdit}
+        close={()=>editStory(null)} apply={edit=>{setDesign(withEdit(design,article.id,edit));editStory(null);setDirty(true);setNotice('지면에 적용했어요.');}}/>)}
     {reading&&articles.filter(a=>a.id===reading).map(a=>
       <ManuscriptReader key={a.id} article={a} onClose={()=>setReading(null)}
         photo={photos[a.id]} extras={charts[a.id]||[]} positions={imagePositions[a.id]||[]}/>)}
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <div><span className="wp-role">학생 편집장</span><h2 className="font-bold text-lg text-indigo-950">신문 디자인</h2></div>
-      {onReturnToArticle&&<button type="button" disabled={disabled||busy||publicationRequested}
-        onClick={()=>void returnToMyArticle()}
-        className="rounded-lg border border-indigo-300 bg-indigo-50 text-indigo-950 px-4 py-2 text-sm font-bold disabled:opacity-40">
-        저장하고 내 기사 수정
-      </button>}
-      {!started?
+    <div className="wp-editor-actions flex flex-wrap items-center justify-between gap-2">
+      <h2 className="font-bold text-lg text-indigo-950">지면 편집</h2>
+      {!started&&!publicationRequested?
         <button type="button" disabled={disabled||busy||!preparedPreview?.baseVersion||publicationRequested}
           onClick={()=>void start()} className="rounded-lg bg-indigo-900 text-white px-4 py-2 text-sm font-bold disabled:opacity-40">
-          편집 시작
-        </button>:
+          편집 시작하기
+        </button>:started&&
         <button type="button" disabled={disabled||busy||!design||!slots.length}
-          onClick={()=>void save()} className="rounded-lg bg-emerald-700 text-white px-4 py-2 text-sm font-bold disabled:opacity-40">
+          onClick={()=>void save()} className="wp-save-share rounded-lg bg-emerald-700 text-white px-4 py-2 text-sm font-bold disabled:opacity-40">
           {busy?'저장 중…':'저장 및 공유'}
         </button>}
       {!started&&committed?.editorUid===ctx.uid&&committed?.baseVersion===baseVersion&&
@@ -337,15 +326,15 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
       </span>}
     </div>
     <p className="text-xs text-indigo-950">
-      {started?'기사 제목을 선택해 배치하세요. 모서리를 끌어 크기를 조절한 뒤 [저장 및 공유]를 누르세요.':
-        '편집 시작 → 저장 및 공유 → 선생님께 발간 요청 순으로 진행하세요. 친구들은 마지막 저장본을 봅니다.'}
+      {started?'기사 제목을 끌어 배치하세요. 친구들에게 보여 주거나 발간을 요청할 때 [저장 및 공유]를 누르세요.':
+        publicationRequested?'선생님의 최종 저장 후 확인할 수 있습니다.':'편집 시작하기 → 저장 및 공유 → 선생님께 발간 요청 순으로 진행하세요.'}
       {outdated&&!busy&&<span role="alert" className="block text-rose-800">다른 화면에서 지면이 변경됐어요. 최신 지면을 확인하세요.</span>}
     </p>
-    <p className="text-xs leading-relaxed text-slate-600">이 기기의 임시 지면은 마지막 수정 후 최대 7일간 복원할 수 있어요. 수업이 끝나기 전에 <strong>저장 및 공유</strong>를 누르세요. 저장한 지면과 제출된 기사는 7일 뒤에도 남아요.</p>
-    {!preparedPreview?.baseVersion&&<p className="text-xs text-amber-900">편집장 권한은 등록돼 있습니다. 교사가 신문 지면을 한 번 공유하면 [편집 시작]을 눌러 바로 편집할 수 있습니다.</p>}
+    <details className="text-xs leading-relaxed text-slate-600"><summary>작업본 보관 안내 · 이 기기에서 7일</summary>이 기기의 임시 지면은 마지막 수정 후 최대 7일간 복원할 수 있어요. 수업이 끝나기 전에 <strong>저장 및 공유</strong>를 누르세요. 저장한 지면과 제출된 기사는 7일 뒤에도 남아요.</details>
+    {!preparedPreview?.baseVersion&&<p role="status">신문사 정보를 불러오는 중입니다.</p>}
     {error&&<p role="alert" className="text-sm text-rose-900">{error}</p>}
-    <p role="status" className={'wp-status '+(dirty?'wp-warning':'')}>
-      {busy?'처리 중…':error?'작업 결과를 확인해 주세요.':notice|| (dirty?'저장하지 않은 변경 사항이 있습니다.':started?'편집 중 · 저장 및 공유로 확정하세요.':'저장된 지면을 표시합니다.')}
+    <p role="status" className="wp-status">
+      {busy?'처리 중…':error?'작업 결과를 확인해 주세요.':dirty?(draftWarning?'이 기기에 보관하지 못했어요.':localSaved?'이 기기에 임시 저장됨 · 아직 공유하지 않았어요.':'이 기기에 임시 저장 중…'):notice||'저장된 지면을 표시합니다.'}
     </p>
     <ClassroomConnectivityBanner label="학생 편집장 작업실"/>
     {recoverable&&<div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2">
@@ -360,9 +349,9 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
     </div>}
     {draftWarning&&<p role="alert" className="text-xs text-amber-900">{draftWarning}</p>}
 
-    {design&&preparedPreview?.slots?.length?<div className="grid grid-cols-1 xl:grid-cols-[190px_minmax(0,1fr)_180px] gap-3 items-start">
+    {design&&preparedPreview?.slots?.length?<div className="wp-studio">
       <aside className="rounded-xl bg-white border p-3 space-y-3">
-        <h3 className="text-xs font-extrabold">왼쪽 · 디자인 도구</h3>
+        <h3 className="text-sm font-extrabold">신문 헤드</h3>
         {([
           ['paperTitle','신문 제목',80],['kicker','머리글',100],
           ['tagline','소개 문구',140],['publishers','발간자',160]
@@ -376,8 +365,8 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
             onChange={e=>changeHeader('date',e.target.value)}
             className="w-full border rounded p-2 mt-1 text-xs"/>
         </label>
-        <label className="block text-xs font-bold">신문 제목 크기 {design.masthead.titleSize}px
-          <input type="range" min="18" max="52" value={design.masthead.titleSize}
+        <label className="block text-xs font-bold">신문 제목 크기 {design.masthead.titleSize}pt
+          <input type="range" min="18" max="144" value={design.masthead.titleSize}
             disabled={!started||busy||disabled} onChange={e=>changeHeader('titleSize',Number(e.target.value))}
             className="w-full"/>
         </label>
@@ -408,6 +397,7 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
         {design.masthead.logoDataUrl&&<button type="button" disabled={!started||busy||disabled}
           onClick={()=>changeHeader('logoDataUrl','')}
           className="border rounded px-2 py-1 text-xs">신문 마크 삭제</button>}
+        <RightImage header={design.masthead} change={v=>changeHeader('rightImage',v)} disabled={!canEdit}/>
         {selected&&slots.some(s=>s.articleId===selected)&&<label className="block text-xs font-bold">
           선택 기사 인쇄 글자 크기 {design.fonts[selected]||11}pt
           <input type="range" min="8" max="18" value={design.fonts[selected]||11}
@@ -415,7 +405,7 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
             className="w-full"/>
         </label>}
         {selected&&slots.some(s=>s.articleId===selected)&&<div className="rounded-lg border bg-white p-3 space-y-2">
-          <h3 className="font-bold text-xs">선택 기사 서식·오타 수정</h3>
+          <h3 className="font-bold text-xs">선택 기사 본문 서식</h3>
           <div className="grid grid-cols-2 gap-2">
             <label className="text-xs">글꼴
               <select value={design.faces?.[selected]||'sans-serif'}
@@ -443,16 +433,7 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
               </select>
             </label>
           </div>
-          <label className="block text-xs">오타·문장부호만 고치기
-            <textarea rows={5} value={proofText} disabled={!started||busy||disabled}
-              onChange={e=>setProofText(e.target.value)}
-              className="mt-1 block w-full border rounded p-2 text-xs"/>
-          </label>
-          <button type="button" disabled={!started||busy||disabled}
-            onClick={proofArticle} className="rounded bg-indigo-900 text-white px-3 py-2 text-xs font-bold disabled:opacity-40">
-            오타 수정 적용
-          </button>
-          <p className="text-[11px] text-slate-600">내용을 줄이거나 문단·이미지 위치를 바꾸려면 기자에게 수정 요청해야 합니다.</p>
+          <button type="button" disabled={!canEdit} className="desk-primary" onClick={()=>editStory(selected)}>기사 직접 수정</button>
         </div>}
       </aside>
       <div className="min-w-0">
@@ -471,6 +452,7 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
           canUndo={history.canUndo} canRedo={history.canRedo} disabled={!canEdit}
           selectedTitle={articles.find(a=>a.id===selected)?.title}
           formatting={selected?design.articleStyles?.[selected]:undefined} onFormat={changeArticleStyle}/>
+        <details className="wp-disclosure"><summary>구절 서식 · 기사 칸 정밀 조절</summary>
         <ArticleInlineFormattingPanel
           article={articles.find(a=>a.id===selected)||null}
           marks={selected?design.inlineMarks?.[selected]:undefined}
@@ -484,27 +466,31 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
         <NewspaperObjectInspector selected={selected} selectedTitle={articles.find(a=>a.id===selected)?.title}
           slots={slots} design={design} disabled={!canEdit}
           onSlotsChange={changeSlots} onDesignChange={next=>{setDesign(next);setDirty(true);}}/>
+        </details>
         <div className="max-h-[75vh] overflow-auto rounded-lg border border-slate-200 bg-slate-100 p-2"
           aria-label="편집장 신문 지면 확대 보기">
           <div style={{zoom:zoom/100}}>
         <PersonalPageCanvas articles={articles} reporterNames={reporterNames} mediaReady={mediaReady} slots={slots} photos={photos} charts={charts} imagePositions={imagePositions} design={design} page={currentPage} onMediaChange={changeMedia}
-          onMastheadHeightChange={height=>changeHeader('headerHeightPct',height)}
+          onColumn={changeHeader} onMastheadHeightChange={height=>changeHeader('headerHeightPct',height)}
           selected={selected} onSelect={setSelected} onChange={changeSlots}
           disabled={!started||busy||disabled}/>
           </div>
         </div>
       </div>
       <aside className="bg-white border rounded-xl p-3 space-y-3">
-        <h3 className="text-xs font-extrabold">제출 기사</h3>
+        <h3 className="text-xs font-extrabold">제출 기사 {articles.length}편</h3>
         <p className="text-[11px] text-slate-500">원문은 끝까지 읽을 수 있어요. 인쇄할 때는 지면 칸에 맞게 배치하세요.</p>
         {articles.map(article=><div key={article.id} className="border rounded-lg p-2 space-y-1"
           draggable={started&&!disabled} onDragStart={e=>e.dataTransfer.setData('application/x-wepress-article',article.id)}>
+          <p className="text-xs text-indigo-800">{reporterNames[article.id]||'학생'} 기자 · {slots.some(s=>s.articleId===article.id)?'배치됨':'미배치'}</p>
           <p className="font-bold text-xs">{article.title}</p>
           <p className="text-[11px] text-slate-500 line-clamp-2">{article.content.slice(0,140)}</p>
           <p className="text-[11px] text-slate-700">{mediaReady?
             '사진 '+(Number(!!photos[article.id])+(charts[article.id]||[]).filter(v=>v.id==='photo-2').length)+'장 · 설문 그래프 '+(charts[article.id]||[]).filter(v=>v.id!=='photo-2').length+'개':'첨부 확인 중'}</p>
           <button type="button" className="my-1 block w-full rounded-lg bg-indigo-50 px-2 py-2 text-xs font-bold text-indigo-900 hover:bg-indigo-100"
             onClick={()=>setReading(article.id)}>원문 전체 보기 · {article.content.length.toLocaleString()}자</button>
+          <button type="button" disabled={!canEdit} className="desk-action" onClick={()=>editStory(article.id)}>기사 직접 수정</button>
+          {design.edits?.[article.id]&&<p className="text-xs text-amber-800">{design.edits[article.id].source===article.updatedAtToken?'지면 수정본 적용 중':'재제출된 원문을 표시 중입니다. 다시 확인하세요.'}</p>}
           <button type="button" disabled={!started||busy||disabled}
             onClick={()=>toggle(article.id)}
             className="rounded border px-2 py-1 text-xs disabled:opacity-40">

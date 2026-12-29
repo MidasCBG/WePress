@@ -2,6 +2,7 @@ import React,{useCallback,useEffect,useRef,useState} from 'react';
 import { BookOpen, Download, LogIn, RefreshCcw, Save, Upload } from 'lucide-react';
 import {NewsroomProgress} from './NewsroomProgress';
 import {collection,doc,onSnapshot,query,where,documentId} from 'firebase/firestore';
+import {mediaSubscriptions} from './lib/newsroomMedia';
 import {classSurveyFolder} from './lib/studentClassSurveys';
 import {requestEditorTransfer,answerEditorTransfer,type EditorTransferRequest} from './lib/editorTransferRequests';
 import {articleRevisionToken} from './lib/personalStudent';
@@ -15,7 +16,7 @@ import StudentClassSurveys from './StudentClassSurveys';
 import {confirmStudentNewspaperCode,matchesInvitedClass} from './lib/personalJoinCode';
 import InvitedStudentSharedPreview from './InvitedStudentSharedPreview';
 import InvitedStudentEditor from './InvitedStudentEditor';
-import {electSelfAsEditor,editingIsActive,normalizeSharedView,type EditorAssignment,type EditorCommittedDesign} from './lib/personalEditorWorkspace';
+import {electSelfAsEditor,editingIsActive,readEditorView,normalizeSharedView,type EditorAssignment,type EditorCommittedDesign} from './lib/personalEditorWorkspace';
 import type {SharedPreview} from './lib/personalSharedPreview';
 import {compressArticlePhoto,getMyArticlePhoto} from './lib/personalPhotos';
 import {changeAttachment,SECOND_PHOTO,surveyImage,listMyArticleCharts,type ArticleChart} from './lib/personalArticleCharts';
@@ -23,7 +24,11 @@ import type {ArticleImagePosition} from './lib/articleImagePositions';
 import {loadMyImagePositions,saveMyImagePositions,mapPositions,
   defaultImagePosition} from './lib/articleImagePositions';
 import ArticleVisualBody from './ArticleVisualBody';
-import {articleFonts,articleColors,articleSizes,articleAlignments,defaultArticleAppearance,normalizeArticleAppearance,articleAppearanceStyle,type ArticleAppearance} from './lib/articleAppearance';
+import {defaultArticleAppearance,normalizeArticleAppearance,sectionStyle,rebaseText,type ArticleAppearance} from './lib/articleAppearance';
+import {bodySelection,startSelection,StoryFormatting,styledText} from './StoryFormatting';
+import {defaultDesign} from './lib/personalDesign';
+import {editorialArticle} from './lib/personalEditorial';
+import {type SharedArticle} from './lib/personalSharedPreview';
 import ClassroomConnectivityBanner from './ClassroomConnectivityBanner';
 import {watchMyEditorRevision,resolveMyEditorRevision,type EditorRevisionRequest} from './lib/editorRevisionRequests';
 import {watchMyArticleUnlock,watchArticleUnlockRequests,requestArticleUnlock,approveArticleUnlock,type ArticleUnlockRequest} from './lib/articleUnlockRequests';
@@ -35,6 +40,13 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   const [appearance,setAppearance]=useState<ArticleAppearance>({...defaultArticleAppearance});
   const [appearanceCustomized,setAppearanceCustomized]=useState(false);
   const [content,setContent]=useState('');
+  const [selection,select]=useState(startSelection);
+  const inputSelection=(part:'title'|'subtitle',el:HTMLInputElement)=>select({part,start:el.selectionStart||0,end:el.selectionEnd||0});
+  const selectBody=()=>{const s=bodySelection(content);if(s)select(s);};
+  const updateText=(part:'title'|'subtitle'|'content',value:string)=>{
+    setAppearance(style=>rebaseText(style,part,{title,subtitle,content}[part],value));
+    ({title:setTitle,subtitle:setSubtitle,content:setContent})[part](value);markDirty();
+  };
   const [submitted,setSubmitted]=useState(false);
   const [hasSubmittedOnce,setHasSubmittedOnce]=useState(false);
   const [teacherFeedback,setTeacherFeedback]=useState('');
@@ -50,7 +62,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   const [codeError,setCodeError]=useState('');
   const [codeFailures,setCodeFailures]=useState(0);
   const [published,setPublished]=useState(false);
-  const [publicationRequested,setPublicationRequested]=useState(false);
+  const [pendingPublication,setPublicationRequested]=useState(false);
   // Confirmed revocation and missing paper are separate from network errors.
   const [accessRevoked,setAccessRevoked]=useState(false);
   const [paperMissing,setPaperMissing]=useState(false);
@@ -92,9 +104,6 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   const [pendingUnlocks,setPendingUnlocks]=useState<ArticleUnlockRequest[]>([]);
   const [unlockReason,setUnlockReason]=useState('');
   const [unlockBusy,setUnlockBusy]=useState(false);
-  const [allCharts,setAllCharts]=useState<Record<string,ArticleChart[]>>({});
-  const [allPhotos,setAllPhotos]=useState<Record<string,string>>({});
-  const [allImagePositions,setAllImagePositions]=useState<Record<string,ArticleImagePosition[]>>({});
   const [sharedPreview,setSharedPreview]=useState<SharedPreview|null>(null);
   const [assignment,setAssignment]=useState<EditorAssignment|null>(null);
   const [committedView,setCommittedView]=useState<EditorCommittedDesign|null>(null);
@@ -113,54 +122,85 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   const [currentTime,setCurrentTime]=useState(Date.now());
   const isEditor=!!ctx&&assignment?.editorUid===ctx.uid;
   const attaching=photoBusy||imagePositionBusy;
-  const [loadedMedia,setLoadedMedia]=useState('');
   const paperMembers=React.useMemo(()=>classmates.filter(c=>c.paperId===ctx?.paperId),[classmates,ctx?.paperId]);
-  const [mediaWarning,setMediaWarning]=useState('');
+  const [desk,setDesk]=useState<'layout'|'team'|'survey'>('layout');
+  const [final,setFinal]=useState(false);
+  const publicationRequested=pendingPublication||final;
+  const [live,setLive]=useState<SharedArticle[]|null>(null);
+  const [feedError,setFeedError]=useState('');
+  const [updates,setUpdates]=useState<string[]>([]);
+  const [base,setBase]=useState<SharedPreview|null>(null);
+  useEffect(()=>{
+    setLive(null);setUpdates([]);setFeedError('');
+    if(!ctx||!isEditor||!codeVerified||!accessReady||revoked||published||final)return;
+    let active=true;
+    let previous=new Map<string,string|null|undefined>();
+    const source=query(collection(ctx.db,'teachers',ctx.link.teacherUid,'newspapers',ctx.paperId,'articles'),where('submitted','==',true));
+    const unsubscribe=onSnapshot(source,{includeMetadataChanges:true},snap=>{
+      if(!active||snap.metadata.fromCache||snap.metadata.hasPendingWrites)return;
+      const entries=snap.docs.map(d=>{
+        const {id,title,subtitle,content,appearance,updatedAtToken}=editorialArticle(d);
+        return {id,title,subtitle,content,updatedAtToken,...(appearance?{appearance}:{})};
+      });
+      const added=entries.filter(a=>a.id!==ctx.uid&&(!previous.has(a.id)||previous.get(a.id)!==a.updatedAtToken)).map(a=>a.id);
+      previous=new Map(entries.map(a=>[a.id,a.updatedAtToken]));
+      setUpdates(old=>[...new Set([...old,...added])].filter(id=>previous.has(id)));
+      setLive(entries.sort((a,b)=>String(b.updatedAtToken).localeCompare(String(a.updatedAtToken),'en',{numeric:true})));
+    },e=>{if(active)setFeedError(e.code==='permission-denied'?'제출 기사 연결에 최신 규칙이 필요해요. 선생님께 Firebase 설정 3단계에서 V14 규칙을 적용해 달라고 알려 주세요.':'제출 기사 연결이 끊겼어요. 인터넷을 확인하고 새로고침해 주세요.');});
+    return ()=>{active=false;unsubscribe();};
+  },[ctx,isEditor,codeVerified,accessReady,revoked,published,final,connectionEpoch]);
+  const livePreview=React.useMemo(()=>base&&live?{...base,articles:live.map(a=>{
+    const authorName=paperMembers.find(c=>c.uid===a.id)?.name.replace(/^[1-9]\d?번 /,'')||base.articles.find(b=>b.id===a.id)?.authorName;
+    return {...a,...(authorName?{authorName}:{})};
+  })}:base,[base,live,paperMembers]);
+  const sharingView=React.useMemo(()=>{
+    if(!base||final||published)return sharedPreview;
+    const saved=committedView?.stories;
+    if(!saved&&!sharedPreview)return null;
+    try{
+      const articles=saved?saved.filter(a=>a&&typeof a.title==='string'&&typeof a.subtitle==='string'&&typeof a.content==='string'&&typeof a.id==='string')
+        .map(a=>({id:a.id,title:a.title,subtitle:a.subtitle,content:a.content,authorName:typeof a.authorName==='string'?a.authorName:'',
+          updatedAtToken:a.updatedAtToken??null,...(a.appearance?{appearance:normalizeArticleAppearance(a.appearance)}:{})})):base.articles;
+      if(committedView?.baseVersion!==base.baseVersion)return sharedPreview;
+      return normalizeSharedView({...base,articles},committedView);
+    }catch{return sharedPreview;}
+  },[base,sharedPreview,committedView,final,published]);
+  const panelPreview=isEditor&&!final&&!published?livePreview:sharingView;
+  useEffect(()=>{if(published||final||publicationRequested)setWorkspaceMode('EDITOR');},[published,final,publicationRequested]);
   const mediaIds=workspaceMode==='EDITOR'&&accessReady&&codeVerified&&!revoked
-    ?JSON.stringify(sharedPreview?.articles.map(article=>article.id).sort()||[]):'[]';
+    ?JSON.stringify(panelPreview?.articles.map(article=>article.id).sort()||[]):'[]';
+  const mediaPool=useRef<ReturnType<typeof mediaSubscriptions>|null>(null);
+  const activeIds=useRef('[]');
+  const [media,setMedia]=useState({photos:{} as Record<string,string>,charts:{} as Record<string,ArticleChart[]>,
+    positions:{} as Record<string,ArticleImagePosition[]>,readyIds:'',failed:false});
+  const {photos:allPhotos,charts:allCharts,positions:allImagePositions,readyIds:loadedMedia}=media;
+  const mediaWarning=media.failed?'사진이나 설문을 불러오지 못했어요. 인터넷 연결을 확인하고 다시 시도하세요.':'';
   useEffect(()=>{
-    setLoadedMedia('');
-    setAllCharts({});setAllPhotos({});setAllImagePositions({});setMediaWarning('');
-    const ids:string[]=JSON.parse(mediaIds);
-    if(!ctx||!ids.length)return;
-    const stops:Array<()=>void>=[];
-    const received=new Set<string>();
-    let disposed=false;
-    const failed=()=>!disposed&&setMediaWarning('사진이나 설문을 불러오지 못했어요. 연결을 확인한 뒤 지면을 다시 열어 주세요.');
+    setMedia({photos:{},charts:{},positions:{},readyIds:'',failed:false});
+    if(!ctx)return;
     const root=['teachers',ctx.link.teacherUid,'newspapers',ctx.paperId] as const;
-    for(let i=0;i<ids.length;i+=30){
-      const batch=ids.slice(i,i+30);
-      const watch=<T,>(path:string,extract:(d:Record<string,any>)=>T,
-        set:React.Dispatch<React.SetStateAction<Record<string,T>>>)=>
-        onSnapshot(query(collection(ctx.db,...root,path),where(documentId(),'in',batch)),{includeMetadataChanges:true},snap=>{
-          if(disposed)return;
-          if(snap.metadata.fromCache||snap.metadata.hasPendingWrites){
-            received.delete(path+'-'+i);
-            setLoadedMedia('');
-            return;
-          }
-          received.add(path+'-'+i);
-          if(received.size===3*Math.ceil(ids.length/30))setLoadedMedia(mediaIds);
-          const latest=Object.fromEntries(snap.docs.map(d=>[d.id,extract(d.data())]));
-          set(old=>{
-            const next={...old};
-            batch.forEach(key=>delete next[key]);
-            return {...next,...latest};
-          });
-        },failed);
-      stops.push(watch('articleImages',d=>d.dataUrl||'',setAllPhotos),
-        watch('articleCharts',d=>Array.isArray(d.charts)?d.charts:[],setAllCharts),
-        watch('articleMedia',d=>Array.isArray(d.items)?d.items:[],setAllImagePositions));
-    }
-    return ()=>{disposed=true;stops.forEach(stop=>stop());};
-  },[ctx,mediaIds,connectionEpoch]);
+    const pool=mediaSubscriptions((path,batch,receive,fail)=>
+      onSnapshot(query(collection(ctx.db,...root,path),where(documentId(),'in',batch)),{includeMetadataChanges:true},snap=>{
+        if(snap.metadata.fromCache||snap.metadata.hasPendingWrites){receive(null);return;}
+        receive(new Map(snap.docs.map(d=>{
+          const item=d.data();
+          return [d.id,path==='articleImages'?item.dataUrl||'':path==='articleCharts'?(Array.isArray(item.charts)?item.charts:[]):(Array.isArray(item.items)?item.items:[])];
+        })));
+      },fail),(data,ready,failed)=>setMedia({...data,readyIds:ready?activeIds.current:'',failed}));
+    mediaPool.current=pool;
+    return ()=>{pool.close();mediaPool.current=null;};
+  },[ctx,connectionEpoch]);
   useEffect(()=>{
-    if(!ctx||!accessReady||revoked)return;
+    activeIds.current=mediaIds;
+    mediaPool.current?.update(JSON.parse(mediaIds),published);
+  },[ctx,mediaIds,published,connectionEpoch]);
+  useEffect(()=>{
+    if(!ctx||!accessReady||final||published||revoked)return;
     return watchMyEditorRevision(ctx,setEditorRevision,
       e=>setEditorError('편집장 수정 요청 동기화 실패: '+e.message));
-  },[ctx?.uid,ctx?.paperId,ctx?.link.teacherUid,accessReady,revoked]);
+  },[ctx?.uid,ctx?.paperId,ctx?.link.teacherUid,accessReady,final,published,revoked]);
   useEffect(()=>{
-    if(!ctx?.classroom||!isEditor||!accessReady||revoked||!codeVerified){setClassmates([]);return;}
+    if(!ctx?.classroom||!isEditor||!accessReady||final||published||revoked||!codeVerified){setClassmates([]);return;}
     const folderId=classSurveyFolder(ctx);
     return onSnapshot(collection(ctx.db,'teachers',ctx.link.teacherUid,'classLobbies',folderId,'students'),
       snap=>setClassmates(snap.docs.map(entry=>({
@@ -168,9 +208,9 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
         paperId:String(entry.data().assignedNewspaperId||''),
         status:String(entry.data().status||'')
       }))),error=>setEditorError('신문사 친구 목록을 불러오지 못했습니다: '+error.message));
-  },[ctx,isEditor,accessReady,revoked,codeVerified]);
+  },[ctx,isEditor,accessReady,final,published,revoked,codeVerified]);
   useEffect(()=>{
-    if(!ctx||!accessReady||revoked)return;
+    if(!ctx||!accessReady||final||published||revoked)return;
     const ref=doc(ctx.db,'teachers',ctx.link.teacherUid,'editorTransferRequests',ctx.paperId);
     return onSnapshot(ref,snap=>{
       const value=snap.exists()?snap.data() as EditorTransferRequest:null;
@@ -186,17 +226,17 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
         }
       }
     },error=>setEditorError('편집장 권한 요청 확인 실패: '+error.message));
-  },[ctx?.uid,ctx?.paperId,ctx?.link.teacherUid,accessReady,revoked]);
+  },[ctx?.uid,ctx?.paperId,ctx?.link.teacherUid,accessReady,final,published,revoked]);
   useEffect(()=>{
-    if(!ctx||!accessReady||revoked)return;
+    if(!ctx||!accessReady||final||published||revoked)return;
     return watchMyArticleUnlock(ctx,setUnlockRequest,
       e=>setEditorError('기사 수정 허가 상태 동기화 실패: '+e.message));
-  },[ctx?.uid,ctx?.paperId,ctx?.link.teacherUid,accessReady,revoked]);
+  },[ctx?.uid,ctx?.paperId,ctx?.link.teacherUid,accessReady,final,published,revoked]);
   useEffect(()=>{
-    if(!ctx||!isEditor||!accessReady||revoked)return;
+    if(!ctx||!isEditor||!accessReady||final||published||revoked)return;
     return watchArticleUnlockRequests(ctx,setPendingUnlocks,
       e=>setEditorError('기자 수정 요청 목록 확인 실패: '+e.message));
-  },[ctx?.uid,ctx?.paperId,ctx?.link.teacherUid,assignment?.editorUid,accessReady,revoked]);
+  },[ctx?.uid,ctx?.paperId,ctx?.link.teacherUid,assignment?.editorUid,accessReady,final,published,revoked]);
   useEffect(()=>{
     if(!hydrated||!ctx||published||publicationRequested)return;
     if(unlockRequest?.status==='APPROVED'){
@@ -217,6 +257,8 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
           getMyPersonalArticle(result),getMyArticlePhoto(result),loadMyImagePositions(result),listMyArticleCharts(result)
         ]);
         if(disposed)return;
+        setBase(null);setPublished(false);setFinal(false);setPublicationRequested(false);
+        setAssignment(null);setCommittedView(null);setSharedPreview(null);
         setCtx(result);
         setCodeVerified(Boolean(classroomSession));setEnteredCode('');
         setEnteredGrade('');setEnteredClass('');setSchoolConfirmed(false);
@@ -251,13 +293,6 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
     if(!ctx)return;
     const paperRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'publicPapers',ctx.paperId);
     const accessRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'studentAccess',ctx.uid);
-    const articleRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'newspapers',ctx.paperId,'articles',ctx.uid);
-    const assignmentRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'editorAssignments',ctx.paperId);
-    const publicationRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'publicationRequests',ctx.paperId);
-    const viewRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'editorViews',ctx.paperId);
-    const unsubscribePublication=onSnapshot(publicationRef,snapshot=>{
-      setPublicationRequested(snapshot.exists());
-    },e=>setEditorError('발간 요청 확인 실패: '+e.message));
     const unsubscribePaper=onSnapshot(paperRef,{includeMetadataChanges:true},snapshot=>{
       // Cached empty snapshots on a disconnected Chromebook do not prove deletion.
       if(snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites)return;
@@ -265,8 +300,11 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
       if(!snapshot.exists()){setPaperMissing(true);return;}
       setPaperMissing(false);
       setPublished(snapshot.data().status==='PUBLISHED');
-      setSharedPreview(snapshot.data().sharePreview===true
-        ?(snapshot.data().editorPreview||null) as SharedPreview:null);
+      const data=snapshot.data();
+      setFinal(data.status==='REVIEW');
+      const snapshotPreview=data.sharePreview===true?data.editorPreview as SharedPreview:null;
+      setSharedPreview(snapshotPreview||null);
+      setBase(snapshotPreview?{...snapshotPreview,baseVersion:data.layoutVersion??snapshotPreview.baseVersion}:{...defaultDesign(String(data.title||'우리 반 신문')),items:[],articles:[],baseVersion:data.layoutVersion||1});
     },e=>{
       setPaperSyncError('신문 정보를 서버에서 확인하지 못했습니다. 연결을 점검한 뒤 다시 확인하세요. '+(e?.message||''));
     });
@@ -288,6 +326,19 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
       setAccessReady(false);
       setAccessSyncError('학생 접속 권한을 서버에서 확인하지 못했습니다. 연결 복원 후 다시 확인하세요. '+(e?.message||''));
     });
+    return ()=>{unsubscribePaper();unsubscribeAccess();};
+  },[ctx,connectionEpoch]);
+  // Keep access revocation and the final stamp live, but close all editing feeds.
+  const lockedEdition=published||final;
+  useEffect(()=>{
+    if(!ctx||!base||!accessReady||lockedEdition||revoked)return;
+    const articleRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'newspapers',ctx.paperId,'articles',ctx.uid);
+    const assignmentRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'editorAssignments',ctx.paperId);
+    const publicationRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'publicationRequests',ctx.paperId);
+    const viewRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'editorViews',ctx.paperId);
+    const unsubscribePublication=onSnapshot(publicationRef,snapshot=>{
+      setPublicationRequested(snapshot.exists());
+    },e=>setEditorError('발간 요청 확인 실패: '+e.message));
     const unsubscribeArticle=onSnapshot(articleRef,{includeMetadataChanges:true},snapshot=>{
       // Never replace a server-confirmed article with an older local cache snapshot.
       if(snapshot.metadata.hasPendingWrites||snapshot.metadata.fromCache)return;
@@ -311,10 +362,10 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
       setAssignment(snapshot.exists()?snapshot.data() as EditorAssignment:null);
     },()=>setAssignment(null));
     const unsubscribeView=onSnapshot(viewRef,snapshot=>{
-      setCommittedView(snapshot.exists()?snapshot.data() as EditorCommittedDesign:null);
+      setCommittedView(snapshot.exists()?readEditorView(snapshot.data()):null);
     },()=>setCommittedView(null));
-    return ()=>{unsubscribePublication();unsubscribePaper();unsubscribeAccess();unsubscribeArticle();unsubscribeAssignment();unsubscribeView();};
-  },[ctx,connectionEpoch]);
+    return ()=>{unsubscribePublication();unsubscribeArticle();unsubscribeAssignment();unsubscribeView();};
+  },[ctx,connectionEpoch,!!base,accessReady,lockedEdition,revoked]);
   useEffect(()=>{
     const offline=()=>setDeviceOnline(false);
     const online=()=>{setDeviceOnline(true);setConnectionEpoch(value=>value+1);};
@@ -333,7 +384,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   },[]);
   const accessExpired=accessExpiresAt!==null&&currentTime>=accessExpiresAt;
   const accessBlocked=revoked||accessExpired;
-  const sharingView=sharedPreview?normalizeSharedView(sharedPreview,committedView):null;
+
   const editing=editingIsActive(assignment,currentTime);
   const nominate=async()=>{
     if(!ctx||!accessReady||accessBlocked||!submitted||editorBusy)return;
@@ -365,7 +416,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
     }catch(e:any){setEditorError(e?.message||'요청 응답에 실패했습니다.');}
     finally{setEditorBusy(false);}
   };
-  const changeAppearance=(patch:Partial<ArticleAppearance>)=>{setAppearance(p=>({...p,...patch}));setAppearanceCustomized(true);markDirty();};
+
   const markDirty=()=>{
     dirtyRef.current=true;
     setDirty(true);
@@ -526,7 +577,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
       }
       if(final){
         setWorkspaceMode('EDITOR');
-        setEditorNotice('기사 제출 완료 · 사진 '+photoCount+'장, 설문 그래프 '+graphs.length+'개를 저장했어요.');
+        setDesk('layout');setEditorNotice('기사 제출 완료 · 사진 '+photoCount+'장, 설문 그래프 '+graphs.length+'개를 저장했어요.');
       }
       setSaveMessage(final?'기사 제출이 저장되었습니다.':'원고가 개인 저장 공간에 저장되었습니다.');
     }catch(e:any){
@@ -580,7 +631,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
                   <option value="">반 선택</option>{Array.from({length:99},(_,n)=>n+1).map(n=><option key={n} value={n}>{n}반</option>)}
                 </select>
               </label>
-            </div>
+          </div>
           </div>:<p role="alert" className="text-xs text-amber-900">이전 시험 신문사는 학급 정보가 없어 새 입장 방식을 사용할 수 없습니다. 선생님께 새 신문사 초대를 요청하세요.</p>}
           <label className="block text-sm font-bold text-slate-800">신문사 코드 (4자리)
             <input inputMode="numeric" autoComplete="off" pattern="[0-9]{4}"
@@ -603,9 +654,9 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
           </p>}
           <NewsroomProgress submitted={submitted} requested={publicationRequested} published={published}
             isEditor={isEditor} editing={editing} revising={submitted&&!reporterLocked}
-            shared={sharedPreview?.articles.some(a=>a.id===ctx.uid&&a.content===content&&a.title===title.trim()&&a.subtitle===subtitle.trim())}/>
+            shared={sharingView?.articles.some(a=>a.id===ctx.uid&&a.content===content&&a.title===title.trim()&&a.subtitle===subtitle.trim())}/>
           {attaching&&<p role="status" className="wp-status">첨부 자료를 저장하고 있어요. 끝나면 기사를 제출할 수 있어요.</p>}
-          {mediaWarning&&<p role="alert" className="wp-status wp-warning">{mediaWarning}</p>}
+          {mediaWarning&&<p role="alert" className="wp-status wp-warning">{mediaWarning} <button type="button" className="desk-action" onClick={()=>setConnectionEpoch(n=>n+1)}>다시 시도</button></p>}
           {(published||revoked)&&<p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 font-bold">
             {revoked?'교사가 이 계정의 접속 권한을 종료했거나 이용 기한이 만료되었습니다.':'신문이 최종 발간되어 기사 수정이 종료되었습니다.'}
           </p>}
@@ -627,18 +678,28 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
           </div>}
           <div className="flex flex-wrap gap-2 rounded-xl bg-indigo-50 border border-indigo-200 p-2" role="group" aria-label="기사 작성과 편집 작업 화면 전환">
             <button type="button" onClick={()=>{if(isEditor&&reporterLocked){void editorReturnRef.current?.();}else if(!reporterLocked)setWorkspaceMode('REPORTER');}}
-              disabled={(reporterLocked&&!isEditor)||editorBusy||attaching||publicationRequested||published}
+              disabled={(reporterLocked&&!isEditor)||editorBusy||attaching||publicationRequested||published||final}
               title={reporterLocked?(isEditor?'지면을 저장하고 내 기사 수정으로 돌아가기':'제출한 기사는 편집장의 수정 허가 후 다시 열립니다.'):'내 기사 작성'}
               aria-pressed={workspaceMode==='REPORTER'}
               className={'rounded-lg px-4 py-2 text-sm font-extrabold '+(reporterLocked&&!isEditor?'bg-slate-200 text-slate-500 cursor-not-allowed':workspaceMode==='REPORTER'?'bg-indigo-900 text-white':'bg-white text-indigo-900')}>
               <BookOpen className="w-4 h-4 inline mr-1"/> 내 기사 작성
             </button>
-            <button type="button" disabled={attaching} onClick={()=>setWorkspaceMode('EDITOR')}
-              aria-pressed={workspaceMode==='EDITOR'}
-              className={'rounded-lg px-4 py-2 text-sm font-extrabold '+(workspaceMode==='EDITOR'?'bg-indigo-900 text-white':'bg-white text-indigo-900')}>
-              {isEditor?'신문사 편집장':'편집 작업 확인'} {isEditor?'· 내가 편집장':''}
+            <button type="button" disabled={attaching} onClick={()=>{setWorkspaceMode('EDITOR');setDesk('layout');setUpdates([]);}}
+              aria-pressed={workspaceMode==='EDITOR'&&(!isEditor||desk==='layout')}
+              className={'rounded-lg px-4 py-2 text-sm font-extrabold '+(isEditor&&updates.length?'wp-notify ':'' )+(workspaceMode==='EDITOR'&&(!isEditor||desk==='layout')?'bg-indigo-900 text-white':'bg-white text-indigo-900')}>
+              {final||published?'최종 신문':isEditor?'지면 편집 · 제출 기사 '+(live?.length||0)+(updates.length?' (새 기사 '+updates.length+')':''):'편집 작업 확인'}
             </button>
+              {isEditor&&!final&&!published&&<>
+              <span className="wp-role self-center order-first">신문사 편집장</span>
+              <button type="button" className={'desk-action '+(pendingUnlocks.some(a=>a.status==='PENDING')?'wp-notify':'')} aria-pressed={workspaceMode==='EDITOR'&&desk==='team'}
+                onClick={()=>{setWorkspaceMode('EDITOR');setDesk('team');}}>기자 관리 · 수정 허가 {pendingUnlocks.filter(a=>a.status==='PENDING').length}</button>
+              <button type="button" className="desk-action" aria-pressed={workspaceMode==='EDITOR'&&desk==='survey'} onClick={()=>{setWorkspaceMode('EDITOR');setDesk('survey');}}>설문</button>
+            </>}
           </div>
+          {isEditor&&!published&&!final&&!!updates.length&&<div className="wp-new-stories" role="status">
+            <span>새로 제출한 기사 {updates.length}건 · {live?.filter(a=>updates.includes(a.id)).map(a=>a.title).slice(0,2).join(' · ')}</span>
+            <button type="button" onClick={()=>{setWorkspaceMode('EDITOR');setDesk('layout');setUpdates([]);}}>기사 확인 →</button>
+          </div>}
           <div style={{display:workspaceMode==='REPORTER'?'grid':'none'}}
             className="grid-cols-1 md:grid-cols-[minmax(250px,31%)_minmax(0,1fr)] xl:grid-cols-[minmax(290px,350px)_minmax(0,1fr)] gap-4 items-start">
             <aside className="min-w-0 space-y-3" aria-label="기자 도구 패널">
@@ -677,7 +738,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
               </button>
               <input ref={importRef} type="file" accept=".json,application/json" className="hidden"
                 onChange={e=>void importDraft(e.target.files?.[0]||null)}/>
-            </div>
+              </div>
           </div>
 
 
@@ -707,7 +768,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             {graphs.length>=2&&<p className="text-xs text-amber-900">새 그래프를 넣으려면 먼저 기존 그래프를 삭제하세요.</p>}
           </section>
 
-          {!reporterLocked&&(ctx.classroom
+          {!reporterLocked&&!lockedEdition&&!revoked&&(ctx.classroom
             ? <StudentClassSurveys ctx={ctx} disabled={attaching||busy||published||publicationRequested||revoked}
                 onChartReady={async(survey,question,image)=>{
                   if(reporterLocked)throw Error('제출한 기사에 결과 이미지를 첨부하려면 편집장 수정 허가가 필요합니다.');
@@ -728,12 +789,17 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
                 {unlockRequest?.status==='APPROVED'&&<span className="text-xs text-emerald-800 font-bold">편집장 수정 허가 완료 · 수정 후 다시 제출하세요.</span>}
                 {!reporterLocked&&hasSubmittedOnce&&<span className="text-xs text-emerald-700 font-bold">수정 허가됨 · 다시 제출 가능</span>}
               </div>
+          <StoryFormatting style={appearance} selection={selection} setSelection={select}
+            disabled={reporterLocked||busy||published||publicationRequested||revoked}
+            onChange={value=>{setAppearance(value);setAppearanceCustomized(true);markDirty();}}/>
           <label className="block text-sm font-bold text-slate-800">기사 제목
-            <input value={title} disabled={published||publicationRequested||reporterLocked||revoked||busy} onChange={e=>{setTitle(e.target.value);markDirty();}} maxLength={200}
+            <input value={title} disabled={published||publicationRequested||reporterLocked||revoked||busy} onSelect={e=>inputSelection('title',e.currentTarget)} onFocus={e=>inputSelection('title',e.currentTarget)}
+              onChange={e=>updateText('title',e.target.value)} maxLength={200}
               className="mt-1 block w-full rounded-xl border border-slate-300 p-3 text-base" placeholder="기사 제목을 입력하세요"/>
           </label>
           <label className="block text-sm font-bold text-slate-800">부제목 (선택)
-            <input value={subtitle} disabled={published||publicationRequested||reporterLocked||revoked||busy} onChange={e=>{setSubtitle(e.target.value);markDirty();}}
+            <input value={subtitle} disabled={published||publicationRequested||reporterLocked||revoked||busy} onSelect={e=>inputSelection('subtitle',e.currentTarget)} onFocus={e=>inputSelection('subtitle',e.currentTarget)}
+              onChange={e=>updateText('subtitle',e.target.value)}
               maxLength={250} className="mt-1 block w-full rounded-xl border border-slate-300 p-3 text-sm"
               placeholder="기사를 짧게 소개하는 부제목"/>
           </label>
@@ -743,41 +809,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             <p className="whitespace-pre-wrap text-xs text-amber-950">{editorRevision.message}</p>
             <p className="text-xs text-stone-700">원고를 수정하거나 이미지 위치를 조정하고 기사를 다시 제출하면 요청이 완료로 표시됩니다.</p>
           </div>}
-          <section aria-label="기사 글꼴과 문단 모양" className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 space-y-2">
-            <h3 className="text-sm font-bold text-indigo-950">내 기사 글꼴·정렬</h3>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              <label className="text-xs font-bold text-indigo-900">글꼴
-                <select value={appearance.fontFamily} disabled={reporterLocked||busy||published||publicationRequested||revoked}
-                  onChange={e=>changeAppearance({fontFamily:e.target.value as ArticleAppearance['fontFamily']})}
-                  className="mt-1 block w-full rounded-lg border border-indigo-200 bg-white p-2">
-                  {articleFonts.map(f=><option key={f} value={f}>{f==='serif'?'명조체':f==='sans-serif'?'고딕체':'고정폭'}</option>)}
-                </select>
-              </label>
-              <label className="text-xs font-bold text-indigo-900">글자 크기
-                <select value={appearance.fontSizePct} disabled={reporterLocked||busy||published||publicationRequested||revoked}
-                  onChange={e=>changeAppearance({fontSizePct:Number(e.target.value) as ArticleAppearance['fontSizePct']})}
-                  className="mt-1 block w-full rounded-lg border border-indigo-200 bg-white p-2">
-                  {articleSizes.map(size=><option key={size} value={size}>{size}%</option>)}
-                </select>
-              </label>
-              <label className="text-xs font-bold text-indigo-900">글자 색
-                <select value={appearance.color} disabled={reporterLocked||busy||published||publicationRequested||revoked}
-                  onChange={e=>changeAppearance({color:e.target.value as ArticleAppearance['color']})}
-                  className="mt-1 block w-full rounded-lg border border-indigo-200 bg-white p-2">
-                  {articleColors.map((color,i)=><option key={color} value={color}>{['검정','회색','파랑','진빨강','초록'][i]}</option>)}
-                </select>
-              </label>
-              <label className="text-xs font-bold text-indigo-900">문단 정렬
-                <select value={appearance.textAlign} disabled={reporterLocked||busy||published||publicationRequested||revoked}
-                  onChange={e=>changeAppearance({textAlign:e.target.value as ArticleAppearance['textAlign']})}
-                  className="mt-1 block w-full rounded-lg border border-indigo-200 bg-white p-2">
-                  {articleAlignments.map(align=><option key={align} value={align}>
-                    {align==='left'?'왼쪽':align==='center'?'가운데':align==='right'?'오른쪽':'양쪽 균등'}</option>)}
-                </select>
-              </label>
-            </div>
-            <p className="text-xs text-indigo-700">여기서 바꾼 글꼴과 정렬은 내 기사 전체에 적용돼요.</p>
-          </section>
+
           <section className="rounded-xl border border-amber-200 bg-[#f5eedb] p-3 sm:p-5 space-y-3 min-w-0" aria-label="기사 본문 직접 편집">
             <div>
               <h3 className="font-bold text-sm text-stone-900">기사 본문 · {content.length.toLocaleString()} / 100,000자 · 사진 {photoCount}/2 · 그래프 {graphs.length}/2</h3>
@@ -785,16 +817,19 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
               <p className="text-xs text-stone-700 mt-1">본문을 클릭해 작성하세요. 왼쪽에서 사진을 첨부하면 마지막으로 선택한 문단 아래에 나타납니다. 사진은 끌어 이동하거나 오른쪽 아래 ↘ 손잡이로 크기를 조절할 수 있습니다.</p>
             </div>
             <div className="bg-white rounded-xl border border-stone-300 p-4 sm:p-6 min-h-[34rem] text-[16px] leading-relaxed shadow-sm"
-              style={articleAppearanceStyle(appearance)}>
-              <h4 className="font-extrabold mb-1">{title||'기사 제목'}</h4>
-              {subtitle.trim()&&<p className="font-semibold mb-4 whitespace-pre-wrap">{subtitle}</p>}
-              <ArticleVisualBody body={content} visuals={articleVisuals}
+              >
+              <h4 className="font-extrabold mb-1" style={sectionStyle(appearance,'title')}>{styledText(title||'기사 제목',appearance.sections?.title?.ranges)}</h4>
+              {subtitle.trim()&&<p className="font-semibold mb-4 whitespace-pre-wrap" style={sectionStyle(appearance,'subtitle')}>{styledText(subtitle,appearance.sections?.subtitle?.ranges)}</p>}
+              <div onMouseUp={selectBody} onPointerUp={()=>requestAnimationFrame(selectBody)} onKeyUp={selectBody}
+                onFocus={()=>select(startSelection)} style={sectionStyle(appearance,'content')}>
+              <ArticleVisualBody body={content} visuals={articleVisuals} spans={appearance.sections?.content?.ranges}
                 simpleEditingControls
                 positions={mapPositions(imagePositions)}
                 editable={!published&&!publicationRequested&&!reporterLocked&&!revoked&&!busy&&!attaching}
-                onBodyChange={value=>{setContent(value);markDirty();}}
+                onBodyChange={value=>updateText('content',value)}
                 onCaretParagraph={index=>{cursorParagraphRef.current=index;}}
                 onPositionChange={position=>void updateImagePosition(position)}/>
+              </div>
             </div>
             {!!articleVisuals.length&&<div className="flex flex-wrap gap-2">
               {articleVisuals.map(item=><button key={item.key} type="button"
@@ -809,13 +844,9 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
           </div>
           <div style={{display:workspaceMode==='EDITOR'?'block':'none'}}>
             <section className="min-w-0 space-y-4" aria-label="편집장 화면">
-              <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3">
-                <p className="text-sm font-bold text-indigo-950">신문사 편집 및 관리</p>
-                <p className="text-xs text-indigo-700 mt-1">{isEditor
-                  ?'편집 내용을 저장하고 내 기사 작성으로 바로 돌아갈 수 있습니다. 원고를 고친 뒤 다시 제출하면 편집장 화면으로 돌아옵니다.'
-                  :'편집장이 저장 및 공유한 지면을 이곳에서 확인합니다. 제출한 기사는 수정 허가를 받은 뒤에만 다시 작성할 수 있습니다.'}</p>
-              </div>
-          {!revoked&&<section className="mt-5 rounded-xl border border-indigo-200 bg-white p-4 space-y-3">
+              {isEditor&&desk!=='team'&&editorError&&<p role="alert">{editorError}</p>}
+              {isEditor&&feedError&&<p role="alert" className="wp-warning">{feedError}</p>}
+          {!revoked&&!final&&!published&&(!isEditor||desk==="team")&&<section className="mt-5 rounded-xl border border-indigo-200 bg-white p-4 space-y-3">
             <h2 className="font-extrabold text-indigo-950">우리 신문사 편집장</h2>
             {assignment?<p className="text-xs text-slate-600">{isEditor?'현재 내가 편집장입니다.':'현재 다른 친구가 편집장을 맡고 있습니다.'}</p>:
               <p className="text-xs text-slate-600">기사를 제출한 학생 중 희망자가 편집장을 맡을 수 있습니다. 모둠 친구들과 상의한 뒤 신청해 주세요.</p>}
@@ -904,7 +935,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
                   className="rounded-lg bg-amber-800 px-4 py-2 text-xs font-bold text-white disabled:opacity-40">편집장에게 수정 허가 요청</button>
               </div>}
             </section>}
-          {ctx&&isEditor&&!published&&!publicationRequested&&!revoked&&
+          {ctx&&isEditor&&desk==="team"&&!published&&!publicationRequested&&!revoked&&
             <section className="rounded-xl border border-indigo-200 bg-white p-4 space-y-3">
               <h3 className="font-extrabold text-sm text-indigo-950">기자 기사 수정 허가</h3>
               {pendingUnlocks.filter(item=>item.status==='PENDING').length===0&&
@@ -919,25 +950,23 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
                     className="rounded-lg bg-indigo-900 px-3 py-2 text-xs font-bold text-white disabled:opacity-40">수정 허가</button>
                 </div>;
               })}
-              {submitted&&reporterLocked&&<p className="border-t pt-3 text-xs text-slate-600">
-                편집장 본인은 별도 수정 요청 없이 지면 저장 후 [저장하고 내 기사 수정]으로 돌아갈 수 있습니다.
-              </p>}
+              {submitted&&reporterLocked&&<button className="desk-action" type="button" disabled={busy||editorBusy} onClick={()=>void editorReturnRef.current?.()}>저장하고 내 기사 수정</button>}
             </section>}
-          {ctx&&reporterLocked&&!revoked&&<div className="rounded-xl border border-slate-200 bg-white p-3">
+          {ctx&&reporterLocked&&!revoked&&!final&&!published&&(!isEditor||desk==="survey")&&<div className="rounded-xl border border-slate-200 bg-white p-3">
             <p className="text-xs text-slate-600 mb-2">기사 작성은 잠겨 있어도 모둠 친구의 설문에는 응답할 수 있습니다.</p>
             {ctx.classroom
               ? <StudentClassSurveys ctx={ctx} disabled={attaching||busy||published||publicationRequested||revoked}/>
               : <InvitedStudentSurveys ctx={ctx} disabled={busy||published||publicationRequested||revoked}/>}
           </div>}
-          {!revoked&&<InvitedStudentSharedPreview preview={sharingView} charts={allCharts} photos={allPhotos} imagePositions={allImagePositions} published={published}/>}
-          {ctx&&isEditor&&submitted&&!revoked&&
-            <InvitedStudentEditor ctx={ctx} classmates={paperMembers} mediaReady={loadedMedia===mediaIds&&!mediaWarning&&deviceOnline&&!connectionIssue} preview={sharedPreview} committed={committedView} charts={allCharts} photos={allPhotos} imagePositions={allImagePositions} publicationRequested={publicationRequested}
-              disabled={busy||editorBusy||published||publicationRequested||revoked||!deviceOnline||!!connectionIssue}
-              onReturnToArticle={returnEditorArticle} onRegisterReturn={registerEditorReturn}/>}
+          {!revoked&&(!isEditor||final||published)&&<InvitedStudentSharedPreview final={final} preview={sharingView} charts={allCharts} photos={allPhotos} imagePositions={allImagePositions} published={published}/>}
+          {ctx&&isEditor&&submitted&&!revoked&&!published&&!final&&<div hidden={desk!=="layout"}>
+            <InvitedStudentEditor ctx={ctx} classmates={paperMembers} mediaReady={loadedMedia===mediaIds&&!mediaWarning&&deviceOnline&&!connectionIssue} preview={livePreview} committed={committedView} charts={allCharts} photos={allPhotos} imagePositions={allImagePositions} publicationRequested={publicationRequested}
+              disabled={!live||!!feedError||busy||editorBusy||published||publicationRequested||revoked||!deviceOnline||!!connectionIssue}
+              onReturnToArticle={returnEditorArticle} onRegisterReturn={registerEditorReturn}/></div>}
 
             </section>
           </div>
-          <p className="text-xs text-slate-500">기사 제출 후에는 작성 화면이 잠기고 편집 작업 확인 화면으로 이동합니다. 편집장 허가를 받으면 기자 화면이 다시 열리며, 수정 후 재제출하면 다시 잠깁니다. 편집장의 저장 및 공유 지면은 같은 신문사 학생들에게 표시됩니다.</p>
+
 
         </>}
       </div>

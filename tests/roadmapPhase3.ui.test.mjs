@@ -8,10 +8,11 @@ test('phase 3: one inline text renderer is reused by teacher canvas, student sha
   assert.match(body,/articleTextRuns\(body,inlineMarks/);
   assert.match(body,/renderText\(0,body\.length\)/);
   assert.doesNotMatch(body,/dangerouslySetInnerHTML/);
-  for(const path of ['src/PersonalPageCanvas.tsx','src/PersonalPrintablePage.tsx',
-    'src/InvitedStudentSharedPreview.tsx']){
-    assert.match(read(path),/inlineMarks=/,path+' must pass formatting to shared body renderer');
+  for(const path of ['src/PersonalPageCanvas.tsx','src/InvitedStudentSharedPreview.tsx']){
+    assert.match(read(path),/<PaperProof /);
   }
+  assert.match(read('src/PaperProof.tsx'),/<PersonalPrintablePage /);
+  assert.match(read('src/PersonalPrintablePage.tsx'),/inlineMarks=/);
 });
 test('phase 3: editor and teacher both offer selected-article inline formatting controls',()=>{
   for(const path of ['src/PersonalNewspaperReview.tsx','src/InvitedStudentEditor.tsx']){

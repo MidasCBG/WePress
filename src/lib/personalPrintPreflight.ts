@@ -20,7 +20,7 @@ export function inspectRenderedNewspaper(root:Element|null):PrintOverflowReport{
   const masthead=root.querySelector('.wepress-print-masthead') as HTMLElement|null;
   const articles=Array.from(root.querySelectorAll<HTMLElement>('.wepress-print-tile'));
   return {
-    mastheadOverflow:measuredOverflow(masthead),
+    mastheadOverflow:measuredOverflow(masthead)||Array.from(root.querySelectorAll<HTMLElement>('.wp-head-title,.wp-head-date,.wp-head-main')).some(node=>measuredOverflow(node)),
     articleIds:articles.filter(article=>measuredOverflow(article))
       .map(article=>article.dataset.printArticleId||'')
       .filter(Boolean),
