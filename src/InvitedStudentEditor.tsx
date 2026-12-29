@@ -221,7 +221,7 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
       clearEditorDraft(draftIdentity);setRecoverable(null);setDraftWarning('');
       setNotice(savedRevision===committedRevision?'이미 공유한 지면과 같아 편집만 마쳤어요.':'지면을 공유했어요. 계속하려면 편집 시작하기를 누르세요.');
       return true;
-    }catch(e:any){setError(e?.code==='permission-denied'||/permission/i.test(e?.message||'')?'서식 저장 권한을 확인할 수 없습니다. 선생님께 개인 Firebase 설정의 학생 승인 보안 규칙·저장 확인을 다시 실행해 최신 V14 보안 규칙을 확인해 달라고 요청하세요. 작업본은 이 기기에 유지됩니다.':e?.message||'신문 디자인을 저장하지 못했습니다. 변경 내용을 유지한 채 다시 확인해 주세요.');return false;}
+    }catch(e:any){setError(e?.code==='permission-denied'||/permission/i.test(e?.message||'')?'서식 저장 권한을 확인할 수 없습니다. 선생님께 제작실에서 [보안 규칙 확인·업데이트]를 부탁하세요. 이 창을 열어 두고 업데이트 후 [저장 및 공유]를 다시 누르세요.':e?.message||'신문 디자인을 저장하지 못했습니다. 변경 내용을 유지한 채 다시 확인해 주세요.');return false;}
     finally{setBusy(false);}
   };
   const returnToMyArticle=async()=>{

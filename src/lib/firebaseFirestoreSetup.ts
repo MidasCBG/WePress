@@ -986,7 +986,22 @@ async function readPublishedRules(token:string,projectId:string,name:string,uid:
   const files=ruleset.source?.files;
   if(!Array.isArray(files)||files.length!==1||files[0].name!=='firestore.rules')
     return {status:'custom' as const,version:null};
-  return classifyPersonalRules(String(files[0].content||''),uid);
+  const source=String(files[0].content||'');
+  const status=classifyPersonalRules(source,uid);
+  if(status.status==='outdated'&&status.version===13){
+    // The marker alone can survive hand edits. Compare with the shipped V13
+    // template, ignoring only line endings, outer whitespace and owner ID.
+    const normalized=source.trim().replace(/\r\n/g,'\n');
+    const canonical=normalized.replace('// WEPRESS_OWNER_UID:'+uid,'// WEPRESS_OWNER_UID:\0')
+      .replaceAll('/teachers/'+uid+'/', '/teachers/\0/')
+      .replaceAll('/teachers/'+uid+' {','/teachers/\0 {')
+      .replaceAll("'"+uid+"'", "'\0'");
+    const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(canonical));
+    const fingerprint=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+    if(fingerprint!=='5ca5a52ffe308524532acacd5c5340a88f8691384bab04c670530235bb3bd3a2')
+      return {status:'custom' as const,version:null};
+  }
+  return status;
 }
 
 /** User-triggered, read-only inspection of the ACTUALLY published Firestore

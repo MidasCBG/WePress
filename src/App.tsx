@@ -1034,7 +1034,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
   const storageReady=verified&&firestoreCheck!=='error'&&firestoreCheck!=='checking';
   const canPrepare=!!connection&&!needsRepair&&(providerReady||canCheckRules||firestoreCheck==='ready');
   const rulesCheckKey=project=>flags(project).rules;
-  const [rulesStatus,setRulesStatus]=useState(()=>
+  const [rulesStatus,setRulesStatus]=useState<React.ComponentProps<typeof TeacherRulesGuide>['status']>(()=>
     connection?.status==='READY'&&readFlag(rulesCheckKey(connection.projectId))?'checked-on-device':'needs-check');
   const [rulesChecking,setRulesChecking]=useState(false);
   const [rulesNotice,setRulesNotice]=useState('');
@@ -1064,6 +1064,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
   const confirmRulesVersion=async()=>{
     if(!connection||isWorking||!canCheckRules)return;
     setManualCheck(false);
+    setRulesStatus('needs-check');
     if(!session.googleCredential||!session.googleEmail){
       setRulesStatus('check-failed');setRulesNotice('교사 Google 계정으로 다시 로그인해 주세요.');return;
     }

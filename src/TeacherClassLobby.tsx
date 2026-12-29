@@ -136,7 +136,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
       },session.name,session.teacherType,session.teacherType==='SUBJECT'?'GRADE':'CLASS');
       if(!cancelled){
         setRoom(published);setRegistered(true);
-        setProblem(!rulesVerified?'학생 승인을 위한 저장 확인이 필요합니다. 대기 명단은 볼 수 있습니다. [개인 Firebase 설정 열기]에서 [학생 승인 보안 규칙 업데이트·점검]을 실행하세요.':rulesVersion<6?'기존 학급을 계속 사용할 수 있습니다. 기사 서식 저장 전에 [실제 규칙 확인]을 눌러 주세요.':'');
+        setProblem(!rulesVerified?'학생 승인을 위한 저장 확인이 필요합니다. 대기 명단은 볼 수 있습니다. [설정] → [수업용 Firebase] → [보안 규칙 확인·업데이트]에서 확인하세요.':rulesVersion<6?'기존 학급을 계속 사용할 수 있습니다. 기사 서식 저장 전에 제작실 상단 [업데이트 안내]에서 실제 규칙을 확인하세요.':'');
       }
     }).catch(e=>{if(!cancelled)setProblem((classroomSaved?'학생용 학급 연결 실패: ':'학급 준비 또는 학생용 연결 실패: ')+e.message);})
       .finally(()=>{if(!cancelled)setRegistrationPending(false);});

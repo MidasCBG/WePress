@@ -57,6 +57,11 @@ try{
         await page.getByText('✓ Firebase 연결됨',{exact:true}).first().waitFor();
         assert.equal(await banner.count(),0);
         assert.deepEqual(await calls(),[0,0]);
+        await page.getByText('✓ Firebase 연결됨',{exact:true}).click();
+        await page.getByRole('button',{name:'보안 규칙 확인·업데이트',exact:true}).click();
+        await click('나중에');
+        assert.equal(await banner.count(),0);
+        assert.deepEqual(await calls(),[0,0]);
       }else{
         await banner.waitFor();
         if(state==='old')assert.match(await banner.innerText(),/V13/);

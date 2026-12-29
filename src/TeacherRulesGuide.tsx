@@ -27,6 +27,9 @@ export default function TeacherRulesGuide(p:Props){
     dialog.showModal();
     return ()=>dialog.close();
   },[p.visible]);
+  useEffect(()=>{
+    ref.current?.querySelector('.wp-rule-body')?.scrollTo(0,0);
+  },[p.status,busy]);
   return <>
     {p.showBanner&&!done&&<aside aria-label="수업용 Firebase 업데이트" className="wp-rule-banner" role="status">
       <ShieldAlert size={24} aria-hidden/>
@@ -58,7 +61,7 @@ export default function TeacherRulesGuide(p:Props){
           {busy?<><strong className="flex gap-2 items-center"><Loader2 size={17} className="animate-spin"/>{p.checking?'실제 규칙을 확인하고 있어요':p.progress||'규칙을 적용하고 있어요'}</strong>
             <p>Google 창이 뜨면 이 수업을 만든 계정을 선택하고 승인해 주세요. 완료될 때까지 이 창을 열어 두세요.</p></>:
            done?<><strong className="flex items-center gap-2"><CheckCircle2 size={18}/>최신 규칙 {version} 확인이 완료됐습니다.</strong>
-             <p>다시 설정할 필요가 없습니다. 학생에게 기사 목록과 저장 상태를 확인해 달라고 해 주세요.</p></>:
+             <p>다시 설정할 필요가 없습니다. 편집장은 기사 목록을 확인하고, 저장에 실패했던 학생은 다시 저장하면 됩니다.</p></>:
            blocked?<><strong>기존 규칙을 덮어쓰지 않았습니다.</strong><p>위프레스 기본 규칙과 다르거나 다른 계정의 규칙일 수 있어요. 위 프로젝트와 교사 계정을 확인하고 직접 변경한 경우 관리자와 상의하세요.</p></>:
            available?<><strong>{p.actual?'현재 V'+p.actual+' → '+version+' 적용 필요':'아직 규칙이 설정되지 않았어요.'}</strong>
              <p>아래 버튼을 누르고 같은 Google 계정으로 한 번 더 승인하세요. 기존 프로젝트에 규칙을 적용한 뒤 저장이 되는지 확인합니다.</p></>:
@@ -71,9 +74,9 @@ export default function TeacherRulesGuide(p:Props){
           <dd>저장된 기사·사진·설문·편집 지면과 Drive 백업은 그대로 남습니다. 새 Firebase나 신문사를 만들지 마세요.</dd>
           <dt>이미 입장한 학생은요?</dt>
           <dd>신문사 배정과 승인, 편집장 권한은 유지됩니다. 학생을 내보내거나 다시 승인할 필요가 없어요.</dd>
-          {!done&&<><dt>수업 중이라면</dt><dd>먼저 기자는 원고를 저장하고 편집장은 ‘이 기기에 임시 저장됨’을 확인하세요. 저장 오류가 있으면 새로고침하지 말고 작업 창을 열어 두세요.</dd></>}
+          {!done&&<><dt>수업 중이라면</dt><dd>기자는 [임시 저장]을 누르고, 편집장은 ‘이 기기에 임시 저장됨’을 확인하세요. 저장에 실패했다면 새로고침하지 말고 작업 창을 열어 두세요.</dd></>}
           <dt>적용 후에도 오류가 보이면</dt>
-          <dd>약 1분 뒤 편집장은 [제출 기사 다시 연결]을, 기자는 저장이나 제출을 다시 눌러 보세요. 열려 있는 화면은 반영에 최대 10분이 걸릴 수 있어요.</dd>
+          <dd>약 1분 뒤 기사 목록 오류가 뜬 편집장은 [제출 기사 다시 연결]을 누르세요. 저장이나 제출에 실패한 경우 해당 버튼을 다시 누르세요. 열려 있는 화면은 반영에 최대 10분이 걸릴 수 있어요.</dd>
         </dl>
       </div>
       <footer>
