@@ -40,12 +40,7 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
   const [currentPage,setCurrentPage]=useState(1);
   const [zoom,setZoom]=useState(100);
   const [editingStory,editStory]=useState<string|null>(null);
-  const [pulse,setPulse]=useState(0);
-  useEffect(()=>{
-    if(!started||publicationRequested||disabled)return;
-    const id=window.setInterval(()=>setPulse(n=>n+1),180000);
-    return ()=>window.clearInterval(id);
-  },[started,disabled,publicationRequested]);
+  const [localSaved,setLocalSaved]=useState(false);
   const [requestTarget,setRequestTarget]=useState<string|null>(null);
   const [requestMessage,setRequestMessage]=useState('');
   const [busy,setBusy]=useState(false);
@@ -103,11 +98,12 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
 
   // Autosave only on this device. No network requests while editing.
   useEffect(()=>{
+    setLocalSaved(false);
     if(!started||!dirty||!design||!baseVersion)return;
     const id=window.setTimeout(()=>{
       if(!writeEditorDraft(draftIdentity,baseVersion,committedRevision,slots,design))
         setDraftWarning('기기 임시 저장 공간이 부족합니다. 이미지를 줄이거나 작업을 마치고 [저장 및 공유]를 눌러 주세요.');
-      else setDraftWarning('');
+      else {setDraftWarning('');setLocalSaved(true);}
     },500);
     return ()=>window.clearTimeout(id);
   },[started,dirty,design,slots,draftIdentity,baseVersion,committedRevision]);
@@ -204,7 +200,7 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
       await beginEditorSession(ctx);
       setEditingBase({version:baseVersion,revision:committedRevision});
       setStarted(true);
-      setNotice('편집 중입니다. 변경한 내용은 [저장 및 공유]를 누르기 전까지 다른 친구들에게 보이지 않습니다.');
+      setNotice('편집을 시작했어요. 변경 내용은 이 기기에 자동으로 보관됩니다.');
     }catch(e:any){setError(e?.message||'신문 편집을 시작하지 못했습니다.');}
     finally{setBusy(false);}
   };
@@ -219,11 +215,11 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
     setBusy(true);setError('');setNotice('');
     try{
       if(outdated)throw Error('다른 화면에서 지면이 바뀌었습니다. 최신 지면을 확인하세요.');
-      await commitEditorDesign(ctx,preparedPreview,slots,design,baseVersion,committedRevision);
+      const savedRevision=await commitEditorDesign(ctx,preparedPreview,slots,design,baseVersion,committedRevision);
       setStarted(false);setDirty(false);
       history.reset({slots,design});
       clearEditorDraft(draftIdentity);setRecoverable(null);setDraftWarning('');
-      setNotice('지면을 공유했어요. 계속하려면 편집 시작하기를 누르세요.');
+      setNotice(savedRevision===committedRevision?'이미 공유한 지면과 같아 편집만 마쳤어요.':'지면을 공유했어요. 계속하려면 편집 시작하기를 누르세요.');
       return true;
     }catch(e:any){setError(e?.code==='permission-denied'||/permission/i.test(e?.message||'')?'서식 저장 권한을 확인할 수 없습니다. 선생님께 개인 Firebase 설정의 학생 승인 보안 규칙·저장 확인을 다시 실행해 최신 V14 보안 규칙을 확인해 달라고 요청하세요. 작업본은 이 기기에 유지됩니다.':e?.message||'신문 디자인을 저장하지 못했습니다. 변경 내용을 유지한 채 다시 확인해 주세요.');return false;}
     finally{setBusy(false);}
@@ -304,7 +300,7 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
     }}>
     {editingStory&&design&&articles.filter(a=>a.id===editingStory).map(article=>
       <CopyEditor key={article.id} article={article} design={design} disabled={!canEdit}
-        close={()=>editStory(null)} apply={edit=>{setDesign(withEdit(design,article.id,edit));editStory(null);setDirty(true);setNotice('지면에 적용했어요. 저장 및 공유를 눌러 주세요.');}}/>)}
+        close={()=>editStory(null)} apply={edit=>{setDesign(withEdit(design,article.id,edit));editStory(null);setDirty(true);setNotice('지면에 적용했어요.');}}/>)}
     {reading&&articles.filter(a=>a.id===reading).map(a=>
       <ManuscriptReader key={a.id} article={a} onClose={()=>setReading(null)}
         photo={photos[a.id]} extras={charts[a.id]||[]} positions={imagePositions[a.id]||[]}/>)}
@@ -316,7 +312,7 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
           편집 시작하기
         </button>:started&&
         <button type="button" disabled={disabled||busy||!design||!slots.length}
-          key={pulse} onClick={()=>void save()} data-remind={pulse>0} className="wp-save-share rounded-lg bg-emerald-700 text-white px-4 py-2 text-sm font-bold disabled:opacity-40">
+          onClick={()=>void save()} className="wp-save-share rounded-lg bg-emerald-700 text-white px-4 py-2 text-sm font-bold disabled:opacity-40">
           {busy?'저장 중…':'저장 및 공유'}
         </button>}
       {!started&&committed?.editorUid===ctx.uid&&committed?.baseVersion===baseVersion&&
@@ -330,15 +326,15 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
       </span>}
     </div>
     <p className="text-xs text-indigo-950">
-      {started?'기사 제목을 선택해 배치하세요. 모서리를 끌어 크기를 조절한 뒤 [저장 및 공유]를 누르세요.':
+      {started?'기사 제목을 끌어 배치하세요. 친구들에게 보여 주거나 발간을 요청할 때 [저장 및 공유]를 누르세요.':
         publicationRequested?'선생님의 최종 저장 후 확인할 수 있습니다.':'편집 시작하기 → 저장 및 공유 → 선생님께 발간 요청 순으로 진행하세요.'}
       {outdated&&!busy&&<span role="alert" className="block text-rose-800">다른 화면에서 지면이 변경됐어요. 최신 지면을 확인하세요.</span>}
     </p>
     <details className="text-xs leading-relaxed text-slate-600"><summary>작업본 보관 안내 · 이 기기에서 7일</summary>이 기기의 임시 지면은 마지막 수정 후 최대 7일간 복원할 수 있어요. 수업이 끝나기 전에 <strong>저장 및 공유</strong>를 누르세요. 저장한 지면과 제출된 기사는 7일 뒤에도 남아요.</details>
     {!preparedPreview?.baseVersion&&<p role="status">신문사 정보를 불러오는 중입니다.</p>}
     {error&&<p role="alert" className="text-sm text-rose-900">{error}</p>}
-    <p role="status" className={'wp-status '+(dirty?'wp-warning':'')}>
-      {busy?'처리 중…':error?'작업 결과를 확인해 주세요.':notice|| (dirty?'저장하지 않은 변경 사항이 있습니다.':started?'편집 중 · 저장 및 공유로 확정하세요.':'저장된 지면을 표시합니다.')}
+    <p role="status" className="wp-status">
+      {busy?'처리 중…':error?'작업 결과를 확인해 주세요.':dirty?(draftWarning?'이 기기에 보관하지 못했어요.':localSaved?'이 기기에 임시 저장됨 · 아직 공유하지 않았어요.':'이 기기에 임시 저장 중…'):notice||'저장된 지면을 표시합니다.'}
     </p>
     <ClassroomConnectivityBanner label="학생 편집장 작업실"/>
     {recoverable&&<div className="rounded-xl border border-amber-300 bg-amber-50 p-3 space-y-2">

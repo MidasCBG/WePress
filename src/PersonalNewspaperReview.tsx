@@ -177,8 +177,12 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const [incoming,setIncoming]=useState<EditorialSnapshot['articles']|null>(null);
   const [mediaReady,setMediaReady]=useState(false);
   const [retryStream,setRetryStream]=useState(0);
+  const published=data?.status==='PUBLISHED';
+  // Keep the proof in memory. On a fresh visit wait for all four server snapshots.
+  const proofLoaded=published&&mediaReady;
   useEffect(()=>{
     let stopped=false;
+    if(proofLoaded)return;
     const stops:Array<()=>void>=[];
     setIncoming(null);setMediaReady(false);
     setPhotos({});setCharts({});setImagePositions({});
@@ -224,9 +228,10 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       );
     }).catch(()=>{if(!stopped)setError('신문사 연결을 확인하세요.');});
     return ()=>{stopped=true;stops.forEach(stop=>stop());};
-  },[connect,paper.id,retryStream]);
+  },[connect,paper.id,retryStream,proofLoaded]);
 
   useEffect(()=>{
+    if(published)return;
     let stops:Array<()=>void>=[];
     let stopped=false;
     void connect().then(ctx=>{
@@ -244,7 +249,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       ];
     }).catch(()=>{});
     return ()=>{stopped=true;stops.forEach(stop=>stop());};
-  },[connect,paper.id]);
+  },[connect,paper.id,published]);
   const applyStudentDesign=async()=>{
     if(!data||!studentDesign||busy||changed||remoteUpdate)return;
     if(!window.confirm('학생 편집장이 마지막으로 저장한 지면을 공식 신문에 적용하시겠습니까?'))return;
@@ -342,7 +347,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     });
   };
   const saveLayout=async(final=false)=>{
-    if(!data||busy||frozen||outputBlocked)return;
+    if(!data||busy||frozen||outputBlocked||(!final&&!changed))return;
     if(final&&(!items.length||(studentEditor&&!publicationRequest)))return;
     if(final&&!window.confirm('최종 저장하면 모든 학생에게 읽기 전용 지면이 공유됩니다. 빈 기사 칸은 제외됩니다. 계속할까요?'))return;
     setBusy(true);setError('');

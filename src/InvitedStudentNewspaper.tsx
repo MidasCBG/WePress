@@ -2,6 +2,7 @@ import React,{useCallback,useEffect,useRef,useState} from 'react';
 import { BookOpen, Download, LogIn, RefreshCcw, Save, Upload } from 'lucide-react';
 import {NewsroomProgress} from './NewsroomProgress';
 import {collection,doc,onSnapshot,query,where,documentId} from 'firebase/firestore';
+import {mediaSubscriptions} from './lib/newsroomMedia';
 import {classSurveyFolder} from './lib/studentClassSurveys';
 import {requestEditorTransfer,answerEditorTransfer,type EditorTransferRequest} from './lib/editorTransferRequests';
 import {articleRevisionToken} from './lib/personalStudent';
@@ -103,9 +104,6 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   const [pendingUnlocks,setPendingUnlocks]=useState<ArticleUnlockRequest[]>([]);
   const [unlockReason,setUnlockReason]=useState('');
   const [unlockBusy,setUnlockBusy]=useState(false);
-  const [allCharts,setAllCharts]=useState<Record<string,ArticleChart[]>>({});
-  const [allPhotos,setAllPhotos]=useState<Record<string,string>>({});
-  const [allImagePositions,setAllImagePositions]=useState<Record<string,ArticleImagePosition[]>>({});
   const [sharedPreview,setSharedPreview]=useState<SharedPreview|null>(null);
   const [assignment,setAssignment]=useState<EditorAssignment|null>(null);
   const [committedView,setCommittedView]=useState<EditorCommittedDesign|null>(null);
@@ -124,9 +122,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   const [currentTime,setCurrentTime]=useState(Date.now());
   const isEditor=!!ctx&&assignment?.editorUid===ctx.uid;
   const attaching=photoBusy||imagePositionBusy;
-  const [loadedMedia,setLoadedMedia]=useState('');
   const paperMembers=React.useMemo(()=>classmates.filter(c=>c.paperId===ctx?.paperId),[classmates,ctx?.paperId]);
-  const [mediaWarning,setMediaWarning]=useState('');
   const [desk,setDesk]=useState<'layout'|'team'|'survey'>('layout');
   const [final,setFinal]=useState(false);
   const publicationRequested=pendingPublication||final;
@@ -173,49 +169,38 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   useEffect(()=>{if(published||final||publicationRequested)setWorkspaceMode('EDITOR');},[published,final,publicationRequested]);
   const mediaIds=workspaceMode==='EDITOR'&&accessReady&&codeVerified&&!revoked
     ?JSON.stringify(panelPreview?.articles.map(article=>article.id).sort()||[]):'[]';
+  const mediaPool=useRef<ReturnType<typeof mediaSubscriptions>|null>(null);
+  const activeIds=useRef('[]');
+  const [media,setMedia]=useState({photos:{} as Record<string,string>,charts:{} as Record<string,ArticleChart[]>,
+    positions:{} as Record<string,ArticleImagePosition[]>,readyIds:'',failed:false});
+  const {photos:allPhotos,charts:allCharts,positions:allImagePositions,readyIds:loadedMedia}=media;
+  const mediaWarning=media.failed?'사진이나 설문을 불러오지 못했어요. 인터넷 연결을 확인하고 다시 시도하세요.':'';
   useEffect(()=>{
-    setLoadedMedia('');
-    setAllCharts({});setAllPhotos({});setAllImagePositions({});setMediaWarning('');
-    const ids:string[]=JSON.parse(mediaIds);
-    if(!ctx||!ids.length)return;
-    const stops:Array<()=>void>=[];
-    const received=new Set<string>();
-    let disposed=false;
-    const failed=()=>!disposed&&setMediaWarning('사진이나 설문을 불러오지 못했어요. 연결을 확인한 뒤 지면을 다시 열어 주세요.');
+    setMedia({photos:{},charts:{},positions:{},readyIds:'',failed:false});
+    if(!ctx)return;
     const root=['teachers',ctx.link.teacherUid,'newspapers',ctx.paperId] as const;
-    for(let i=0;i<ids.length;i+=30){
-      const batch=ids.slice(i,i+30);
-      const watch=<T,>(path:string,extract:(d:Record<string,any>)=>T,
-        set:React.Dispatch<React.SetStateAction<Record<string,T>>>)=>
-        onSnapshot(query(collection(ctx.db,...root,path),where(documentId(),'in',batch)),{includeMetadataChanges:true},snap=>{
-          if(disposed)return;
-          if(snap.metadata.fromCache||snap.metadata.hasPendingWrites){
-            received.delete(path+'-'+i);
-            setLoadedMedia('');
-            return;
-          }
-          received.add(path+'-'+i);
-          if(received.size===3*Math.ceil(ids.length/30))setLoadedMedia(mediaIds);
-          const latest=Object.fromEntries(snap.docs.map(d=>[d.id,extract(d.data())]));
-          set(old=>{
-            const next={...old};
-            batch.forEach(key=>delete next[key]);
-            return {...next,...latest};
-          });
-        },failed);
-      stops.push(watch('articleImages',d=>d.dataUrl||'',setAllPhotos),
-        watch('articleCharts',d=>Array.isArray(d.charts)?d.charts:[],setAllCharts),
-        watch('articleMedia',d=>Array.isArray(d.items)?d.items:[],setAllImagePositions));
-    }
-    return ()=>{disposed=true;stops.forEach(stop=>stop());};
-  },[ctx,mediaIds,connectionEpoch]);
+    const pool=mediaSubscriptions((path,batch,receive,fail)=>
+      onSnapshot(query(collection(ctx.db,...root,path),where(documentId(),'in',batch)),{includeMetadataChanges:true},snap=>{
+        if(snap.metadata.fromCache||snap.metadata.hasPendingWrites){receive(null);return;}
+        receive(new Map(snap.docs.map(d=>{
+          const item=d.data();
+          return [d.id,path==='articleImages'?item.dataUrl||'':path==='articleCharts'?item.charts||[]:item.items||[]];
+        })));
+      },fail),(data,ready,failed)=>setMedia({...data,readyIds:ready?activeIds.current:'',failed}));
+    mediaPool.current=pool;
+    return ()=>{pool.close();mediaPool.current=null;};
+  },[ctx,connectionEpoch]);
   useEffect(()=>{
-    if(!ctx||!accessReady||revoked)return;
+    activeIds.current=mediaIds;
+    mediaPool.current?.update(JSON.parse(mediaIds),published);
+  },[ctx,mediaIds,published,connectionEpoch]);
+  useEffect(()=>{
+    if(!ctx||!accessReady||final||published||revoked)return;
     return watchMyEditorRevision(ctx,setEditorRevision,
       e=>setEditorError('편집장 수정 요청 동기화 실패: '+e.message));
-  },[ctx?.uid,ctx?.paperId,ctx?.link.teacherUid,accessReady,revoked]);
+  },[ctx?.uid,ctx?.paperId,ctx?.link.teacherUid,accessReady,final,published,revoked]);
   useEffect(()=>{
-    if(!ctx?.classroom||!isEditor||!accessReady||revoked||!codeVerified){setClassmates([]);return;}
+    if(!ctx?.classroom||!isEditor||!accessReady||final||published||revoked||!codeVerified){setClassmates([]);return;}
     const folderId=classSurveyFolder(ctx);
     return onSnapshot(collection(ctx.db,'teachers',ctx.link.teacherUid,'classLobbies',folderId,'students'),
       snap=>setClassmates(snap.docs.map(entry=>({
@@ -223,9 +208,9 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
         paperId:String(entry.data().assignedNewspaperId||''),
         status:String(entry.data().status||'')
       }))),error=>setEditorError('신문사 친구 목록을 불러오지 못했습니다: '+error.message));
-  },[ctx,isEditor,accessReady,revoked,codeVerified]);
+  },[ctx,isEditor,accessReady,final,published,revoked,codeVerified]);
   useEffect(()=>{
-    if(!ctx||!accessReady||revoked)return;
+    if(!ctx||!accessReady||final||published||revoked)return;
     const ref=doc(ctx.db,'teachers',ctx.link.teacherUid,'editorTransferRequests',ctx.paperId);
     return onSnapshot(ref,snap=>{
       const value=snap.exists()?snap.data() as EditorTransferRequest:null;
@@ -241,17 +226,17 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
         }
       }
     },error=>setEditorError('편집장 권한 요청 확인 실패: '+error.message));
-  },[ctx?.uid,ctx?.paperId,ctx?.link.teacherUid,accessReady,revoked]);
+  },[ctx?.uid,ctx?.paperId,ctx?.link.teacherUid,accessReady,final,published,revoked]);
   useEffect(()=>{
-    if(!ctx||!accessReady||revoked)return;
+    if(!ctx||!accessReady||final||published||revoked)return;
     return watchMyArticleUnlock(ctx,setUnlockRequest,
       e=>setEditorError('기사 수정 허가 상태 동기화 실패: '+e.message));
-  },[ctx?.uid,ctx?.paperId,ctx?.link.teacherUid,accessReady,revoked]);
+  },[ctx?.uid,ctx?.paperId,ctx?.link.teacherUid,accessReady,final,published,revoked]);
   useEffect(()=>{
-    if(!ctx||!isEditor||!accessReady||revoked)return;
+    if(!ctx||!isEditor||!accessReady||final||published||revoked)return;
     return watchArticleUnlockRequests(ctx,setPendingUnlocks,
       e=>setEditorError('기자 수정 요청 목록 확인 실패: '+e.message));
-  },[ctx?.uid,ctx?.paperId,ctx?.link.teacherUid,assignment?.editorUid,accessReady,revoked]);
+  },[ctx?.uid,ctx?.paperId,ctx?.link.teacherUid,assignment?.editorUid,accessReady,final,published,revoked]);
   useEffect(()=>{
     if(!hydrated||!ctx||published||publicationRequested)return;
     if(unlockRequest?.status==='APPROVED'){
@@ -306,13 +291,6 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
     if(!ctx)return;
     const paperRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'publicPapers',ctx.paperId);
     const accessRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'studentAccess',ctx.uid);
-    const articleRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'newspapers',ctx.paperId,'articles',ctx.uid);
-    const assignmentRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'editorAssignments',ctx.paperId);
-    const publicationRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'publicationRequests',ctx.paperId);
-    const viewRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'editorViews',ctx.paperId);
-    const unsubscribePublication=onSnapshot(publicationRef,snapshot=>{
-      setPublicationRequested(snapshot.exists());
-    },e=>setEditorError('발간 요청 확인 실패: '+e.message));
     const unsubscribePaper=onSnapshot(paperRef,{includeMetadataChanges:true},snapshot=>{
       // Cached empty snapshots on a disconnected Chromebook do not prove deletion.
       if(snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites)return;
@@ -346,6 +324,19 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
       setAccessReady(false);
       setAccessSyncError('학생 접속 권한을 서버에서 확인하지 못했습니다. 연결 복원 후 다시 확인하세요. '+(e?.message||''));
     });
+    return ()=>{unsubscribePaper();unsubscribeAccess();};
+  },[ctx,connectionEpoch]);
+  // Keep access revocation and the final stamp live, but close all editing feeds.
+  const lockedEdition=published||final;
+  useEffect(()=>{
+    if(!ctx||lockedEdition||revoked)return;
+    const articleRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'newspapers',ctx.paperId,'articles',ctx.uid);
+    const assignmentRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'editorAssignments',ctx.paperId);
+    const publicationRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'publicationRequests',ctx.paperId);
+    const viewRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'editorViews',ctx.paperId);
+    const unsubscribePublication=onSnapshot(publicationRef,snapshot=>{
+      setPublicationRequested(snapshot.exists());
+    },e=>setEditorError('발간 요청 확인 실패: '+e.message));
     const unsubscribeArticle=onSnapshot(articleRef,{includeMetadataChanges:true},snapshot=>{
       // Never replace a server-confirmed article with an older local cache snapshot.
       if(snapshot.metadata.hasPendingWrites||snapshot.metadata.fromCache)return;
@@ -371,8 +362,8 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
     const unsubscribeView=onSnapshot(viewRef,snapshot=>{
       setCommittedView(snapshot.exists()?snapshot.data() as EditorCommittedDesign:null);
     },()=>setCommittedView(null));
-    return ()=>{unsubscribePublication();unsubscribePaper();unsubscribeAccess();unsubscribeArticle();unsubscribeAssignment();unsubscribeView();};
-  },[ctx,connectionEpoch]);
+    return ()=>{unsubscribePublication();unsubscribeArticle();unsubscribeAssignment();unsubscribeView();};
+  },[ctx,connectionEpoch,lockedEdition,revoked]);
   useEffect(()=>{
     const offline=()=>setDeviceOnline(false);
     const online=()=>{setDeviceOnline(true);setConnectionEpoch(value=>value+1);};
@@ -663,7 +654,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             isEditor={isEditor} editing={editing} revising={submitted&&!reporterLocked}
             shared={sharingView?.articles.some(a=>a.id===ctx.uid&&a.content===content&&a.title===title.trim()&&a.subtitle===subtitle.trim())}/>
           {attaching&&<p role="status" className="wp-status">첨부 자료를 저장하고 있어요. 끝나면 기사를 제출할 수 있어요.</p>}
-          {mediaWarning&&<p role="alert" className="wp-status wp-warning">{mediaWarning}</p>}
+          {mediaWarning&&<p role="alert" className="wp-status wp-warning">{mediaWarning} <button type="button" className="desk-action" onClick={()=>setConnectionEpoch(n=>n+1)}>다시 시도</button></p>}
           {(published||revoked)&&<p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 font-bold">
             {revoked?'교사가 이 계정의 접속 권한을 종료했거나 이용 기한이 만료되었습니다.':'신문이 최종 발간되어 기사 수정이 종료되었습니다.'}
           </p>}
@@ -775,7 +766,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             {graphs.length>=2&&<p className="text-xs text-amber-900">새 그래프를 넣으려면 먼저 기존 그래프를 삭제하세요.</p>}
           </section>
 
-          {!reporterLocked&&(ctx.classroom
+          {!reporterLocked&&!lockedEdition&&!revoked&&(ctx.classroom
             ? <StudentClassSurveys ctx={ctx} disabled={attaching||busy||published||publicationRequested||revoked}
                 onChartReady={async(survey,question,image)=>{
                   if(reporterLocked)throw Error('제출한 기사에 결과 이미지를 첨부하려면 편집장 수정 허가가 필요합니다.');

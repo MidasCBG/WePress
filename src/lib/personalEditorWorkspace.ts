@@ -5,7 +5,7 @@ import {applyTypoPatches} from './editorProofs';
  * publication/review records remain completely separate.
  */
 import {
-  doc,runTransaction,serverTimestamp,Timestamp,
+  doc,runTransaction,serverTimestamp,Timestamp,deleteField,
 } from 'firebase/firestore';
 import type {StudentPersonalContext} from './personalStudent';
 import {type NewspaperSlot,validateSlots,slotArticles} from './personalSlots';
@@ -123,6 +123,38 @@ export async function beginEditorSession(ctx:StudentPersonalContext):Promise<voi
   });
 }
 
+// Firestore map key order is not stable. Compare the normalized data, and patch
+// individual map fields (including removed overrides). Arrays are atomic.
+type Fields=Record<string,any>;
+function isMap(value:unknown):value is Fields{
+  return !!value&&typeof value==='object'&&!Array.isArray(value);
+}
+function sameContent(a:any,b:any):boolean{
+  if(a===b)return true;
+  if(Array.isArray(a))return Array.isArray(b)&&a.length===b.length&&a.every((v,i)=>sameContent(v,b[i]));
+  if(!isMap(a)||!isMap(b))return false;
+  return Object.keys(a).length===Object.keys(b).length&&
+    Object.keys(a).every(k=>Object.hasOwn(b,k)&&sameContent(a[k],b[k]));
+}
+export function sharedChanges(previous:Fields,next:Fields){
+  const changes:Fields={};
+  function visit(path:string,old:any,value:any){
+    if(old===value)return;
+    if(isMap(old)&&isMap(value)){
+      const keys=new Set([...Object.keys(old),...Object.keys(value)]);
+      if([...keys].every(key=>/^[A-Za-z0-9_-]+$/.test(key))){
+        for(const key of keys)visit(path+'.'+key,Object.hasOwn(old,key)?old[key]:undefined,
+          Object.hasOwn(value,key)?value[key]:undefined);
+        return;
+      }
+    }
+    if(!sameContent(old,value))changes[path]=value===undefined?deleteField():value;
+  }
+  for(const field of ['slots','stories','design','editorUid','baseVersion'])
+    visit(field,previous[field],next[field]);
+  return changes;
+}
+
 export async function commitEditorDesign(
   ctx:StudentPersonalContext,base:SharedPreview,slots:NewspaperSlot[],
   design:NewspaperDesign,baseVersion:number,expectedRevision:number
@@ -140,7 +172,7 @@ export async function commitEditorDesign(
   const assignmentRef=doc(ctx.db,...assignmentPath(ctx.link.teacherUid,ctx.paperId));
   const paperRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'publicPapers',ctx.paperId);
   const next=expectedRevision+1;
-  await runTransaction(ctx.db,async tx=>{
+  return runTransaction(ctx.db,async tx=>{
     const [current,assignment,paper]=await Promise.all([
       tx.get(ref),tx.get(assignmentRef),tx.get(paperRef),
     ]);
@@ -152,15 +184,19 @@ export async function commitEditorDesign(
     const revision=current.exists()?Number(current.data().revision||0):0;
     if(revision!==expectedRevision)
       throw Error('다른 화면에서 지면을 저장했습니다. 새로고침 후 다시 편집해 주세요.');
-    tx.set(ref,{
-      ...prepared,stories,editorUid:ctx.uid,baseVersion,revision:next,
-      updatedAt:serverTimestamp(),
-    });
+    const payload={...prepared,stories,editorUid:ctx.uid,baseVersion};
+    const patch=current.exists()?sharedChanges(current.data(),payload):payload;
+    const changed=Object.keys(patch).length>0;
+    if(changed){
+      const write={...patch,revision:next,updatedAt:serverTimestamp()};
+      if(current.exists())tx.update(ref,write);
+      else tx.set(ref,write);
+    }
     // The completed layout and the end-of-editing notice become visible atomically.
-    tx.update(assignmentRef,{editingUntil:EDITOR_IDLE_TIMESTAMP,
-      updatedAt:serverTimestamp()});
+    if(assignment.data().editingUntil?.toMillis()!==0)
+      tx.update(assignmentRef,{editingUntil:EDITOR_IDLE_TIMESTAMP,updatedAt:serverTimestamp()});
+    return changed?next:revision;
   });
-  return next;
 }
 
 /**
@@ -196,9 +232,8 @@ export async function requestStudentPublication(
       editorUid:ctx.uid,baseVersion,revision,
       requestedAt:serverTimestamp()
     });
-    tx.update(assignmentRef,{
-      editingUntil:EDITOR_IDLE_TIMESTAMP,updatedAt:serverTimestamp()
-    });
+    if(assignment.data().editingUntil?.toMillis()!==0)
+      tx.update(assignmentRef,{editingUntil:EDITOR_IDLE_TIMESTAMP,updatedAt:serverTimestamp()});
   });
 }
 
