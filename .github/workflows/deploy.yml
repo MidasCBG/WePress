@@ -21,11 +21,11 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      # v1.8.1 production. Previous release for rollback: fbd589328a8bdb29fdb981747bfed41c720a2126.
+      # v1.9.0 production. Previous release for rollback: 3121ec08347c56bc33db19d1704ec2c2d0cea4e4.
       - name: Check out the classroom release for the official site
         uses: actions/checkout@v4
         with:
-          ref: 3121ec08347c56bc33db19d1704ec2c2d0cea4e4
+          ref: 8b2a1b63c6a647bd577046ee4ca883161deaa52e
           path: production-src
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -57,14 +57,14 @@ jobs:
           node --test tests/studentAccess.test.mjs
           npm run test:class-picker
           npm run test:teacher-profiles
-          node --import tsx --test tests/firestoreUsage.test.ts
+          node --import tsx --test tests/firestoreUsage.test.ts tests/newsroom-usage.test.ts
           grep -E -q 'wepress-neis-api|VITE_WEPRESS_NEIS_API_BASE_URL' src/lib/schoolLookupFirebase.ts
       - name: Verify the production version and exclude the retired preview
         working-directory: production-src
         run: |
           prod="$(node -p "require('./package.json').version")"
           test "$prod" = "$(cat VERSION)"
-          test "$prod" = "1.8.1"
+          test "$prod" = "1.9.0"
           grep -R -F -q "$prod" dist/assets/
           test ! -e dist/test
       - name: Setup Pages
@@ -91,7 +91,7 @@ jobs:
             asset="$(printf '%s' "$html" | grep -oE 'src="/WePress/assets/[^"]+\.js"' | head -n 1 | cut -d '"' -f2 || true)"
             if [[ -n "$asset" ]]; then
               bundle="$(curl -fsSL --retry 2 "https://midascbg.github.io${asset}?verify=$check")" || true
-              if [[ "$bundle" == *"$expected"* && "$bundle" == *"학생 관리로 이동"* && "$bundle" == *"발간·보관"* && "$bundle" == *"지면 잘림 검사"* && "$bundle" == *"desk-code-actions"* ]]; then
+              if [[ "$bundle" == *"$expected"* && "$bundle" == *"학생 관리로 이동"* && "$bundle" == *"발간·보관"* && "$bundle" == *"지면 잘림 검사"* && "$bundle" == *"desk-code-actions"* && "$bundle" == *"wp-stamp"* && "$bundle" == *"기사 직접 수정"* && "$bundle" == *"색상 팔레트"* && "$bundle" == *"WEPRESS_RULES_V14"* && "$bundle" == *"이 기기에 임시 저장됨"* ]]; then
                 echo "Verified public WePress v$expected"
                 exit 0
               fi
