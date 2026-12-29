@@ -380,8 +380,8 @@ service cloud.firestore {
         }
         function boundedDesign() {
           return request.resource.data.keys().hasOnly(['editorUid','baseVersion','revision','slots','design','updatedAt','stories'])
-            && request.resource.data.get('stories',[]) is list
-            && request.resource.data.get('stories',[]).size() <= 36
+            && request.resource.data.get('stories',{}) is map
+            && request.resource.data.get('stories',{}).size() <= 36
             && request.resource.data.keys().hasAll(['editorUid','baseVersion','revision','slots','design','updatedAt'])
             && request.resource.data.editorUid == request.auth.uid
             && request.resource.data.baseVersion is int

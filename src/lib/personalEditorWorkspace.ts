@@ -155,6 +155,15 @@ export function sharedChanges(previous:Fields,next:Fields){
   return changes;
 }
 
+/** The UI consumes a list. In Firestore, key stories by ID so a revised
+ * manuscript doesn't upload every other article again. Read old arrays too. */
+export function readEditorView(data:Fields):EditorCommittedDesign{
+  if(!isMap(data.stories))return data as EditorCommittedDesign;
+  const stories=Object.entries(data.stories).flatMap(([id,story])=>
+    isMap(story)&&story.id===id?[story]:[]);
+  return {...(data as EditorCommittedDesign),stories:stories as SharedPreview['articles']};
+}
+
 export async function commitEditorDesign(
   ctx:StudentPersonalContext,base:SharedPreview,slots:NewspaperSlot[],
   design:NewspaperDesign,baseVersion:number,expectedRevision:number
@@ -164,7 +173,8 @@ export async function commitEditorDesign(
     throw Error('신문 지면 버전이 올바르지 않습니다.');
   const prepared=cleanCommittedDesign(base,slots,design);
   const ids=new Set(prepared.slots.map(slot=>slot.articleId));
-  const stories=JSON.parse(JSON.stringify(base.articles.filter(a=>ids.has(a.id))));
+  const stories=Object.fromEntries(base.articles.filter(a=>ids.has(a.id))
+    .map(a=>[a.id,JSON.parse(JSON.stringify(a))]));
 
   if(new TextEncoder().encode(JSON.stringify({stories,...prepared})).byteLength>850000)
     throw Error('공유할 지면이 너무 큽니다. 이미지나 기사 분량을 조정해 주세요.');

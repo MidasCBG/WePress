@@ -34,7 +34,7 @@ import {readTeacherLayoutDraft,writeTeacherLayoutDraft,clearTeacherLayoutDraft,
   teacherDraftFilename,type TeacherLayoutDraft,type TeacherDraftIdentity}
   from './lib/classroomRecovery';
 import ClassroomConnectivityBanner from './ClassroomConnectivityBanner';
-import {type EditorAssignment,type EditorCommittedDesign,normalizeSharedView,editingIsActive} from './lib/personalEditorWorkspace';
+import {type EditorAssignment,type EditorCommittedDesign,readEditorView,normalizeSharedView,editingIsActive} from './lib/personalEditorWorkspace';
 import {
   editorialArticle,loadEditorialSnapshot,saveEditorialLayout,publishEditorial,initialLayout,correctEditorialArticle,requestArticleRevision,
   duplicateEditorialArticle,deleteDuplicatedEditorialArticle,
@@ -241,7 +241,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
           setStudentEditor(snapshot.exists()?snapshot.data() as EditorAssignment:null);
         }),
         onSnapshot(doc(ctx.db,'teachers',ctx.uid,'editorViews',paper.id),snapshot=>{
-          setStudentDesign(snapshot.exists()?snapshot.data() as EditorCommittedDesign:null);
+          setStudentDesign(snapshot.exists()?readEditorView(snapshot.data()):null);
         }),
         onSnapshot(doc(ctx.db,'teachers',ctx.uid,'publicationRequests',paper.id),snapshot=>{
           setPublicationRequest(snapshot.exists()?snapshot.data() as {editorUid:string;baseVersion:number;revision:number}:null);
@@ -404,8 +404,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     try{
       const ctx=await connect();
       await publishEditorial(ctx,paper.id,data.version,{
-        articles:data.articles,request:publicationRequest,
-        preview:buildSharedPreview(data.articles.filter(a=>items.some(i=>i.articleId===a.id)),items,data.design,slots,data.version,reporterNames)
+        articles:data.articles,request:publicationRequest
       });
       setData({...data,status:'PUBLISHED',version:data.version+1});
       showToast('신문 발간이 완료되었으며 학생 원고 수정이 차단됩니다.','success');

@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mediaSubscriptions,type MediaWatch} from '../src/lib/newsroomMedia';
-import {sharedChanges} from '../src/lib/personalEditorWorkspace';
+import {sharedChanges,readEditorView} from '../src/lib/personalEditorWorkspace';
 
 function setup(){
   const calls:Array<{source:string;ids:string[];receive:Parameters<MediaWatch>[2];fail:()=>void;closed:boolean}>=[];
@@ -68,10 +68,13 @@ test('sealed papers wait for all batches, then close without losing the proof',(
   const ids=Array.from({length:36},(_,i)=>String(i));
   pool.update(ids,true);
   assert.equal(calls.length,6);
-  calls.slice(0,5).forEach(c=>c.receive(new Map()));
+  calls[0].receive(new Map([['0','final']]));
+  calls.slice(1,5).forEach(c=>c.receive(new Map()));
   assert.equal(result().ready,false);
   calls[5].receive(new Map());
   assert.ok(calls.every(c=>c.closed));
+  calls[0].receive(new Map([['0','late']]));
+  assert.equal(result().photos['0'],'final');
   assert.equal(result().ready,true);
   pool.close();
 });
@@ -82,4 +85,12 @@ test('equivalent Firestore maps are skipped and a divider move omits stories, ed
   after.design.masthead.leftPct=19;
   assert.deepEqual(sharedChanges(before,after),{'design.masthead.leftPct':19});
   assert.deepEqual(Object.keys(sharedChanges(before,{...before,design:{masthead:before.design.masthead}})),['design.edits']);
+});
+
+test('updating a single manuscript omits the text of all other submissions',()=>{
+  const a={id:'a',content:'기존'},b={id:'b',content:'유지'};
+  const stories={a,b};
+  assert.deepEqual(sharedChanges({stories},{stories:{b,a:{...a,content:'수정'}}}),{'stories.a.content':'수정'});
+  assert.deepEqual(readEditorView({stories}).stories,[a,b]);
+  assert.deepEqual(readEditorView({stories:[a,b]}).stories,[a,b]);
 });

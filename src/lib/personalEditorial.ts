@@ -210,7 +210,14 @@ export async function publishEditorial(
     }
     tx.update(ref,{status:'PUBLISHED',version:version+1,
       publishedAt:serverTimestamp(),updatedAt:serverTimestamp()});
-    tx.set(doc(ctx.db,'teachers',ctx.uid,'publicPapers',paperId),{
+    const publicRef=doc(ctx.db,'teachers',ctx.uid,'publicPapers',paperId);
+    if(data.status==='REVIEW'){
+      // The teacher's locked proof is already on student devices. Stamp that exact
+      // edition, never replace it with a second client-rendered copy.
+      tx.update(publicRef,{status:'PUBLISHED',layoutVersion:version+1,updatedAt:serverTimestamp()});
+      return;
+    }
+    tx.set(publicRef,{
       title:String(data.title||'신문사'),status:'PUBLISHED',
       ...(reviewed?.preview?{editorPreview:{...reviewed.preview,baseVersion:version+1},previewUpdatedAt:serverTimestamp()}:{}),
       updatedAt:serverTimestamp(),

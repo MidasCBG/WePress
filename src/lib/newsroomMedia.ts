@@ -1,21 +1,25 @@
+import type {ArticleChart} from './personalArticleCharts';
+import type {ArticleImagePosition} from './articleImagePositions';
+
 /** Keep existing Firestore queries alive when reporters submit one at a time.
  * Drop stale callbacks on removal, logout and reconnection. A sealed edition
  * only needs one server-confirmed copy, including any still in flight. */
 export type MediaSource='articleImages'|'articleCharts'|'articleMedia';
 const sources:MediaSource[]=['articleImages','articleCharts','articleMedia'];
 type Batch={
-  ids:string[];ready:Set<MediaSource>;failed:boolean;stops:Array<()=>void>;
+  ids:string[];ready:Set<MediaSource>;failed:boolean;stopped:boolean;stops:Array<()=>void>;
 };
 export type MediaWatch=(source:MediaSource,ids:string[],
   receive:(docs:Map<string,any>|null)=>void,fail:()=>void)=>()=>void;
 
 export function mediaSubscriptions(watch:MediaWatch,
-  render:(data:{photos:Record<string,string>;charts:Record<string,any[]>;positions:Record<string,any[]>},
+  render:(data:{photos:Record<string,string>;charts:Record<string,ArticleChart[]>;positions:Record<string,ArticleImagePosition[]>},
     ready:boolean,failed:boolean)=>void){
   const groups=new Set<Batch>();
   const values=new Map<MediaSource,Map<string,any>>(sources.map(s=>[s,new Map()]));
   let needed:string[]=[],sealed=false,closed=false;
   function stop(batch:Batch){
+    batch.stopped=true;
     for(const off of batch.stops.splice(0))off();
   }
   function renderState(){
@@ -43,10 +47,10 @@ export function mediaSubscriptions(watch:MediaWatch,
     for(const batch of groups)batch.ids.forEach(id=>missing.delete(id));
     const fresh=[...missing];
     for(let i=0;i<fresh.length;i+=30){
-      const batch:Batch={ids:fresh.slice(i,i+30),ready:new Set(),failed:false,stops:[]};
+      const batch:Batch={ids:fresh.slice(i,i+30),ready:new Set(),failed:false,stopped:false,stops:[]};
       groups.add(batch);
       for(const source of sources){
-        const active=()=>!closed&&groups.has(batch)&&!batch.failed;
+        const active=()=>!closed&&groups.has(batch)&&!batch.stopped;
         batch.stops.push(watch(source,batch.ids,docs=>{
           if(!active())return;
           if(docs===null)batch.ready.delete(source);

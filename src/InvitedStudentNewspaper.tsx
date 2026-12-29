@@ -16,7 +16,7 @@ import StudentClassSurveys from './StudentClassSurveys';
 import {confirmStudentNewspaperCode,matchesInvitedClass} from './lib/personalJoinCode';
 import InvitedStudentSharedPreview from './InvitedStudentSharedPreview';
 import InvitedStudentEditor from './InvitedStudentEditor';
-import {electSelfAsEditor,editingIsActive,normalizeSharedView,type EditorAssignment,type EditorCommittedDesign} from './lib/personalEditorWorkspace';
+import {electSelfAsEditor,editingIsActive,readEditorView,normalizeSharedView,type EditorAssignment,type EditorCommittedDesign} from './lib/personalEditorWorkspace';
 import type {SharedPreview} from './lib/personalSharedPreview';
 import {compressArticlePhoto,getMyArticlePhoto} from './lib/personalPhotos';
 import {changeAttachment,SECOND_PHOTO,surveyImage,listMyArticleCharts,type ArticleChart} from './lib/personalArticleCharts';
@@ -184,7 +184,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
         if(snap.metadata.fromCache||snap.metadata.hasPendingWrites){receive(null);return;}
         receive(new Map(snap.docs.map(d=>{
           const item=d.data();
-          return [d.id,path==='articleImages'?item.dataUrl||'':path==='articleCharts'?item.charts||[]:item.items||[]];
+          return [d.id,path==='articleImages'?item.dataUrl||'':path==='articleCharts'?(Array.isArray(item.charts)?item.charts:[]):(Array.isArray(item.items)?item.items:[])];
         })));
       },fail),(data,ready,failed)=>setMedia({...data,readyIds:ready?activeIds.current:'',failed}));
     mediaPool.current=pool;
@@ -257,6 +257,8 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
           getMyPersonalArticle(result),getMyArticlePhoto(result),loadMyImagePositions(result),listMyArticleCharts(result)
         ]);
         if(disposed)return;
+        setBase(null);setPublished(false);setFinal(false);setPublicationRequested(false);
+        setAssignment(null);setCommittedView(null);setSharedPreview(null);
         setCtx(result);
         setCodeVerified(Boolean(classroomSession));setEnteredCode('');
         setEnteredGrade('');setEnteredClass('');setSchoolConfirmed(false);
@@ -329,7 +331,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   // Keep access revocation and the final stamp live, but close all editing feeds.
   const lockedEdition=published||final;
   useEffect(()=>{
-    if(!ctx||lockedEdition||revoked)return;
+    if(!ctx||!base||!accessReady||lockedEdition||revoked)return;
     const articleRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'newspapers',ctx.paperId,'articles',ctx.uid);
     const assignmentRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'editorAssignments',ctx.paperId);
     const publicationRef=doc(ctx.db,'teachers',ctx.link.teacherUid,'publicationRequests',ctx.paperId);
@@ -360,10 +362,10 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
       setAssignment(snapshot.exists()?snapshot.data() as EditorAssignment:null);
     },()=>setAssignment(null));
     const unsubscribeView=onSnapshot(viewRef,snapshot=>{
-      setCommittedView(snapshot.exists()?snapshot.data() as EditorCommittedDesign:null);
+      setCommittedView(snapshot.exists()?readEditorView(snapshot.data()):null);
     },()=>setCommittedView(null));
     return ()=>{unsubscribePublication();unsubscribeArticle();unsubscribeAssignment();unsubscribeView();};
-  },[ctx,connectionEpoch,lockedEdition,revoked]);
+  },[ctx,connectionEpoch,!!base,accessReady,lockedEdition,revoked]);
   useEffect(()=>{
     const offline=()=>setDeviceOnline(false);
     const online=()=>{setDeviceOnline(true);setConnectionEpoch(value=>value+1);};

@@ -2006,7 +2006,8 @@ test('V14: no teacher preview, scoped submitted feed, edits, final proof and sea
     edits:{[writer.uid]:{title:'교정',subtitle:'부제',content:'편집한 글',source:original.updatedAtToken}}};
   await commitEditorDesign(editor,base,slots,design,1,0);
   const view=(await getDoc(doc(writer.db,...root,'editorViews',paper.id))).data()!;
-  assert.equal(view.stories.length,1);
+  assert.deepEqual(Object.keys(view.stories),[writer.uid]);
+  assert.equal(view.stories[writer.uid].content,'기자 원문');
   assert.equal(view.design.edits[writer.uid].content,'편집한 글');
   assert.equal((await getDoc(doc(writer.db,...path,writer.uid))).data()?.content,'기자 원문');
   await requestStudentPublication(editor,1,1);
@@ -2019,8 +2020,10 @@ test('V14: no teacher preview, scoped submitted feed, edits, final proof and sea
   assert.equal((await getDoc(pub)).data()?.status,'REVIEW');
   await assert.rejects(saveEditorialLayout(teacher,paper.id,items,version,design,slots,preview));
   await assert.rejects(commitEditorDesign(editor,base,slots,design,1,1));
+  const locked=(await getDoc(pub)).data()!;
   await publishEditorial(teacher,paper.id,version,{request,articles:source.articles,preview});
   const sealed=(await getDoc(pub)).data()!;
   assert.equal(sealed.status,'PUBLISHED');
   assert.equal(sealed.editorPreview.edits[writer.uid].title,'교정');
+  assert.deepEqual(sealed.editorPreview,locked.editorPreview);
 });
