@@ -1037,6 +1037,7 @@ async function releaseRules(token:string,projectId:string,uid:string){
   return compiled.name;
 }
 export async function preparePersonalFirestore(args:{
+  rulesOnly?:boolean;
   connection:FirebaseConnection;clientId:string;ownerSub:string;
   googleIdToken:string;email:string;region?:'asia-northeast3'|'asia-northeast1';
   onProgress?:(message:string)=>void;
@@ -1044,23 +1045,26 @@ export async function preparePersonalFirestore(args:{
   const {connection,ownerSub}=args;
   if(connection.ownerSub!==ownerSub)throw Error('다른 Google 계정의 저장 공간은 설정할 수 없습니다.');
   assertPersonalProject(connection.projectId);
+  if(args.rulesOnly&&connection.status!=='READY')throw Error('먼저 수업용 Firebase 연결을 완료하세요.');
   const region=args.region||'asia-northeast3';
   const progress=(s:string)=>args.onProgress?.(s);
   progress('Google 프로젝트 관리 권한 요청');
   const token=await authorize(args.clientId,ownerSub);
   try{
-    progress('Firestore API 사용 상태 확인');
-    await service(token,connection.projectId,'firestore.googleapis.com');
-    progress('Firebase 인증 API 사용 상태 확인');
-    await service(token,connection.projectId,'identitytoolkit.googleapis.com');
-    progress('Firestore 보안 규칙 API 사용 상태 확인');
-    await service(token,connection.projectId,'firebaserules.googleapis.com');
-    progress('개인 데이터베이스 준비');
-    await database(token,connection.projectId,region);
-    progress('교사 Google 로그인 활성화');
-    await ensureGoogleAuthProvider(token,connection.projectId);
-    progress('학생용 익명 인증 준비');
-    await ensureAnonymousAuthProvider(token,connection.projectId);
+    if(!args.rulesOnly){
+      progress('Firestore API 사용 상태 확인');
+      await service(token,connection.projectId,'firestore.googleapis.com');
+      progress('Firebase 인증 API 사용 상태 확인');
+      await service(token,connection.projectId,'identitytoolkit.googleapis.com');
+      progress('Firestore 보안 규칙 API 사용 상태 확인');
+      await service(token,connection.projectId,'firebaserules.googleapis.com');
+      progress('개인 데이터베이스 준비');
+      await database(token,connection.projectId,region);
+      progress('교사 Google 로그인 활성화');
+      await ensureGoogleAuthProvider(token,connection.projectId);
+      progress('학생용 익명 인증 준비');
+      await ensureAnonymousAuthProvider(token,connection.projectId);
+    }
     progress('교사 개인 Firebase 계정 인증');
     const ctx=await Promise.race([
       connectTeacherFirestore(connection,args.googleIdToken,args.email),
@@ -1068,7 +1072,7 @@ export async function preparePersonalFirestore(args:{
         Error('Firebase 교사 인증이 30초 이상 응답하지 않습니다. Authentication 로그인 제공업체 및 허용된 OAuth 클라이언트 ID를 확인해 주세요.')
       ),30000))
     ]);
-    progress('교사 본인에게만 접근을 허용하는 보안 규칙 적용');
+    progress('교사와 학생의 역할에 맞게 보안 규칙 적용');
     const targetRuleset=await releaseRules(token,connection.projectId,ctx.uid);
     // The Rules API confirms a release before Firestore's serving layer has
     // necessarily received it. Confirm the release target, then retry only
@@ -1104,7 +1108,7 @@ export async function preparePersonalFirestore(args:{
     ));
     progress('실제 쓰기·읽기 및 임시 데이터 삭제 확인');
     await afterRules('쓰기·읽기·삭제 확인',()=>verifyPersonalFirestoreWrites(ctx));
-    progress('개인 저장 공간 초기화 완료');
+    progress(args.rulesOnly?'보안 규칙과 저장 확인 완료':'개인 저장 공간 초기화 완료');
     return {projectId:connection.projectId,uid:ctx.uid};
   }finally{
     // OAuth access token remains in memory only for this explicit operation.

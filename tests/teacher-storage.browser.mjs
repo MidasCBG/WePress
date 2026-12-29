@@ -9,8 +9,8 @@ const mocks={
   },
   'firebaseFirestoreSetup.ts':{
     verifyPersonalGoogleAuthProvider:'return',
-    preparePersonalFirestore:'return {}',
-    inspectPersonalFirestoreRules:"return {status:'current',version:14}"
+    preparePersonalFirestore:"if(window.scenario){if(!args.rulesOnly)throw Error('unexpected setup');window.applies=(window.applies||0)+1;args.onProgress('저장 확인')}return {}",
+    inspectPersonalFirestoreRules:"window.checks=(window.checks||0)+1;if(window.scenario==='fail'&&window.checks===1)throw Error('창을 닫았습니다.');return window.scenario==='custom'?{status:'custom',version:null}:window.scenario==='old'?{status:'outdated',version:13}:{status:'current',version:14}"
   },
   'personalFirestore.ts':{
     connectTeacherFirestore:"if(connection.projectId==='demo-old'&&location.search.includes('deleted'))throw Error('auth/api-key-not-valid.-please-pass-a-valid-api-key.');if(location.search.includes('offline'))throw Error('unavailable');return {}",
@@ -37,7 +37,59 @@ try{
   await server.listen();
   browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true});
   const errors=[];
-  for(const state of ['first','deleted','offline','ok']){
+  if(process.argv.includes('--rules')){
+    for(const state of ['old','unknown','fail','custom','verified']){
+      page=await browser.newPage({viewport:{width:state==='old'?390:1280,height:800}});
+      page.setDefaultTimeout(16000);
+      page.on('pageerror',e=>{errors.push(e.message);console.log(e.message.slice(0,200))});
+      await page.route('**/*',r=>r.request().url().startsWith('http://127.0.0.1:18367/')?r.continue():r.abort());
+      await page.addInitScript(state=>{
+        window.scenario=state;
+        if(state==='old'||state==='verified')localStorage.setItem('wepress:personal-rules-checked:v'+(state==='old'?13:14)+':teacher:demo-old','verified');
+      },state);
+      await page.goto('http://127.0.0.1:18367/tests/fixtures/teacher-storage.html?state='+state);
+      const banner=page.locator('.wp-rule-banner');
+      const dialog=page.locator('.wp-rule-dialog');
+      const open=()=>banner.getByRole('button',{name:'업데이트 안내',exact:true}).click();
+      const click=name=>dialog.getByRole('button',{name,exact:true}).click();
+      const calls=()=>page.evaluate(()=>[window.checks||0,window.applies||0]);
+      if(state==='verified'){
+        await page.getByText('✓ Firebase 연결됨',{exact:true}).first().waitFor();
+        assert.equal(await banner.count(),0);
+        assert.deepEqual(await calls(),[0,0]);
+      }else{
+        await banner.waitFor();
+        if(state==='old')assert.match(await banner.innerText(),/V13/);
+        await open();
+        await dialog.waitFor();
+        assert.match(await dialog.innerText(),/신문사 배정과 승인/);
+        assert.match(await dialog.innerText(),/기사·사진·설문·편집 지면/);
+        assert.ok(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth+1&&d.getBoundingClientRect().right<=innerWidth));
+        await click('나중에');await open();
+        assert.deepEqual(await calls(),[0,0]);
+        await click('실제 규칙 확인');
+        if(state==='fail')await click('실제 규칙 다시 확인');
+        if(state==='custom'){
+          await dialog.getByText('기존 규칙을 덮어쓰지 않았습니다.').waitFor();
+          assert.equal(await dialog.getByRole('button',{name:'V14 보안 규칙 적용'}).count(),0);
+          await click('나중에');await banner.getByText('대처 방법 보기').waitFor();
+          assert.deepEqual(await calls(),[1,0]);
+        }else{
+          if(state==='old'){
+            await dialog.getByText('현재 V13 → V14 적용 필요').waitFor();
+            assert.deepEqual(await calls(),[1,0]);
+            await click('V14 보안 규칙 적용');
+          }
+          await click('제작실로 돌아가기');
+          await banner.waitFor({state:'detached'});
+          assert.deepEqual(await calls(),[state==='fail'?2:1,state==='old'?1:0]);
+          assert.equal(await page.evaluate(()=>localStorage.getItem('wepress:personal-rules-checked:v14:teacher:demo-old')),'verified');
+        }
+      }
+      console.log('PASS rules guide',state);
+      await page.close();
+    }
+  }else for(const state of ['first','deleted','offline','ok']){
     page=await browser.newPage({viewport:{width:state==='deleted'?390:1200,height:800}});
     await page.route('**/*',r=>r.request().url().startsWith('http://127.0.0.1:18367/')?r.continue():r.abort());
     page.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,120));});
@@ -101,10 +153,12 @@ try{
       await shown('인터넷 연결을 확인');
       await hidden('수업용 Firebase 연결됨');
     }else{
+      await button('업데이트 안내').click();
       await shown('확인 기록이 없습니다');
       await button('실제 규칙 확인').click();
       await shown('최신 규칙 V14 확인이 완료');
-      await hidden('보안 규칙 업데이트하기');
+      await button('제작실로 돌아가기').click();
+      await hidden('업데이트 안내');
       await page.getByText('Firebase 변경·연결 해제',{exact:true}).click();
       page.once('dialog',d=>d.accept());
       await button('이 브라우저에서 연결 해제').click();

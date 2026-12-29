@@ -1,7 +1,7 @@
-name: Verify newsroom
+name: Verify rules guide
 on:
   push:
-    branches: [review/newsroom-190]
+    branches: [review/rules-guide-191]
 permissions:
   contents: read
 jobs:
@@ -23,6 +23,8 @@ jobs:
         run: node tests/desk.browser.mjs
       - if: always()
         run: CHROME_PATH=$(which google-chrome) node tests/newsroom-fit.browser.mjs
+      - if: always()
+        run: CHROME_PATH=$(which google-chrome) node tests/teacher-storage.browser.mjs --rules
       - if: always()
         uses: actions/setup-java@v4
         with:

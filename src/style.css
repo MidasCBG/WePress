@@ -241,3 +241,27 @@ body:has(.wp-desk-nav) header.sticky.top-0 {position:static}
 .wp-studio aside input[type=range]{min-width:110px}
 .wp-studio aside:last-child>div{background:#fafbff}
 .wp-studio aside:last-child>div:focus-within{border-color:#5579c9}
+
+/* Teacher rule updates stay in the desk, independent of the selected tab. */
+.wp-rule-banner{background:#fff6df;color:#65370c;border:1px solid #e7b554;border-left:5px solid #c3780a;border-radius:14px;display:flex;align-items:center;gap:14px;padding:14px 18px;margin-bottom:14px;font-size:14px;line-height:1.55;word-break:keep-all;overflow-wrap:anywhere}
+.wp-rule-banner h2{font-weight:850;font-size:16px}
+.wp-rule-dialog{margin:auto;color:#122d45;background:white;width:min(94vw,570px);max-height:90dvh;border-radius:18px;padding:0;box-shadow:0 22px 78px #08294133;word-break:keep-all;overflow-wrap:anywhere}
+.wp-rule-dialog[open]{display:flex;flex-direction:column}
+.wp-rule-dialog::backdrop{background:#10263c99}
+.wp-rule-dialog header,.wp-rule-dialog footer{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:16px 22px}
+.wp-rule-dialog header{border-bottom:1px solid #e2e8f0}
+.wp-rule-dialog h2{font-weight:850;font-size:21px;margin-top:4px}
+.wp-rule-dialog footer{justify-content:flex-end;border-top:1px solid #e2e8f0}
+.wp-rule-body{overflow:auto;padding:16px 22px 22px;font-size:14px;line-height:1.6;overscroll-behavior:contain}
+.wp-rule-body>*+*{margin-top:12px}
+.wp-rule-body dt{font-weight:800;margin-top:12px}
+.wp-rule-body dd{color:#42566d}
+.wp-rule-steps{display:flex;gap:5px;text-align:center;font-size:13px;font-weight:750}
+.wp-rule-steps li{flex:1;background:#edf2f7;color:#455972;padding:8px 2px;border-radius:8px}
+.wp-rule-steps [aria-current]{background:#153e60;color:white}
+.wp-rule-steps [data-complete=true],.wp-rule-message.ok{background:#dcf6ec;color:#095640}
+.wp-rule-message{border-radius:10px;padding:13px;background:#edf3ff;color:#203e72}
+.wp-rule-message.warn{background:#fff5de;color:#743e0e}
+.wp-rule-message strong{font-size:15px}
+.wp-rule-message p{margin-top:4px}
+@media(max-width:560px){.wp-rule-banner{flex-wrap:wrap;gap:8px;padding:12px}.wp-rule-banner button{width:100%}.wp-rule-body,.wp-rule-dialog header,.wp-rule-dialog footer{padding:14px}.wp-rule-steps{font-size:12px}}

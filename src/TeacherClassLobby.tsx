@@ -11,7 +11,8 @@ import {publishTeacherRoom,inspectOwnTeacherRoom,clearOwnTestTeacherRoom,watchRo
 
 type RosterRow=LobbyEntry&{uid:string;accessPaperId?:string;accessActive?:boolean};
 import type {ClassSummary} from './TeacherDesk';
-export default function TeacherClassLobby({session,folder,papers,refreshPapers,showToast,report,visit}:{
+export default function TeacherClassLobby({session,folder,papers,refreshPapers,showToast,report,visit,reportRecord,verified}:{
+  reportRecord?:(r:{project:string;version:number})=>void;verified?:boolean;
   visit?:number;
   report?:(summary:ClassSummary)=>void;
   session:{
@@ -107,6 +108,7 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
       const security=await getDoc(doc(ctx.db,'teachers',ctx.uid,'securityStatus','rules'));
       if(cancelled)return;
       const rulesVersion=security.exists()?Number(security.data().version||0):0;
+      if(!security.metadata.fromCache)reportRecord?.({project:connection!.projectId,version:rulesVersion});
       const rulesVerified=rulesVersion>=5;
       if(!cancelled)setSecurityReady(rulesVerified);
       // A teacher entering a class automatically publishes the class directory.
@@ -140,6 +142,12 @@ export default function TeacherClassLobby({session,folder,papers,refreshPapers,s
       .finally(()=>{if(!cancelled)setRegistrationPending(false);});
     return ()=>{cancelled=true;};
   },[folder.id,session.schoolId,session.schoolName,session.userId,session.googleCredential,session.name,session.teacherType,retryRegistration]);
+  useEffect(()=>{
+    if(verified){
+      setSecurityReady(true);
+      setProblem(old=>old.startsWith('학생 승인을 위한 저장 확인')||old.startsWith('기존 학급을 계속 사용할')?'':old);
+    }
+  },[verified]);
   // An existing room may belong to an old test Firebase project. Show the
   // exact teacher-owned roster before any destructive action.
   useEffect(()=>{

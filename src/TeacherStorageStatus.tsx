@@ -53,7 +53,7 @@ export default function TeacherStorageStatus({project,health,busy,retry,change,i
       <div className="min-w-0">
         <strong>{setup?'Firebase 등록을 마쳤습니다. 로그인과 보안 규칙 설정을 완료하세요.':storageText[health]}</strong>
         <p className="mt-1 text-xs break-all">Firebase 프로젝트 ID · {project}</p>
-        {ok&&<p className="mt-1 text-xs">{checked?'이 브라우저에서 확인한 보안 규칙 V'+version:'보안 규칙 버전은 별도로 확인할 수 있습니다.'}</p>}
+        {ok&&<p className="mt-1 text-xs">{checked?'이 브라우저에서 확인한 보안 규칙 V'+version:'아래 [보안 규칙 확인·업데이트]에서 현재 규칙을 확인하세요.'}</p>}
       </div>
     </div>
     {failed&&<div className="space-y-2">
@@ -68,7 +68,7 @@ export default function TeacherStorageStatus({project,health,busy,retry,change,i
       {openSetup&&<button type="button" className={setup?primaryAction:secondary} disabled={busy} onClick={openSetup}>
         {setup?'Firebase 설정 이어하기':'Firebase 설정 열기'}
       </button>}
-      {(ok||health==='denied')&&<button type="button" className={secondary} disabled={busy} onClick={inspect}>실제 규칙 확인</button>}
+      {(ok||health==='denied')&&<button type="button" className={secondary} disabled={busy} onClick={inspect}>보안 규칙 확인·업데이트</button>}
     </div>}
     {ok&&openSetup&&<p className="text-sm font-semibold">아래 ‘우리 반 신문사(모둠)’에서 학급을 선택하고 신문사를 만드세요.</p>}
     {!pending&&<details className="border-t border-slate-200 pt-3">

@@ -127,6 +127,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   const [final,setFinal]=useState(false);
   const publicationRequested=pendingPublication||final;
   const [live,setLive]=useState<SharedArticle[]|null>(null);
+  const [feedRetry,setFeedRetry]=useState(0);
   const [feedError,setFeedError]=useState('');
   const [updates,setUpdates]=useState<string[]>([]);
   const [base,setBase]=useState<SharedPreview|null>(null);
@@ -146,9 +147,9 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
       previous=new Map(entries.map(a=>[a.id,a.updatedAtToken]));
       setUpdates(old=>[...new Set([...old,...added])].filter(id=>previous.has(id)));
       setLive(entries.sort((a,b)=>String(b.updatedAtToken).localeCompare(String(a.updatedAtToken),'en',{numeric:true})));
-    },e=>{if(active)setFeedError(e.code==='permission-denied'?'제출 기사 연결에 최신 규칙이 필요해요. 선생님께 Firebase 설정 3단계에서 V14 규칙을 적용해 달라고 알려 주세요.':'제출 기사 연결이 끊겼어요. 인터넷을 확인하고 새로고침해 주세요.');});
+    },e=>{if(active)setFeedError(e.code==='permission-denied'?'제출 기사를 불러올 권한이 없어요. 선생님께 제작실에서 보안 규칙을 확인해 달라고 하세요. 업데이트가 끝나면 잠시 후 다시 연결하세요.':'제출 기사 연결이 끊겼어요. 인터넷을 확인하고 다시 연결해 주세요.');});
     return ()=>{active=false;unsubscribe();};
-  },[ctx,isEditor,codeVerified,accessReady,revoked,published,final,connectionEpoch]);
+  },[ctx,isEditor,codeVerified,accessReady,revoked,published,final,connectionEpoch,feedRetry]);
   const livePreview=React.useMemo(()=>base&&live?{...base,articles:live.map(a=>{
     const authorName=paperMembers.find(c=>c.uid===a.id)?.name.replace(/^[1-9]\d?번 /,'')||base.articles.find(b=>b.id===a.id)?.authorName;
     return {...a,...(authorName?{authorName}:{})};
@@ -845,7 +846,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
           <div style={{display:workspaceMode==='EDITOR'?'block':'none'}}>
             <section className="min-w-0 space-y-4" aria-label="편집장 화면">
               {isEditor&&desk!=='team'&&editorError&&<p role="alert">{editorError}</p>}
-              {isEditor&&feedError&&<p role="alert" className="wp-warning">{feedError}</p>}
+              {isEditor&&feedError&&<p role="alert" className="wp-warning">{feedError} <button type="button" className="desk-action" disabled={!deviceOnline} onClick={()=>setFeedRetry(n=>n+1)}>제출 기사 다시 연결</button></p>}
           {!revoked&&!final&&!published&&(!isEditor||desk==="team")&&<section className="mt-5 rounded-xl border border-indigo-200 bg-white p-4 space-y-3">
             <h2 className="font-extrabold text-indigo-950">우리 신문사 편집장</h2>
             {assignment?<p className="text-xs text-slate-600">{isEditor?'현재 내가 편집장입니다.':'현재 다른 친구가 편집장을 맡고 있습니다.'}</p>:
