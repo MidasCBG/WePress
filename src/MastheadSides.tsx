@@ -12,7 +12,8 @@ export default function MastheadSides({header,change,disabled}:{
   const picture=(left:boolean)=>{
     const key=left?'logoDataUrl':'rightImage',src=header[key],label=left?'왼쪽 마크':'오른쪽 이미지';
     return <div className="wp-head-upload">
-      <label>{label}
+      <label><span>{label}</span>
+        <span className="wp-upload-action">{src?'이미지 교체':'이미지 선택'}</span>
         <input type="file" aria-label={label+' 선택'} accept="image/jpeg,image/png,image/webp"
           onChange={async e=>{
             const file=e.target.files?.[0];e.target.value='';if(!file)return;
@@ -31,11 +32,11 @@ export default function MastheadSides({header,change,disabled}:{
   };
   return <fieldset className="wp-head-sides" disabled={disabled||busy}>
     <legend>신문 제목 양쪽</legend>
+    {picture(true)}
     <div className="wp-side-switch" role="group" aria-label="오른쪽 칸 종류">
       <button type="button" aria-pressed={text===null} onClick={()=>switchSide(false)}>오른쪽 이미지</button>
       <button type="button" aria-pressed={text!==null} onClick={()=>switchSide(true)}>오른쪽 글</button>
     </div>
-    {picture(true)}
     {text===null?picture(false):<label>오른쪽 글
       <textarea rows={4} maxLength={80} value={text} placeholder="예) 제12호 · 6학년 1반" onChange={e=>{
         const v=e.target.value.split('\n').slice(0,5).join('\n');change('rightImage',HEAD_TEXT+v);

@@ -12,14 +12,16 @@
 .wp-side-switch button[aria-pressed=true]{background:#e9efff;border-color:#829cd5;color:#213779}
 .wp-head-upload img{width:42px;height:42px;object-fit:contain}
 .wp-head-sides textarea{display:block;width:100%;resize:vertical;padding:7px;font-size:13px;font-weight:400;border:1px solid #bdcde0;border-radius:6px}
-.wp-dock{position:sticky;top:6px;z-index:32;display:grid;gap:5px;padding:7px;background:white;
- color:#20324c;border:1px solid #cdd8e6;border-radius:12px;box-shadow:0 3px 10px #162e5012;font:600 12px/1.4 system-ui;min-width:0}
-.wp-teacher .wp-dock{top:96px}
+/* An in-flow placeholder prevents jumps when the bar floats above either scroller. */
+.wp-dock-space{position:relative;min-width:0;z-index:42}
+.wp-dock{display:grid;gap:5px;padding:7px;background:#fff;color:#20324c;border:1px solid #cdd8e6;
+ border-radius:12px;box-shadow:0 3px 10px #162e5012;font:600 13px/1.4 system-ui;min-width:0;container-type:inline-size}
+.wp-dock.is-floating{position:fixed;z-index:42;box-shadow:0 5px 18px #13214026;border-color:#acb9d0}
 .wp-student .wp-editor-actions{position:static}
 .wp-studio>aside{position:sticky;top:6px}
 .wp-workspace .wp-dock .story-format>div{display:contents}
 .wp-workspace .wp-dock .story-format{column-gap:3px}
-.wp-page-studio{min-width:0;container-type:inline-size}
+.wp-page-studio{min-width:0}
 @container (max-width:760px){.wp-dock .story-format strong{display:none}}
 @media(max-width:1000px){.wp-studio>aside{position:static}}
 .wp-workspace .wp-dock .story-format,.wp-dock .wp-media-options{position:static;display:flex;align-items:center;flex-wrap:wrap;gap:4px;border:0;border-radius:0;border-top:1px solid #e2e8f0;padding:5px 0 0;margin:0;background:transparent;min-width:0}
@@ -64,25 +66,80 @@
 .wp-media-frame{position:relative;min-width:0;outline:none}
 .wp-media-frame[tabindex]{cursor:pointer}
 .wp-media-frame.is-selected{outline:2px solid #6840c2;outline-offset:-1px;z-index:4}
-.wp-media-frame:not(.is-selected) .wp-scale{display:none}
-.wp-workspace button.wp-scale,button.wp-scale{position:absolute;display:block;margin:0;padding:0;z-index:5;transform:translate(-50%,-50%);width:17px;height:17px;min-width:0;min-height:0;border:0;border-radius:50%;background:transparent;touch-action:none;cursor:grab}
-.wp-scale:after{content:"";position:absolute;inset:2px;background:white;border-radius:50%;border:2px solid #6343bb;box-shadow:0 1px 3px #33265d40}
+/* Leave one visible grip on every editable graphic. Only the selected graphic owns the shared edges between adjacent pictures. */
+.wp-media-frame.can-resize{outline:1px dashed #8a77c7;outline-offset:-1px}
+.wp-media-frame.can-resize:hover{outline:2px solid #9272e1;z-index:3}
+.wp-media-frame.can-resize.is-selected{outline:2px solid #6840c2;z-index:8}
+.wp-media-frame:not(.is-selected) .wp-scale:not(.wp-scale-se){display:none}
+.wp-workspace button.wp-scale,button.wp-scale{position:absolute;display:block;margin:0;padding:0;z-index:5;
+ transform:translate(-50%,-50%) scale(var(--wp-inverse,1));width:24px;height:24px;min-width:0;min-height:0;
+ border:0;border-radius:50%;background:transparent;touch-action:none;cursor:grab;user-select:none}
+.wp-media-frame[data-small=true] .wp-scale{width:16px;height:16px}
+.wp-media-frame[data-small=true] .wp-scale:after{inset:3px}
+.wp-width-note{position:absolute;pointer-events:none;right:0;bottom:100%;transform-origin:bottom right;
+ transform:scale(var(--wp-inverse,1)) translateY(-9px);background:#5636aa;color:white;padding:2px 6px;border-radius:5px;font:600 12px/1.35 system-ui}
+.wp-scale:after{content:"";position:absolute;inset:6px;background:white;border-radius:50%;border:2px solid #6343bb;box-shadow:0 1px 3px #33265d40}
+.wp-scale-se:after{background:#6840c2;border-color:white;box-shadow:0 0 0 1px #6840c2}
 .wp-scale:hover:after,.wp-scale:focus-visible:after{background:#e0d2ff}
 .wp-live-tile figure,.wp-live-tile .wp-media-frame{user-select:none}
 .wp-live-tile figure img{pointer-events:auto}
-@media(max-width:800px){.wp-dock,.wp-teacher .wp-dock{top:0}.wp-dock .story-format strong{display:none}.wp-command-row>span{display:none}.wp-dock{gap:3px;padding:5px}.wp-dock .story-format>div{gap:2px}}
-@media print{.wp-dock,.wp-scale,.wp-slot-move{display:none!important}}
+@media(max-width:800px){.wp-dock .story-format strong{display:none}.wp-command-row>span{display:none}.wp-dock{gap:3px;padding:5px}.wp-dock .story-format>div{gap:2px}}
+@media print{.wp-dock-space,.wp-width-note,.wp-dock,.wp-scale,.wp-slot-move{display:none!important}}
 
 .wp-choose-story{font-size:12px;line-height:16px;padding:4px 0;margin:6px 0;color:#61718a}
 .wp-page-studio>details summary{line-height:16px}
-@container (max-width:650px){
- .wp-workspace .wp-dock .story-format,.wp-dock .wp-media-options{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
- .wp-workspace .wp-dock .story-format :is(button,select,input),.wp-dock .wp-media-options>*{flex-shrink:0;white-space:nowrap}
-}
-
 /* Keep the slot border from intercepting a picture handle at the page edge. */
 .wp-slot-overlay [role=separator][aria-orientation=vertical]{width:4px}
 .wp-slot-overlay [role=separator][aria-orientation=horizontal]{height:4px}
 .wp-sheet-scroll{scroll-padding-block:12px 68px}
 .wp-sheet-scroll .wp-live-text{scroll-margin-block:8px 60px}
 .wp-workspace .wp-head-sides .wp-head-upload input[type=file]{box-sizing:border-box;min-width:0}
+/* The same two rows stay in place for text, pictures and charts. */
+.wp-workspace .wp-dock .story-format,.wp-dock .wp-command-row{
+ flex-wrap:nowrap;min-width:0;align-items:center;gap:4px;white-space:nowrap;scrollbar-width:thin}
+.wp-workspace .wp-dock .story-format{height:43px;overflow-x:auto;overflow-y:hidden}
+.wp-dock .wp-command-row{height:36px}
+.wp-dock .wp-command-row>div,.wp-dock .wp-command-row>div>div{display:flex;align-items:center;flex-wrap:nowrap}
+.wp-workspace .wp-dock .wp-media-options{border:0;min-height:0;margin:0;padding:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+.wp-dock :is(button,select,input,summary,label,strong){flex-shrink:0}
+.wp-workspace .wp-dock :is(button,select){font-size:13px;padding-inline:6px;height:32px}
+.wp-workspace .wp-dock .story-format .ink-swatch{padding:0}
+.wp-workspace .wp-dock .wp-attachments summary{font:600 13px/18px system-ui}
+.wp-dock-space .wp-command-row>span{white-space:normal}
+.wp-dock-space .wp-media-options strong{font-size:13px}
+.wp-dock-space .wp-dock>p[role=alert]{position:absolute;background:#fff2d6;top:100%;font-size:12px;padding:5px;text-align:center}
+@container(max-width:760px){
+ .wp-workspace .wp-dock :is(button,select){padding-inline:4px}
+ .wp-dock .wp-command-row>span,.wp-dock .wp-media-options strong{display:none}
+ .wp-dock .wp-command-row>div>div button:last-child{display:none}
+}
+@container(max-width:600px){
+ .wp-dock:not(.wp-writing-dock) .wp-command-row{overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
+ .wp-dock .wp-command-row>div,.wp-dock .wp-command-row>fieldset{flex-shrink:0}
+ .wp-writing-dock .wp-attachments summary{max-width:104px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+ .wp-workspace .wp-writing-dock .wp-media-options{flex:1 1 0}
+}
+.wp-head-controls{display:grid;gap:12px;min-width:0}
+.wp-workspace :is(.wp-studio,.desk-review.layout)>aside{font:500 13px/1.5 system-ui}
+.wp-workspace :is(.wp-studio,.desk-review.layout)>aside :is(label,button,select,input,p,textarea,h6,span,legend,small){
+ font-size:13px;line-height:1.5;font-family:inherit}
+.wp-workspace :is(.wp-studio,.desk-review.layout)>aside :is(h3,h5){font-size:15px;line-height:1.4;font-weight:800}
+.wp-workspace :is(.wp-studio,.desk-review.layout)>aside :is(button,select){min-height:36px;border-radius:7px;padding-block:5px;line-height:18px}
+.wp-workspace .wp-head-controls label,.wp-workspace .wp-head-controls legend{display:block;font-weight:700;color:#243b54}
+.wp-workspace .wp-head-controls :is(input:not([type=file]),select,textarea,.wp-upload-action){
+ display:flex;align-items:center;justify-content:center;width:100%;min-width:0;height:36px;padding:6px 8px;
+ border:1px solid #cbd5e1;background:white;border-radius:7px;margin-top:5px;font-weight:500}
+.wp-workspace .wp-head-controls textarea{height:auto}
+.wp-workspace .wp-head-controls .wp-upload-action{font-weight:700;color:#293e78;background:#f2f5ff;border-color:#b9c8ef}
+.wp-head-upload label{position:relative;cursor:pointer}
+.wp-head-upload label:focus-within .wp-upload-action{outline:2px solid #2950a0}
+.wp-workspace .wp-head-controls .wp-head-upload input[type=file]{position:absolute;opacity:0;width:100%;height:36px;inset:auto 0 0;cursor:pointer;margin:0}
+.wp-head-controls:has(fieldset:disabled) .wp-upload-action{opacity:.55}
+.wp-head-sides>.wp-side-switch button{white-space:normal;min-width:0;padding-inline:2px}
+.wp-page-studio [contenteditable],.wp-student [data-article-paragraph],.wp-media-frame{scroll-margin-block:var(--wp-tool-offset,120px) 32px}
+.wp-dock .wp-attachments>div{white-space:normal}
+.wp-student .wp-dock .wp-attachments button{min-height:32px;height:auto}
+.wp-student .wp-writing-dock .wp-attachments label{white-space:nowrap}
+.wp-workspace .wp-dock :is(button,select):focus-visible{outline-offset:-2px}
+.wp-sheet-scroll .wp-media-frame{scroll-margin-block:16px}
+.wp-workspace .wp-head-controls .wp-head-upload input[type=file]:disabled{cursor:default}

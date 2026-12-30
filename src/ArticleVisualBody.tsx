@@ -138,6 +138,7 @@ export default function ArticleVisualBody({
   const [cutKey,setCutKey]=React.useState<string|null>(null);
   const root=React.useRef<HTMLDivElement>(null);
   const [preview,setPreview]=React.useState<{key:string;width:number}|null>(null);
+  React.useEffect(()=>{if(!onMediaResize&&!editable)setPreview(null);},[!!onMediaResize,editable]);
   // Plain-text articles should keep the original one-paragraph print model.
   // Wrapping every line in extra block elements can cause false clipping in
   // short newspaper slots despite the contents being unchanged.
@@ -192,7 +193,7 @@ export default function ArticleVisualBody({
     return <figure key={item.key}
       draggable={editable&&!preview}
       onDragStart={e=>{
-        if(!editable||preview){e.preventDefault();return;}
+        if(!editable||preview||(e.target as HTMLElement).closest('.wp-scale')){e.preventDefault();return;}
         e.dataTransfer.setData('application/x-wepress-article-image',item.key);
         e.dataTransfer.effectAllowed='move';setDragged(item.key);
       }}
@@ -259,14 +260,6 @@ export default function ArticleVisualBody({
               onClick={()=>shiftOrder(item.key,1)}
               className="rounded border border-indigo-200 px-2 py-1 disabled:opacity-40">↓ 뒤로</button>
           </div>}
-        {!simpleEditingControls&&<label className="flex gap-2 items-center">
-          이미지 크기
-          <input type="range" min="25" max="100" step="5" value={width}
-            aria-label={item.title+' 이미지 크기'} onChange={e=>onWidthChange?onWidthChange(item.key,Number(e.target.value)):
-              onPositionChange?.({...item.position,width:Number(e.target.value)})}
-            className="flex-1 min-w-0"/>
-          {width}%
-        </label>}
       </figcaption>}
     </figure>;
   };

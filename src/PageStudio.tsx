@@ -1,4 +1,4 @@
-import './Editing.css';
+import FloatingTools from './FloatingTools';
 import React,{useRef,useState} from 'react';
 import PersonalPageCanvas from './PersonalPageCanvas';
 import NewspaperObjectInspector from './NewspaperObjectInspector';
@@ -88,7 +88,7 @@ export default function PageStudio(props:Props){
      warn(v.length!==value.length?'입력 길이와 줄바꿈을 확인하세요.':part==='title'&&!v.trim()?'기사 제목을 입력한 뒤 저장하세요.':'');
      if(v!==copy[part])saveStory(a,rebaseText(normalizeArticleAppearance(copy.appearance),part,copy[part],v),part,v);
    },
-   image:(sid,item)=>{onSelect(sid);pick({id:sid,key:item.key});},
+   image:(sid,item)=>{onSelect(sid);setRange(startSelection);pick({id:sid,key:item.key});},
    resize:(sid,item,width)=>place(sid,{...item.position,width})
  };
  const focusPart=(r:typeof startSelection)=>{
@@ -109,10 +109,10 @@ export default function PageStudio(props:Props){
  };
  const format=design.articleStyles?.[id||''];
  return <div className="wp-page-studio" ref={host}>
-   <div className="wp-dock">
+   <FloatingTools enabled={!disabled}>
      <div className="wp-command-row">
        <NewspaperEditToolbar {...props}/>
-       {id&&<><label>인쇄 크기 <select aria-label="기사 인쇄 글자 크기" disabled={disabled}
+       {id&&!focused&&<><label>인쇄 크기 <select aria-label="기사 인쇄 글자 크기" disabled={disabled}
          value={fontSizeForArticle(design.fonts,id)} onChange={e=>changeDesign({...design,fonts:{...design.fonts,[id]:Number(e.target.value)}})}>
          {Array.from({length:11},(_,i)=><option key={i} value={i+8}>{i+8}pt</option>)}
        </select></label>
@@ -125,15 +125,16 @@ export default function PageStudio(props:Props){
            changeDesign(withEdit(design,id,null));choose(id);
          }
        }}>기자 원문으로 복원</button>}</>}
-     </div>
-     {id&&focused?<MediaOptions item={{...focused,position:locate(id,focused.key)}} disabled={disabled} change={p=>place(id,p)}>
+     {id&&focused&&<MediaOptions item={{...focused,position:locate(id,focused.key)}} disabled={disabled} change={p=>place(id,p)}>
        {stack.length>1&&<><button type="button" disabled={rank<=0} onClick={()=>shift(-1)}>앞으로</button>
        <button type="button" disabled={rank===stack.length-1} onClick={()=>shift(1)}>뒤로</button></>}
        <button type="button" onClick={()=>focusPart(startSelection)}>글 서식</button>
-     </MediaOptions>:<StoryFormatting style={appearance} selection={range} setSelection={focusPart}
-       disabled={disabled||!original} onChange={style=>original&&saveStory(original,style)}/>}
+     </MediaOptions>}
+     </div>
+     <StoryFormatting style={appearance} selection={range} setSelection={focusPart}
+       disabled={disabled||!original} onChange={style=>{if(original){pick(null);saveStory(original,style);}}}/>
      {warning&&<p role="alert">{warning}</p>}
-   </div>
+   </FloatingTools>
    {!id&&<div className="wp-choose-story">지면에서 기사를 선택하면 칸 위치와 여백을 조절할 수 있어요.</div>}
    <NewspaperObjectInspector story={story} appearance={appearance} selected={id??null} selectedTitle={story?.title}
      slots={slots} design={design} disabled={disabled} onSlotsChange={props.onChange} onDesignChange={changeDesign}/>

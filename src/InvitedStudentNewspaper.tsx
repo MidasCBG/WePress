@@ -1,3 +1,5 @@
+import FloatingTools from './FloatingTools';
+import {APP_VERSION} from './version';
 import {MediaOptions} from './MediaFrame';
 import React,{useCallback,useEffect,useRef,useState} from 'react';
 import { BookOpen, Download, LogIn, RefreshCcw, Save, Upload } from 'lucide-react';
@@ -625,6 +627,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
           <h1 className="text-xl font-bold">WePress · {codeVerified&&isEditor?'학생 편집장':'학생 기자'}</h1>
           {!codeVerified&&<p className="text-xs text-stone-300 mt-1">신문사에 입장하려면 안내받은 학교·학급과 입장 코드를 확인해 주세요.</p>}
         </div>
+        <span className="ml-auto text-xs text-stone-200">{APP_VERSION}</span>
       </header>
       <div className="p-6 space-y-4">
         {loading && <p role="status" className="text-slate-600">초대 확인 및 자료 불러오는 중…</p>}
@@ -785,7 +788,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
                 {unlockRequest?.status==='APPROVED'&&<span className="text-xs text-emerald-800 font-bold">편집장 수정 허가 완료 · 수정 후 다시 제출하세요.</span>}
                 {!reporterLocked&&hasSubmittedOnce&&<span className="text-xs text-emerald-700 font-bold">수정 허가됨 · 다시 제출 가능</span>}
               </div>
-          <div className="wp-dock wp-writing-dock">
+          <FloatingTools writing enabled={!reporterLocked&&!published&&!publicationRequested&&!revoked}>
           <div className="wp-command-row">
             <details ref={attachments} className="wp-attachments"><summary>사진·그래프 관리　{photoCount+graphs.length}/4</summary>
               <div>          <section className="border-t border-slate-200 pt-4 space-y-2" aria-label="기사 사진">
@@ -814,17 +817,18 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
 
 </div>
             </details>
-            <span>본문에서 문단을 고른 뒤 사진을 넣으세요.</span>
-          </div>
-          {mediaItem&&!reporterLocked&&!published&&!publicationRequested&&!revoked?<MediaOptions
+            {!mediaItem&&<span>문단을 선택한 뒤 사진을 넣으세요.</span>}
+          {mediaItem&&!reporterLocked&&!published&&!publicationRequested&&!revoked&&<MediaOptions
             disabled={mediaDisabled} item={{...mediaItem,position:imagePositions.find(p=>p.key===mediaItem.key)??defaultImagePosition(mediaItem.key,content)}}
             change={p=>void updateImagePosition(p)}>
             <button type="button" onClick={()=>void positionImageAtCursor(mediaItem.key)}>선택 문단에 배치</button>
             <button type="button" onClick={()=>pickMedia(null)}>글 서식</button>
-          </MediaOptions>:<StoryFormatting style={appearance} selection={selection} setSelection={select}
-            disabled={reporterLocked||busy||published||publicationRequested||revoked}
-            onChange={value=>{setAppearance(value);setAppearanceCustomized(true);markDirty();}}/>}
+          </MediaOptions>}
           </div>
+          <StoryFormatting style={appearance} selection={selection} setSelection={select}
+            disabled={reporterLocked||busy||published||publicationRequested||revoked}
+            onChange={value=>{pickMedia(null);setAppearance(value);setAppearanceCustomized(true);markDirty();}}/>
+          </FloatingTools>
           <label className="block text-sm font-bold text-slate-800">기사 제목
             <input value={title} disabled={published||publicationRequested||reporterLocked||revoked||busy} onSelect={e=>inputSelection('title',e.currentTarget)} onFocus={e=>inputSelection('title',e.currentTarget)}
               onChange={e=>updateText('title',e.target.value)} maxLength={200}
@@ -856,7 +860,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
               <div onMouseUp={selectBody} onPointerUp={()=>requestAnimationFrame(selectBody)} onKeyUp={selectBody}
                 onFocus={e=>{if((e.target as HTMLElement).closest('[data-article-paragraph]')){pickMedia(null);select(startSelection);}}} style={sectionStyle(appearance,'content')}>
               <ArticleVisualBody body={content} visuals={articleVisuals} spans={appearance.sections?.content?.ranges}
-                simpleEditingControls mediaKey={focusKey} onMediaFocus={item=>pickMedia(item.key)}
+                simpleEditingControls mediaKey={focusKey} onMediaFocus={item=>{select(startSelection);pickMedia(item.key);}}
                 positions={mapPositions(imagePositions)}
                 editable={!mediaDisabled}
                 onBodyChange={reporterLocked||published||publicationRequested||revoked||busy?undefined:value=>updateText('content',value)}
@@ -983,7 +987,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
               ? <StudentClassSurveys ctx={ctx} disabled={attaching||busy||published||publicationRequested||revoked}/>
               : <InvitedStudentSurveys ctx={ctx} disabled={busy||published||publicationRequested||revoked}/>}
           </div>}
-          {!revoked&&(!isEditor||final||published)&&<InvitedStudentSharedPreview final={final} preview={sharingView} charts={allCharts} photos={allPhotos} imagePositions={allImagePositions} published={published}/>}
+          {!revoked&&(!isEditor||final||published)&&<InvitedStudentSharedPreview awaiting={publicationRequested} final={final} preview={sharingView} charts={allCharts} photos={allPhotos} imagePositions={allImagePositions} published={published}/>}
           {ctx&&isEditor&&submitted&&!revoked&&!published&&!final&&<div hidden={desk!=="layout"}>
             <InvitedStudentEditor ctx={ctx} classmates={paperMembers} mediaReady={loadedMedia===mediaIds&&!mediaWarning&&deviceOnline&&!connectionIssue} preview={livePreview} committed={committedView} charts={allCharts} photos={allPhotos} imagePositions={allImagePositions} publicationRequested={publicationRequested}
               disabled={!live||!!feedError||busy||editorBusy||published||publicationRequested||revoked||!deviceOnline||!!connectionIssue}

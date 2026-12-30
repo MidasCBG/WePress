@@ -59,6 +59,25 @@ const open=async uid=>{
   await p.goto('http://127.0.0.1:5491/'+html+'?'+uid);
   return p;
 };
+async function checkDock(p,role){
+  const dock=p.locator('.wp-dock:visible').first();
+  const settle=()=>p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+  const view=p.viewportSize();
+  for(const width of [1024,1280]){
+    await p.setViewportSize({width,height:610});
+    await dock.evaluate(el=>el.parentElement.scrollIntoView({block:'start'}));
+    await settle();
+    const first=await dock.boundingBox();
+    await p.evaluate(()=>window.scrollBy(0,64));
+    await settle();
+    const after=await dock.boundingBox();
+    assert.ok(Math.abs(first.y-after.y)<1.1&&first.height===after.height,role+' toolbar moved: '+JSON.stringify([first,after]));
+    assert.equal(await dock.evaluate(el=>getComputedStyle(el).position),'fixed',role);
+    assert.ok(await dock.getByRole('button',{name:'굵게',exact:true}).isVisible());
+    console.log('Dock',role,width,first.y,after.y,after.height);
+  }
+  await p.setViewportSize(view);await settle();
+}
 async function submit(p,title){
   await p.getByPlaceholder('기사 제목을 입력하세요').fill(title);
   await p.getByPlaceholder('기사를 짧게 소개하는 부제목').fill('부제');
@@ -68,6 +87,7 @@ async function submit(p,title){
   await btn(p,'빨강').click();await btn(p,'굵게').click();
   await p.locator('[data-article-paragraph="0"] span').first().waitFor();
   if(p.url().endsWith('?reporter')){
+    await checkDock(p,'reporter');
     await p.locator('.wp-attachments summary').click();
     const base64=await p.evaluate(()=>{
       const c=document.createElement('canvas');c.width=280;c.height=145;
@@ -77,11 +97,19 @@ async function submit(p,title){
     });
     await p.locator('[aria-label="기사 사진"] input[type=file]').first().setInputFiles({name:'school.png',mimeType:'image/png',buffer:Buffer.from(base64,'base64')});
     const frame=p.locator('[aria-label="기사 본문 직접 편집"] .wp-media-frame');
+    await frame.scrollIntoViewIfNeeded();
+    const grip=frame.locator('.wp-scale-se');
+    await grip.waitFor({state:'visible'});
+    const previous=Number(await grip.getAttribute('aria-valuenow'));
+    const bounds=await grip.boundingBox();
+    await p.mouse.move(bounds.x+bounds.width/2,bounds.y+bounds.height/2);
+    await p.mouse.down();await p.mouse.move(bounds.x+55,bounds.y+24,{steps:7});await p.mouse.up();
+    await p.waitForFunction(old=>{const el=document.querySelector('.wp-media-frame .wp-scale-se');return el&&Number(el.getAttribute('aria-valuenow'))>old;},previous);
     await frame.click();
     const h=frame.getByRole('slider');
     assert.equal(await h.count(),8);
     await h.first().press('Home');
-    await p.locator('.wp-writing-dock output').filter({hasText:'25%'}).waitFor();
+    await frame.locator('output').filter({hasText:'25%'}).waitFor();
     await body.click();
     assert.ok(await btn(p,'굵게').isVisible());
   }
@@ -113,6 +141,10 @@ try{
   assert.equal(await fields.count(),2);
   const metrics=await fields.evaluateAll(els=>els.map(el=>[getComputedStyle(el).fontSize,el.offsetHeight,el.offsetWidth]));
   assert.deepEqual(metrics[0],metrics[1]);
+  const labels=await editor.locator('.wp-head-upload label,.wp-studio aside:last-child p').evaluateAll(els=>[...new Set(els.map(el=>getComputedStyle(el).fontSize))]);
+  assert.deepEqual(labels,['13px']);
+  const buttonHeights=await editor.locator('.wp-upload-action,.wp-side-switch button,.wp-studio aside:last-child button').evaluateAll(els=>[...new Set(els.map(el=>el.offsetHeight))]);
+  assert.deepEqual(buttonHeights,[36]);
   await btn(editor,'오른쪽 글').click();
   await editor.locator('.wp-head-sides textarea').fill('제12호 · 우리 반');
   assert.equal(await head.textContent(),'제12호 · 우리 반');
@@ -129,7 +161,12 @@ try{
   await btn(editor,'빈 칸에 넣기').first().click();
   assert.equal(await btn(editor,'기사 직접 수정').count(),0);
   const frame=editor.locator('.wp-proof-page.is-edit [data-print-article-id="reporter"] .wp-media-frame');
+  await checkDock(editor,'editor');
+  const bar=editor.locator('.wp-dock:visible').first();
+  const prevHeight=(await bar.boundingBox()).height;
   await frame.click();
+  assert.equal((await bar.boundingBox()).height,prevHeight);
+  assert.ok(await bar.getByRole('button',{name:'굵게'}).isVisible());
   const handle=frame.locator('.wp-scale-e');
   assert.equal(await handle.getAttribute('aria-valuenow'),'25');
   await handle.waitFor({state:'visible'});
@@ -172,6 +209,9 @@ try{
   assert.equal(await btn(teacher,'기사 직접 수정').count(),0);
   const teacherImage=teacher.locator('.wp-proof-page.is-edit [data-print-article-id="reporter"] .wp-media-frame');
   await teacherImage.click();
+  await btn(teacher,'발간 전 확인').click();
+  await checkDock(teacher,'teacher-proof');
+  await teacherImage.click();
   assert.equal(await teacherImage.getByRole('slider').count(),8);
   assert.equal(await teacherImage.locator('.wp-scale-e').getAttribute('aria-valuenow'),'30');
   await teacher.locator('.wp-proof-page.is-edit [data-print-article-id="reporter"] [data-story-part="title"]').fill('선생님 최종본');
@@ -179,6 +219,7 @@ try{
   for(const p of [editor,reporter])await p.locator('.wp-proof-page h2').filter({hasText:'선생님 최종본'}).waitFor();
   assert.equal(await btn(editor,'편집 시작하기').count(),0);
   assert.ok(await btn(teacher,'발간 확정').isDisabled());
+  assert.equal(await teacher.locator('.wp-scale:visible,.wp-live-text:visible').count(),0);
   await btn(teacher,'지면 잘림 검사').click();await btn(teacher,'발간 확정').click();
   for(const p of pages)await p.locator('.wp-stamp').waitFor();
   assert.deepEqual(errors,[]);

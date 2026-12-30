@@ -8,7 +8,7 @@ const handles=[
  ['sw','왼쪽 아래',-1,1],['w','왼쪽',-1,0]
 ] as const;
 export const clampWidth=(n:number)=>Math.min(100,Math.max(25,Math.round(n)));
-type Session={base:number;id:number;x:number;y:number;width:number;height:number;next:number};
+type Session={base:number;id:number;x:number;y:number;width:number;height:number;next:number;scrollX:number;scrollY:number};
 export function MediaFrame({src,title,width,row,printMode,maxHeight,active,focus,commit,preview}:{
  src:string;title:string;width:number;row:boolean;printMode:boolean;maxHeight:string|number;
  active:boolean;focus?:()=>void;commit?:(width:number)=>void;preview:(width?:number)=>void
@@ -16,17 +16,48 @@ export function MediaFrame({src,title,width,row,printMode,maxHeight,active,focus
  const box=useRef<HTMLDivElement>(null);
  const drag=useRef<Session|null>(null);
  const cancel=()=>{drag.current=null;preview();};
- return <div className={'wp-media-frame'+(active?' is-selected':'')} ref={box}
+ // Keep the hit targets in screen pixels even inside the scaled A4/A3 preview.
+ React.useLayoutEffect(()=>{
+   const el=box.current;
+   if(!el||!commit){
+     if(drag.current)cancel();
+     return;
+   }
+   const measure=()=>{
+     const rect=el.getBoundingClientRect();
+     if(!rect.width||!el.offsetWidth)return;
+     el.style.setProperty('--wp-inverse',String(el.offsetWidth/rect.width));
+     el.style.setProperty('--wp-inset-x',Math.max(2,Math.min(6,(rect.width-46)/2))+'px');
+     el.style.setProperty('--wp-inset-y',Math.max(2,Math.min(6,(rect.height-46)/2))+'px');
+     el.dataset.small=rect.width<50||rect.height<50?'true':'false';
+   };
+   measure();
+   const observer=new ResizeObserver(measure);
+   observer.observe(el);
+   const sheet=el.closest('.wp-proof-page');
+   if(sheet)observer.observe(sheet);
+   window.addEventListener('resize',measure);
+   return ()=>{observer.disconnect();window.removeEventListener('resize',measure);};
+ },[!!commit]);
+ const scrollDelta=()=>{
+   const scroller=box.current?.closest('.wp-sheet-scroll');
+   const tile=box.current?.closest('.wp-live-tile');
+   return {scrollX:window.scrollX+(scroller?.scrollLeft??0)+(tile?.scrollLeft??0),
+           scrollY:window.scrollY+(scroller?.scrollTop??0)+(tile?.scrollTop??0)};
+ };
+ return <div className={'wp-media-frame'+(commit?' can-resize':'')+(active?' is-selected':'')} ref={box}
     style={{width:row?width+'%':'100%',margin:row?'0 auto':0}}
     tabIndex={commit?0:undefined} onFocus={focus} onClick={focus}
     onPointerDown={focus} aria-label={commit?title+' 선택':undefined}>
     <img src={src} alt={title} draggable={false} className={printMode?'wepress-print-photo':''}
       style={{display:'block',width:'100%',height:'auto',objectFit:'contain',maxHeight,margin:0}}/>
+    {commit&&active&&<output aria-label="현재 이미지 너비" className="wp-width-note">{width}%</output>}
     {commit&&handles.map(([name,label,h,v])=><button key={name} type="button" draggable={false}
       className={'wp-scale wp-scale-'+name} role="slider" aria-label={title+' '+label+' 크기 조절 손잡이'}
       aria-valuemin={25} aria-valuemax={100} aria-valuenow={width} aria-valuetext={width+'%'}
       title={label+' 손잡이 · 끌거나 방향키로 크기 조절'}
-      style={{left:(h+1)*50+'%',top:(v+1)*50+'%',cursor:name+'-resize'}}
+      style={{left:'calc('+(h+1)*50+'% - '+h+' * var(--wp-inset-x,0px) * var(--wp-inverse,1))',
+             top:'calc('+(v+1)*50+'% - '+v+' * var(--wp-inset-y,0px) * var(--wp-inverse,1))',cursor:name+'-resize'}}
       onDragStart={e=>{e.stopPropagation();e.preventDefault();}}
       onKeyDown={e=>{
         if(!['ArrowUp','ArrowRight','ArrowDown','ArrowLeft','Home','End'].includes(e.key))return;
@@ -35,22 +66,24 @@ export function MediaFrame({src,title,width,row,printMode,maxHeight,active,focus
         if(next!==width)commit(next);
       }}
       onPointerDown={e=>{
-        if(!e.isPrimary||e.button!==0)return;
+        if(!e.isPrimary||e.button!==0||drag.current)return;
         e.preventDefault();e.stopPropagation();focus?.();
         const rect=box.current!.getBoundingClientRect();
-        drag.current={base:width,id:e.pointerId,x:e.clientX,y:e.clientY,width:rect.width/width,height:rect.height/width,next:width};
+        if(!rect.width||!rect.height)return;
+        drag.current={...scrollDelta(),base:width,id:e.pointerId,x:e.clientX,y:e.clientY,width:rect.width/width,height:rect.height/width,next:width};
         e.currentTarget.setPointerCapture(e.pointerId);
       }}
       onPointerMove={e=>{
         const d=drag.current;if(!d||d.id!==e.pointerId)return;
-        const dx=h*(e.clientX-d.x)*(row?2:1)/Math.max(.01,d.width);
-        const dy=v*(e.clientY-d.y)/Math.max(.01,d.height);
+        const {scrollX,scrollY}=scrollDelta();
+        const dx=h*(e.clientX-d.x+scrollX-d.scrollX)*(row?2:1)/Math.max(.01,d.width);
+        const dy=v*(e.clientY-d.y+scrollY-d.scrollY)/Math.max(.01,d.height);
         d.next=clampWidth(d.base+(Math.abs(dx)>Math.abs(dy)?dx:dy));
-        preview(d.next);
+        if(d.next!==width)preview(d.next);
       }}
       onPointerUp={e=>{
         const d=drag.current;if(!d||d.id!==e.pointerId)return;
-        cancel();if(d.next!==d.base)commit(d.next);
+        cancel();if(d.next!==d.base&&box.current?.isConnected)commit(d.next);
       }}
       onPointerCancel={cancel} onLostPointerCapture={()=>{if(drag.current)cancel();}}
     />)}
@@ -62,9 +95,6 @@ export function MediaOptions({item,change,disabled,children}:{
  const p=item.position;
  return <fieldset disabled={disabled} className="wp-media-options" aria-label="사진과 그래프 서식">
    <strong title={item.title}>{item.title}</strong>
-   <button type="button" aria-label="이미지 축소" disabled={p.width<=25} onClick={()=>change({...p,width:clampWidth(p.width-5)})}>−</button>
-   <output>{p.width}%</output>
-   <button type="button" aria-label="이미지 확대" disabled={p.width>=100} onClick={()=>change({...p,width:clampWidth(p.width+5)})}>＋</button>
    <select aria-label="글 배치" value={p.flow==='ROW'?'ROW':p.side} onChange={e=>{
      const value=e.target.value;change({...p,flow:value==='ROW'?'ROW':'WRAP',side:value==='ROW'?p.side:value==='right'?'right':'left'});
    }}>

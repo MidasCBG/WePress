@@ -5,7 +5,7 @@ import type {StudentPersonalContext} from './lib/personalStudent';
 import type {ArticleChart} from './lib/personalArticleCharts';
 import type {ArticleImagePosition} from './lib/articleImagePositions';
 import PageStudio from './PageStudio';
-import MastheadSides from './MastheadSides';
+import MastheadControls from './MastheadControls';
 import {sendEditorRevisionRequest} from './lib/editorRevisionRequests';
 import type {EditorialArticle} from './lib/personalEditorial';
 import type {SharedPreview} from './lib/personalSharedPreview';
@@ -286,7 +286,7 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
     </div>
     <p className="text-xs text-indigo-950">
       {started?'기사 제목을 끌어 배치하세요. 친구들에게 보여 주거나 발간을 요청할 때 [저장 및 공유]를 누르세요.':
-        publicationRequested?'선생님의 최종 저장 후 확인할 수 있습니다.':'편집 시작하기 → 저장 및 공유 → 선생님께 발간 요청 순으로 진행하세요.'}
+        publicationRequested?'선생님의 최종 저장 후 확인할 수 있습니다.':'지금은 읽기 전용입니다. [편집 시작하기]를 누르면 글과 사진을 지면에서 바로 고칠 수 있어요.'}
       {outdated&&!busy&&<span role="alert" className="block text-rose-800">다른 화면에서 지면이 변경됐어요. 최신 지면을 확인하세요.</span>}
     </p>
     <details className="text-xs leading-relaxed text-slate-600"><summary>작업본 보관 안내 · 이 기기에서 7일</summary>이 기기의 임시 지면은 마지막 수정 후 최대 7일간 복원할 수 있어요. 수업이 끝나기 전에 <strong>저장 및 공유</strong>를 누르세요. 저장한 지면과 제출된 기사는 7일 뒤에도 남아요.</details>
@@ -310,45 +310,7 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
 
     {design&&preparedPreview?.slots?.length?<div className="wp-studio">
       <aside className="rounded-xl bg-white border p-3 space-y-3">
-        <h3 className="text-sm font-extrabold">신문 헤드</h3>
-        {([
-          ['paperTitle','신문 제목',80],['kicker','머리글',100],
-          ['tagline','소개 문구',140],['publishers','발간자',160]
-        ] as const).map(([key,label,max])=><label key={key} className="block text-xs font-bold">{label}
-          <input value={design.masthead[key]} maxLength={max} disabled={!started||busy||disabled}
-            onChange={e=>changeHeader(key,e.target.value)}
-            className="block w-full rounded border p-2 mt-1 text-xs"/>
-        </label>)}
-        <label className="block text-xs font-bold">발간일
-          <input type="date" value={design.masthead.date} disabled={!started||busy||disabled}
-            onChange={e=>changeHeader('date',e.target.value)}
-            className="w-full border rounded p-2 mt-1 text-xs"/>
-        </label>
-        <label className="block text-xs font-bold">신문 제목 크기 {design.masthead.titleSize}pt
-          <input type="range" min="18" max="144" value={design.masthead.titleSize}
-            disabled={!started||busy||disabled} onChange={e=>changeHeader('titleSize',Number(e.target.value))}
-            className="w-full"/>
-        </label>
-        <label className="block text-xs font-bold">제목 정렬
-          <select value={design.masthead.align} disabled={!started||busy||disabled}
-            onChange={e=>changeHeader('align',e.target.value)} className="w-full border rounded p-2 mt-1">
-            <option value="left">왼쪽</option><option value="center">가운데</option><option value="right">오른쪽</option>
-          </select>
-        </label>
-        {([
-          ['accent','강조색',[
-            ['#1c1917','먹색'],['#1e3a8a','남색'],['#7c2d12','갈색'],
-            ['#14532d','초록'],['#6b21a8','보라'],['#be123c','분홍']]],
-          ['background','신문 바탕',[
-            ['#f8f3e8','신문지'],['#ffffff','흰색'],['#f1f5f9','회색'],
-            ['#fff7ed','아이보리'],['#f0fdf4','연초록']]]
-        ] as const).map(([key,label,options])=><label key={key} className="block text-xs font-bold">{label}
-          <select value={design.masthead[key]} disabled={!started||busy||disabled}
-            onChange={e=>changeHeader(key,e.target.value)} className="w-full border rounded p-2 mt-1 text-xs">
-            {options.map(([value,name])=><option key={value} value={value}>{name}</option>)}
-          </select>
-        </label>)}
-        <MastheadSides header={design.masthead} change={changeHeader} disabled={!canEdit}/>
+        <MastheadControls header={design.masthead} change={changeHeader} disabled={!canEdit||outdated}/>
       </aside>
       <div className="min-w-0">
         <div className="flex flex-wrap gap-2 mb-2 items-center">
@@ -372,7 +334,7 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
           changeDesign={next=>{setDesign(next);setDirty(true);}}/>
       </div>
       <aside className="bg-white border rounded-xl p-3 space-y-3">
-        <h3 className="text-xs font-extrabold">제출 기사 {articles.length}편</h3>
+        <h3 className="wp-panel-heading">제출 기사 {articles.length}편</h3>
         <p className="text-[11px] text-slate-500">원문은 끝까지 읽을 수 있어요. 인쇄할 때는 지면 칸에 맞게 배치하세요.</p>
         {articles.map(article=><div key={article.id} className="border rounded-lg p-2 space-y-1"
           draggable={started&&!disabled} onDragStart={e=>e.dataTransfer.setData('application/x-wepress-article',article.id)}>

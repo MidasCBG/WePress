@@ -1,6 +1,6 @@
 import type {MediaPlacement} from './lib/personalDesign';
 import PageStudio from './PageStudio';
-import MastheadSides from './MastheadSides';
+import MastheadControls from './MastheadControls';
 import {PaperProof} from './PaperProof';
 import {cleanCommittedDesign} from './lib/personalEditorWorkspace';
 import React,{useCallback,useEffect,useMemo,useState} from 'react';
@@ -104,7 +104,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const [editBody,setEditBody]=useState('');
   const [feedbackId,setFeedbackId]=useState<string|null>(null);
   const [feedbackText,setFeedbackText]=useState('');
-  const editable=!!data&&!frozen&&mode==='layout'&&!busy&&!remoteUpdate;
+  const editable=!!data&&!frozen&&(mode==='layout'||mode==='proof')&&!busy&&!remoteUpdate;
   const history=useEditorialHistory(design?{slots,design}:null,editable);
   const undoLocal=()=>{
     if(!editable)return;
@@ -848,7 +848,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       {[['articles','기사 검토'],['layout','지면 편집'],['proof',data?.status==='PUBLISHED'?'인쇄·저장':'발간 전 확인']].map(([id,label])=>
         <button type="button" key={id} disabled={(frozen&&id!=='proof')||(!!publicationRequest&&id==='articles')} aria-pressed={mode===id} onClick={()=>switchMode(id)}>{label}</button>)}
     </div>
-    {mode==='layout'&&!frozen&&<div className="wp-new-stories">
+    {(mode==='layout'||mode==='proof')&&!frozen&&<div className="wp-new-stories">
       <strong>{publicationRequest?'편집장 발간 요청 · 교사 최종 검토':studentEditor?'편집장 발간 요청 대기':'교사 편집'}</strong>
       <button type="button" disabled={!!(waitingForLayout||busy||outputBlocked||!items.length||(studentEditor&&!publicationRequest))}
         onClick={()=>void saveLayout(true)}>최종 저장 · 학생에게 공유</button>
@@ -884,7 +884,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       </div>
     </div>}
     {mode==='proof'&&<div className="desk-banner">
-      <p>{data?.status==='PUBLISHED'?'발간 확정 · 인쇄물에는 도장이 표시되지 않습니다.':!frozen?'지면 편집에서 최종 저장을 눌러 학생에게 공유하세요.':printReport&&!printOverflowMessage(printReport)?'잘림 검사 통과 · 최종 발간을 확정할 수 있어요.':'읽기 전용 · 지면 잘림 검사를 진행하세요.'}</p>
+      <p>{data?.status==='PUBLISHED'?'발간 확정 · 인쇄물에는 도장이 표시되지 않습니다.':!frozen?'글을 누르거나 사진과 그래프의 손잡이를 끌어 마지막으로 고치세요. 최종 저장 후에는 읽기 전용입니다.':printReport&&!printOverflowMessage(printReport)?'잘림 검사 통과 · 최종 발간을 확정할 수 있어요.':'읽기 전용 · 지면 잘림 검사를 진행하세요.'}</p>
       {data?.status==='REVIEW'&&<button type="button" className="desk-primary" disabled={outputBlocked||busy||printBusy||!printReport||!!printOverflowMessage(printReport)} onClick={publish}>발간 확정</button>}
       <button type="button" className="desk-action" disabled={!data||outputBlocked||busy||changed||printBusy||!items.length}
         onClick={checkProof}>지면 잘림 검사</button>
@@ -992,57 +992,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     {data&&<>
       <div className={'desk-review '+mode}>
         <aside className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-3 xl:sticky xl:top-4">
-          <h5 className="text-sm font-extrabold text-slate-900">디자인 도구</h5>
-          <p className="text-[11px] text-slate-600">신문 헤드의 이름·날짜·발간자 외 장식과 스타일을 선택할 수 있습니다.</p>
-          {design&&<>
-            {([
-              ['paperTitle','신문 제목',80],
-              ['kicker','상단 장식 글귀',100],
-              ['tagline','신문 소개 문구',140],
-              ['publishers','발간한 사람들',160],
-            ] as const).map(([key,label,max])=><label key={key} className="block text-[11px] font-bold text-slate-700">{label}
-              <input className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-xs"
-                value={design.masthead[key]} maxLength={max} disabled={busy||data.status==='PUBLISHED'}
-                onChange={e=>updateMasthead(key,e.target.value)}/>
-            </label>)}
-            <label className="block text-[11px] font-bold text-slate-700">발간일
-              <input type="date" className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2 text-xs"
-                value={design.masthead.date} disabled={busy||data.status==='PUBLISHED'}
-                onChange={e=>updateMasthead('date',e.target.value)}/>
-            </label>
-            <label className="block text-[11px] font-bold text-slate-700">제목 정렬
-              <select value={design.masthead.align}
-                disabled={busy||data.status==='PUBLISHED'}
-                onChange={e=>updateMasthead('align',e.target.value)}
-                className="mt-1 w-full rounded-lg border bg-white p-2 text-xs">
-                <option value="left">왼쪽</option><option value="center">가운데</option><option value="right">오른쪽</option>
-              </select>
-            </label>
-            <label className="block text-[11px] font-bold text-slate-700">헤드 제목 크기 · {design.masthead.titleSize}pt
-              <input type="range" min="18" max="144" step="1" value={design.masthead.titleSize}
-                disabled={busy||data.status==='PUBLISHED'} className="w-full"
-                onChange={e=>updateMasthead('titleSize',Number(e.target.value))}/>
-            </label>
-            <label className="block text-[11px] font-bold text-slate-700">헤드 강조 색상
-              <select value={design.masthead.accent} className="mt-1 w-full rounded-lg border bg-white p-2 text-xs"
-                disabled={busy||data.status==='PUBLISHED'} onChange={e=>updateMasthead('accent',e.target.value)}>
-                {[
-                  ['#1c1917','먹색'],['#1e3a8a','남색'],['#7c2d12','갈색'],
-                  ['#14532d','초록'],['#6b21a8','보라'],['#be123c','분홍']
-                ].map(([value,label])=><option key={value} value={value}>{label}</option>)}
-              </select>
-            </label>
-            <MastheadSides header={design.masthead} change={updateMasthead} disabled={!editable||!!incoming}/>
-            <label className="block text-[11px] font-bold text-slate-700">신문 바탕
-              <select value={design.masthead.background} className="mt-1 w-full rounded-lg border bg-white p-2 text-xs"
-                disabled={busy||data.status==='PUBLISHED'} onChange={e=>updateMasthead('background',e.target.value)}>
-                {[
-                  ['#f8f3e8','신문지'],['#ffffff','흰색'],['#f1f5f9','연회색'],
-                  ['#fff7ed','아이보리'],['#f0fdf4','연초록']
-                ].map(([value,label])=><option key={value} value={value}>{label}</option>)}
-              </select>
-            </label>
-          </>}
+          {design&&<MastheadControls header={design.masthead} change={updateMasthead} disabled={!editable||!!incoming}/>}
           <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-3 space-y-2">
             <h6 className="text-xs font-extrabold">처음 신문 지면 나누기</h6>
             <p className="text-[11px]">처음 설정한 영역은 기사 수정 요청이 발생해도 자리를 유지합니다.</p>
@@ -1074,8 +1024,8 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
               + 지면 추가
             </button>}
           </div>
-          {mode==='proof'?<PaperProof input={{data,photos,charts,imagePositions,reporterNames}} stamp={data.status==='PUBLISHED'} page={currentPage}/>:
-            mode==='layout'&&design&&<PageStudio zoom={zoom} onZoom={setZoom} onUndo={undoLocal} onRedo={redoLocal}
+          {mode==='proof'&&frozen?<PaperProof input={{data,photos,charts,imagePositions,reporterNames}} stamp={data.status==='PUBLISHED'} page={currentPage}/>:
+            (mode==='layout'||mode==='proof')&&design&&<PageStudio zoom={zoom} onZoom={setZoom} onUndo={undoLocal} onRedo={redoLocal}
               canUndo={history.canUndo} canRedo={history.canRedo} disabled={!editable||!!incoming}
               label="신문 편집 지면 확대 보기" mediaReady={mediaReady&&!incoming} articles={data.articles}
               slots={slots} page={currentPage} photos={photos} charts={charts} imagePositions={imagePositions}

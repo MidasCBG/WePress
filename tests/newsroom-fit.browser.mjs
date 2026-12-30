@@ -61,6 +61,22 @@ try{
     await handle.press('End');assert.equal(await handle.getAttribute('aria-valuenow'),'100');
     await handle.press('Home');assert.equal(await handle.getAttribute('aria-valuenow'),'25');
   }
+  // Exercise every direction with a real pointer on both a photo and a survey graph.
+  for(const i of [0,2]){
+    const f=frames.nth(i);
+    await f.click();
+    for(const [name,x,y] of [['se',1,1],['s',0,1],['sw',-1,1],['w',-1,0],['nw',-1,-1],['n',0,-1],['ne',1,-1],['e',1,0]]){
+      const h=f.locator('.wp-scale-'+name);
+      await h.scrollIntoViewIfNeeded();
+      const rect=await h.boundingBox();
+      const cx=rect.x+rect.width/2,cy=rect.y+rect.height/2;
+      await p.mouse.move(cx,cy);await p.mouse.down();
+      await p.mouse.move(cx+12*x,cy+12*y,{steps:5});await p.mouse.up();
+      assert.ok(Number(await h.getAttribute('aria-valuenow'))>25,'resize '+i+' '+name);
+      await h.press('Home');
+    }
+    console.log('PASS eight pointer directions',i);
+  }
   const copy=tile.locator('[data-article-paragraph="0"]');
   await copy.click();await copy.press('Home');
   await copy.press('Shift+ArrowRight');await button('빨강');

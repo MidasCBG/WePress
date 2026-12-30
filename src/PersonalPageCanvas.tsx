@@ -93,7 +93,7 @@ export default function PersonalPageCanvas({editing,articles,slots,photos,charts
   };
   return <section className="space-y-2 min-w-0" aria-label="신문 기사 편집 지면">
     {probe}
-    <p className="text-xs text-slate-600">{disabled?'신문 지면 읽기':'글을 눌러 고치고 사진·그래프는 손잡이로 조절하세요. 기사를 옮길 때는 ↕를, 칸 크기를 바꿀 때는 경계선을 끌어 보세요.'}</p>
+    <p className="text-xs text-slate-600">{disabled?'신문 지면 읽기':'글은 눌러서 바로 고치세요. 사진·그래프의 보라색 점을 끌면 크기가 바뀝니다. 기사를 옮길 때는 ↕를, 칸 크기를 바꿀 때는 경계선을 끌어 보세요.'}</p>
     <div ref={sheet} className={"w-full aspect-[1/1.414] border border-stone-400 shadow-md overflow-hidden relative "+ (masthead.background==="#f8f3e8"?"wepress-newsprint-sheet":"")}
       style={{background:masthead.background}} onDragOver={e=>e.preventDefault()} onDrop={onPageDrop}>
       <PaperProof input={{...input,editing}} edit/>
