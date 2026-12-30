@@ -265,3 +265,37 @@ body:has(.wp-desk-nav) header.sticky.top-0 {position:static}
 .wp-rule-message strong{font-size:15px}
 .wp-rule-message p{margin-top:4px}
 @media(max-width:560px){.wp-rule-banner{flex-wrap:wrap;gap:8px;padding:12px}.wp-rule-banner button{width:100%}.wp-rule-body,.wp-rule-dialog header,.wp-rule-dialog footer{padding:14px}.wp-rule-steps{font-size:12px}}
+
+/* A summary stays a single native keyboard and pointer target. */
+details.wp-fold>summary{
+ display:flex;align-items:center;gap:6px;min-height:36px;list-style:none;cursor:pointer;
+ border-radius:6px;white-space:normal;overflow-wrap:anywhere;line-height:1.45
+}
+details.wp-fold>summary::-webkit-details-marker{display:none}
+details.wp-fold>summary::after{
+ content:"+  펼치기";flex:none;margin-left:auto;display:inline-flex;align-items:center;justify-content:center;
+ box-sizing:border-box;min-width:78px;min-height:32px;padding:4px 10px;border:1px solid #bbcede;
+ border-radius:8px;background:#f2f7fc;color:#1e476c;font:700 13px/1.35 system-ui;white-space:pre
+}
+details.wp-fold[open]>summary::after{content:"−  접기"}
+details.wp-fold>summary:is(:hover,:focus-visible)::after{background:#e2effc;border-color:#709abd}
+details.wp-fold[open]>summary{margin-bottom:8px}
+.wp-proof-check{display:grid;gap:8px;justify-items:start;min-width:0}
+.wp-proof-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.wp-proof-actions button{
+ display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;
+ padding:8px 14px;border:1px solid #bdccda;border-radius:8px;font-size:14px;font-weight:700;white-space:nowrap
+}
+.wp-proof-actions button.desk-primary{color:white;background:var(--navy,#143451);border-color:var(--navy,#143451)}
+.wp-proof-actions button.desk-primary:enabled:hover{background:#20517c}
+.wp-proof-actions button.desk-action:enabled:hover{background:#f0f6fb}
+.wp-proof-check .wp-proof-actions button:disabled{background:#edf1f5;border-color:#d9e1e8;color:#586c80;opacity:1;cursor:not-allowed}
+.wp-proof-check #wp-proof-result{display:flex;align-items:flex-start;gap:6px;margin:0;font-size:13px;line-height:1.55;color:#466077;overflow-wrap:anywhere}
+.wp-proof-check #wp-proof-result svg{flex:none;margin-top:2px}
+.wp-proof-check #wp-proof-result[data-state=passed]{color:#066249;font-weight:700}
+.wp-proof-check #wp-proof-result[data-state=failed]{color:#ac271e;font-weight:700}
+@media(max-width:480px){
+ .wp-proof-actions{gap:5px}
+ .wp-proof-actions button{font-size:13px;gap:4px;padding-inline:9px}
+ .wp-proof-actions button svg{display:none}
+}

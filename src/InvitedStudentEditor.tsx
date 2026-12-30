@@ -289,7 +289,7 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
         publicationRequested?'선생님의 최종 저장 후 확인할 수 있습니다.':'지금은 읽기 전용입니다. [편집 시작하기]를 누르면 글과 사진을 지면에서 바로 고칠 수 있어요.'}
       {outdated&&!busy&&<span role="alert" className="block text-rose-800">다른 화면에서 지면이 변경됐어요. 최신 지면을 확인하세요.</span>}
     </p>
-    <details className="text-xs leading-relaxed text-slate-600"><summary>작업본 보관 안내 · 이 기기에서 7일</summary>이 기기의 임시 지면은 마지막 수정 후 최대 7일간 복원할 수 있어요. 수업이 끝나기 전에 <strong>저장 및 공유</strong>를 누르세요. 저장한 지면과 제출된 기사는 7일 뒤에도 남아요.</details>
+    <details open className="wp-fold text-xs leading-relaxed text-slate-600"><summary>작업본 보관 안내 · 이 기기에서 7일</summary>이 기기의 임시 지면은 마지막 수정 후 최대 7일간 복원할 수 있어요. 수업이 끝나기 전에 <strong>저장 및 공유</strong>를 누르세요. 저장한 지면과 제출된 기사는 7일 뒤에도 남아요.</details>
     {!preparedPreview?.baseVersion&&<p role="status">신문사 정보를 불러오는 중입니다.</p>}
     {error&&<p role="alert" className="text-sm text-rose-900">{error}</p>}
     <p role="status" className="wp-status">

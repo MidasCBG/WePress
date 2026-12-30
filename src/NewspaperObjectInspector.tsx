@@ -51,7 +51,7 @@ export default function NewspaperObjectInspector({
       articleStyles:{...design.articleStyles,[selected]:{...copied.style}}
     });
   };
-  return <details className="rounded-lg border border-indigo-200 bg-white p-2">
+  return <details open className="wp-fold rounded-lg border border-indigo-200 bg-white p-2">
     <summary className="cursor-pointer text-xs font-bold text-indigo-950">
       <MoveHorizontal size={14} className="inline mr-1"/> 기사 칸 위치·여백 · {selectedTitle||'기사'}
     </summary>

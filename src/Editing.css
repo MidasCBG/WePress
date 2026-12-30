@@ -50,8 +50,7 @@
 .wp-attachments [aria-label="기사 사진"]>div label{color:#25467a;background:#eef4ff;font-size:13px}
 .wp-sheet-scroll{max-height:70dvh}
 .wp-page-studio>details{margin:6px 0}
-.wp-page-studio>details:not([open]){border:none;padding:4px 0}
-.wp-page-studio>details summary{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.wp-page-studio>details summary svg{flex:none}
 .wp-live-tile.wp-live-tile{pointer-events:auto;overflow:auto;scrollbar-width:thin;cursor:text}
 .wp-live-text{display:block;min-height:1em;white-space:pre-wrap;overflow-wrap:anywhere;outline:none;cursor:text;user-select:text}
 .wp-live-text:focus{outline:1px solid #7199dd;outline-offset:1px;background:#f0f6ff55}

@@ -8,7 +8,7 @@ import {flushSync} from 'react-dom';
 import {toJpeg,toPng} from 'html-to-image';
 import {authorizePersonalArchive,createEditorialDriveBackup,saveEditorialBackupToDrive,savePublishedImageToDrive,listPersonalDriveArchives,loadPersonalEditorialBackup,downloadPersonalDriveFile,type DriveArchiveFile} from './lib/personalPublicationDrive';
 import {collection,doc,getDoc,getDocs,deleteDoc,onSnapshot,updateDoc,serverTimestamp} from 'firebase/firestore';
-import {ArrowDown,ArrowUp,CheckCircle2,Printer,RefreshCcw,RotateCcw} from 'lucide-react';
+import {ArrowDown,ArrowUp,CheckCircle2,ScanLine,AlertCircle,Printer,RefreshCcw,RotateCcw} from 'lucide-react';
 import {connectTeacherFirestore,type PersonalNewspaper} from './lib/personalFirestore';
 import {getFirebaseConnection} from './lib/firebaseProvisioning';
 import {listStudentInvitations,revokeStudentInvitation,type TeacherInvitationRecord} from './lib/personalInvitations';
@@ -70,7 +70,9 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const [driveToken,setDriveToken]=useState('');
   const [measuringPrint,setMeasuringPrint]=useState(false);
   const [exportingImage,setExportingImage]=useState(false);
-  const [printReport,setPrintReport]=useState<PrintOverflowReport|null>(null);
+  const [inspection,setInspection]=useState<{
+    source:object;state:'checking'|'passed'|'failed';message:string
+  }|null>(null);
   const [items,setItems]=useState<PaperLayoutItem[]>([]);
   const [slots,setSlots]=useState<NewspaperSlot[]>([]);
   const [slotCount,setSlotCount]=useState(4);
@@ -347,33 +349,37 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       history.reset({slots:savedSlots,design:cleanDesign});
       if(teacherDraftIdentity){clearTeacherLayoutDraft(teacherDraftIdentity);
         setRecoverableTeacher(null);setStaleTeacher(null);setTeacherDraftWarning('');}
-      setPrintReport(null);
+      setInspection(null);
       if(final){setSharing(true);setCurrentPage(1);switchMode('proof');}
       showToast(final?'최종 지면을 학생들과 공유했습니다. 잘림을 확인하고 발간을 확정하세요.':'배치를 저장했습니다.','success');
     }catch(e:any){setError(e.message||'저장하지 못했습니다.');}
     finally{setPreflight(null);setBusy(false);}
   };
   const checkProof=async()=>{
-    if(outputBlocked||changed||printBusy||busy)return;
+    if(!canCheck)return;
     setPrintBusy(true);setError('');
+    setInspection({source:proofSource,state:'checking',message:'모든 면의 글과 사진을 확인하고 있어요.'});
     try{
-      flushSync(()=>{setPrintMode('page');setMeasuringPrint(true);setPrintReport(null);});
+      flushSync(()=>{setPrintMode('page');setMeasuringPrint(true);});
       const root=document.getElementById('wepress-personal-print');
       if(!root)throw Error('인쇄용 지면을 표시하지 못했습니다.');
       await readyForOutput(root);
-      if(!root.getClientRects().length)throw Error('발간 전 확인 화면에서 다시 검사하세요.');
-      const result=inspectRenderedNewspaper(root);
-      setPrintReport(result);
-      if(!result.mastheadOverflow&&!result.articleIds.length)showToast('현재 인쇄 지면에서 잘림이 발견되지 않았습니다.','success');
-    }catch(e:any){setError(e.message);}
-    finally{setMeasuringPrint(false);setPrintBusy(false);}
+      if(!root.getClientRects().length||root.querySelectorAll('.wepress-print-tile').length!==items.length)
+        throw Error('지면을 모두 불러온 뒤 다시 검사하세요.');
+      const warning=printOverflowMessage(inspectRenderedNewspaper(root));
+      if(warning)throw Error(warning);
+      setInspection({source:proofSource,state:'passed',message:'잘림 검사 통과'});
+    }catch(e:any){
+      setInspection({source:proofSource,state:'failed',message:e?.message||'지면을 확인하지 못했습니다. 다시 검사해 주세요.'});
+    }finally{setMeasuringPrint(false);setPrintBusy(false);}
+  };
+  // Export checks can flag clipping, but cannot authorize publication.
+  const recordExportWarning=(report:PrintOverflowReport)=>{
+    const warning=printOverflowMessage(report);
+    if(warning)setInspection({source:proofSource,state:'failed',message:warning});
   };
   const publish=async()=>{
-    if(!data||data.status!=='REVIEW'||!printReport||printOverflowMessage(printReport)||outputBlocked||changed)return;
-    if(studentEditor&&!publicationRequest){setError('편집장 학생이 저장 및 공유 후 발간 요청을 보내야 합니다.');return;}
-    if(studentDesign&&publicationRequest&&studentDesign.baseVersion===data.version){
-      setError('편집장 저장본을 공식 신문에 적용한 뒤 최종 지면을 확인하세요.');return;
-    }
+    if(!data||!canPublish)return;
     if(!window.confirm('배치된 기사를 최종 발간하시겠습니까? 발간 후 학생 원고 수정이 차단됩니다.'))return;
     setBusy(true);setError('');
     try{
@@ -492,14 +498,13 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       flushSync(()=>{
         setPrintMode(mode);
         setMeasuringPrint(mode==='page');
-        setPrintReport(null);
       });
       if(mode==='page'){
         const root=document.getElementById('wepress-personal-print');
         if(!root)throw Error('인쇄용 지면을 표시하지 못했습니다.');
         await readyForOutput(root);
         const report=inspectRenderedNewspaper(root);
-        setPrintReport(report);
+        recordExportWarning(report);
         flushSync(()=>setMeasuringPrint(false));
         if(report.mastheadOverflow||report.articleIds.length){
           const warning=printOverflowMessage(report);
@@ -523,14 +528,13 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         setPrintMode('page');
         setMeasuringPrint(true);
         setExportingImage(true);
-        setPrintReport(null);
       });
       const root=document.getElementById('wepress-personal-print');
       const sheet=root?.querySelector<HTMLElement>('.wepress-print-sheet[data-sheet-page="'+currentPage+'"]');
       if(!root||!sheet)throw Error('신문 지면을 이미지로 변환할 수 없습니다.');
       await readyForOutput(root);
       const report=inspectRenderedNewspaper(root);
-      setPrintReport(report);
+      recordExportWarning(report);
       if(report.mastheadOverflow||report.articleIds.length){
         if(!window.confirm(printOverflowMessage(report)+
           '\\n\\n잘린 글자는 이미지에도 포함되지 않습니다. 그래도 저장하시겠습니까?'))return;
@@ -564,13 +568,12 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         setPrintMode('page');
         setMeasuringPrint(true);
         setExportingImage(true);
-        setPrintReport(null);
       });
       const root=document.getElementById('wepress-personal-print');
       if(!root)throw Error('신문 인쇄 지면을 찾지 못했습니다.');
       await readyForOutput(root);
       const report=inspectRenderedNewspaper(root);
-      setPrintReport(report);
+      recordExportWarning(report);
       if((report.mastheadOverflow||report.articleIds.length)&&
         !window.confirm(printOverflowMessage(report)+
           '\n\nPDF에서도 같은 위치에 글자·사진이 잘릴 수 있습니다. 그래도 모든 면을 저장하시겠습니까?'))return;
@@ -759,6 +762,23 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     return ()=>window.clearTimeout(timer);
   },[remoteUpdate,data,busy,shareBusy,printBusy,changed,editingId,feedbackId,refresh]);
   const printModel=data?preparePrintableNewspaper(data,photos):null;
+  // A result only applies to the exact saved page and its loaded media.
+  const proofSource=useMemo(()=>({}),[data,photos,charts,imagePositions,reporterNames,paperSize,changed,mediaReady,remoteUpdate,incoming]);
+  const result=inspection?.source===proofSource?inspection:null;
+  const canCheck=!!data&&!outputBlocked&&!busy&&!driveBusy&&!changed&&!printBusy&&!!items.length;
+  const publishBlock=studentEditor&&!publicationRequest?'편집장의 발간 요청이 필요합니다.':
+    studentDesign&&publicationRequest&&studentDesign.baseVersion===data?.version?'편집장 저장본을 먼저 적용해 주세요.':'';
+  const canPublish=canCheck&&data?.status==='REVIEW'&&result?.state==='passed'&&!publishBlock;
+  const proofMessage=result?.state==='checking'?result.message:
+    !data||!mediaReady?'지면과 첨부 자료를 불러오고 있어요.':
+    remoteUpdate||incoming?'최신 지면을 불러온 뒤 다시 검사하세요.':
+    !items.length?'기사를 지면에 배치하고 저장한 뒤 검사하세요.':
+    changed?'수정한 지면을 저장한 뒤 다시 검사하세요.':
+    result?.state==='failed'?'잘림 검사 미통과 · '+result.message:
+    result?.state==='passed'?result.message+' · '+(published?'인쇄할 수 있어요.':!frozen?'최종 저장 후 다시 검사해 주세요.':publishBlock||'발간을 확정할 수 있어요.'):
+    published?'발간 완료 · 인쇄 전에 잘림을 다시 확인할 수 있어요.':
+    !frozen?'지면을 수정할 수 있어요. 최종 저장 후 잘림 검사를 통과하면 발간할 수 있어요.':
+    '지면 잘림 검사를 통과하면 발간 확정 버튼이 활성화됩니다.';
   const printArticles=data?.status==='PUBLISHED' && data.items.length>0
     ? data.items.map(item=>data.articles.find(article=>article.id===item.articleId)).filter((article):article is NonNullable<typeof article>=>!!article&&article.submitted)
     : data?.articles.filter(article=>article.submitted)||[];
@@ -799,7 +819,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
             disabled={true} onChange={()=>{}} selected={null} onSelect={()=>{}}
             design={design||defaultDesign(data.title)}/>
         </div>
-        <details className="rounded-lg border p-3">
+        <details open className="wp-fold rounded-lg border p-3">
           <summary className="cursor-pointer font-bold text-xs">저장된 기사 원문 {data.articles.length}개 확인</summary>
           <div className="space-y-3 mt-3">
             {data.articles.map(article=><article key={article.id} className="border-b pb-3">
@@ -826,7 +846,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         <span className="wp-role">교사 · 신문 편집실</span>
         <h4 className="text-lg font-bold text-indigo-950">{paper.title} · 원고·지면 편집</h4>
         <p className="text-xs text-slate-500">
-          상태 {data?.status==='PUBLISHED'?'발간 완료':data?.status==='EDITING'?'편집 중':data?.status==='REVISION'?'수정 중':data?.status==='WRITING'?'기사 작성 중':'조회 중'} · 원고 {data?.articles.length||0}개 · 제출 {submitted.length}개
+          상태 {data?.status==='PUBLISHED'?'발간 완료':data?.status==='REVIEW'?'발간 전 확인':data?.status==='EDITING'?'편집 중':data?.status==='REVISION'?'수정 중':data?.status==='WRITING'?'기사 작성 중':'조회 중'} · 원고 {data?.articles.length||0}개 · 제출 {submitted.length}개
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
@@ -883,13 +903,22 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
           기기 작업본 정리</button>
       </div>
     </div>}
-    {mode==='proof'&&<div className="desk-banner">
-      <p>{data?.status==='PUBLISHED'?'발간 확정 · 인쇄물에는 도장이 표시되지 않습니다.':!frozen?'글을 눌러 고치고 사진·그래프 안쪽을 끌어 옮기세요. 테두리 점으로 크기를 조절하세요. 최종 저장 후에는 읽기 전용입니다.':printReport&&!printOverflowMessage(printReport)?'잘림 검사 통과 · 최종 발간을 확정할 수 있어요.':'읽기 전용 · 지면 잘림 검사를 진행하세요.'}</p>
-      {data?.status==='REVIEW'&&<button type="button" className="desk-primary" disabled={outputBlocked||busy||printBusy||!printReport||!!printOverflowMessage(printReport)} onClick={publish}>발간 확정</button>}
-      <button type="button" className="desk-action" disabled={!data||outputBlocked||busy||changed||printBusy||!items.length}
-        onClick={checkProof}>지면 잘림 검사</button>
-    </div>}
-    {mode==='proof'&&<details className="wp-disclosure" open={output||data?.status==='PUBLISHED'}>
+    {mode==='proof'&&<section className="wp-proof-check" aria-label="지면 검사와 발간">
+      <div className="wp-proof-actions">
+        <button type="button" className={canPublish||published?'desk-action':'desk-primary'}
+          aria-describedby="wp-proof-result" disabled={!canCheck} onClick={checkProof}>
+          <ScanLine size={17} aria-hidden="true"/>지면 잘림 검사
+        </button>
+        {!published&&<button type="button" className="desk-primary" aria-describedby="wp-proof-result"
+          disabled={!canPublish} onClick={publish}><CheckCircle2 size={17} aria-hidden="true"/>발간 확정</button>}
+      </div>
+      <p id="wp-proof-result" role="status" aria-live="polite" aria-atomic="true" data-state={result?.state||'ready'}>
+        {result?.state==='passed'?<CheckCircle2 size={16} aria-hidden="true"/>:
+          result?.state==='failed'?<AlertCircle size={16} aria-hidden="true"/>:null}
+        {proofMessage}
+      </p>
+    </section>}
+    {mode==='proof'&&<details open className="wp-fold wp-disclosure">
       <summary>인쇄 및 Drive 보관</summary>
       <div className="flex flex-wrap items-center gap-2 mt-3">
         <label className="inline-flex items-center gap-2 rounded-lg border border-indigo-200 bg-white px-3 py-2 text-xs font-bold text-indigo-950">
@@ -973,12 +1002,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     </div>}
     {error&&<p role="alert" className="p-3 text-xs rounded-lg bg-red-50 text-red-800">{error} 필요하면 새로고침 후 다시 확인해 주세요.</p>}
     {printModel&&!printModel.stories.length&&<p className="text-xs text-slate-600">신문 지면을 인쇄하려면 기사를 배치하고 저장해 주세요.</p>}
-    {printReport&&(printReport.mastheadOverflow||printReport.articleIds.length>0)&&
-      <p role="alert" className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs text-rose-900">
-        실제 A4 인쇄 레이아웃 검사: {printOverflowMessage(printReport)}
-        글자와 사진이 잘리지 않도록 크기나 원고를 조정하고 저장해 주세요.
-      </p>}
-    {sharing&&<p role="status" className="rounded-lg bg-emerald-50 text-emerald-900 p-3 text-xs">모둠에 지면을 공유하고 있어요. 새 기사나 수정본이 도착하면 [제출 원고 모둠에 보내기]를 누르세요. 예전에 1,500자까지만 공유된 원고도 다시 보내면 끝까지 읽을 수 있어요.</p>}
+    {sharing&&!frozen&&<p role="status" className="rounded-lg bg-emerald-50 text-emerald-900 p-3 text-xs">모둠에 지면을 공유하고 있어요. 새 기사나 수정본이 도착하면 [제출 원고 모둠에 보내기]를 누르세요. 예전에 1,500자까지만 공유된 원고도 다시 보내면 끝까지 읽을 수 있어요.</p>}
     {!mediaReady&&<p role="status" className="text-xs text-amber-900">원고와 첨부 자료가 모두 연결되면 인쇄와 저장을 할 수 있어요.</p>}
     {remoteUpdate&&<div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 border border-amber-200 p-3">
       <p className="text-xs font-semibold text-amber-900">신문사 또는 학생 원고가 다른 화면에서 변경되었습니다. 작업을 저장하기 전 최신 자료를 확인하세요.</p>
@@ -1119,7 +1143,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
           :studentEditor&&<p role="status" className="text-xs text-amber-800">편집장이 저장 및 공유 후 발간 요청을 보내면 최종 발간을 선택할 수 있습니다.</p>)}
 
       </div>
-      {!frozen&&<details className="wp-disclosure">
+      {!frozen&&<details open className="wp-fold wp-disclosure">
         <summary>신문사 관리 · 학생 초대 및 편집장</summary>
         <div className="mt-3 space-y-3">
       <p className="text-xs rounded-lg border border-indigo-100 bg-indigo-50 p-3 text-indigo-950">

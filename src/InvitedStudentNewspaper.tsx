@@ -886,7 +886,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
                 내가 편집장 맡기
               </button>}
             {!assignment&&!submitted&&<p className="text-xs text-amber-800">기사를 먼저 제출한 뒤 편집장을 맡을 수 있습니다.</p>}
-            {isEditor&&!published&&<details className="wp-disclosure space-y-2">
+            {isEditor&&!published&&<details open className="wp-fold wp-disclosure space-y-2">
               <summary>다른 학생에게 편집장 권한 넘기기</summary>
               <p className="text-[11px] text-slate-500">같은 신문사에서 기사를 제출한 친구를 선택하세요. 친구가 수락해야 권한이 넘어갑니다.</p>
               {editing&&<p className="text-xs font-semibold text-amber-800">현재 편집 중입니다. 지면을 먼저 저장 및 공유한 뒤 권한을 넘겨 주세요.</p>}

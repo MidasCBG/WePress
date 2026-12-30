@@ -99,8 +99,6 @@ export default function PersonalNewspapersPanel({
   const [busy,setBusy]=useState(false);
   const [joinCheckBusy,setJoinCheckBusy]=useState<string|null>(null);
   const [managementBusy,setManagementBusy]=useState<string|null>(null);
-  const [addingFolder,setAddingFolder]=useState(false);
-  const [showArchived,setShowArchived]=useState(false);
   const [joinCheckResult,setJoinCheckResult]=useState<Record<string,string>>({});
   const [reviewPaper,setReviewPaper]=useState<PersonalNewspaper|null>(null);
   const reviewPath=()=>window.location.hash.match(/^#\/teacher\/review\/([A-Za-z0-9_-]{1,128})$/)?.[1]||'';
@@ -415,19 +413,18 @@ export default function PersonalNewspapersPanel({
     if(!area)previousScroll.current[tab]=window.scrollY;
     try{sessionStorage.setItem(key,next);}catch{}
     if(next==='students')setStudentVisit(n=>n+1);
-    setAddingFolder(false);setArea('');setTab(next);alerts.dismiss();
+    setArea('');setTab(next);alerts.dismiss();
     requestAnimationFrame(()=>window.scrollTo({top:next===reviewTab&&reviewPaper?previousScroll.current[next]||0:0}));
   };
   const settings=(section:string)=>{
     if(!area)previousScroll.current[tab]=window.scrollY;
-    if(section!=='class')setAddingFolder(false);
     initialized.current=key;setArea(section);window.scrollTo(0,0);
   };
   const switchClass=(id:string)=>{
     if(id===selectedFolder)return;
     if(reviewPaper){showToast('편집 중인 신문을 닫은 뒤 학급을 바꿔 주세요.','info');return;}
     setSummary(null);setSelectedFolder(id);setCount('');pendingRef.current=null;
-    setShowArchived(false);setCounts({});setCountError(false);previousScroll.current={};
+    setCounts({});setCountError(false);previousScroll.current={};
   };
   const refreshCounts=async()=>{
     setCountBusy(true);setCountError(false);
@@ -492,9 +489,9 @@ export default function PersonalNewspapersPanel({
         {[['class','학급 보관함'],['firebase','수업용 Firebase'],['drive','Google Drive'],['usage','사용량 확인'],['end','학년말 자료 정리']].map(([id,title])=>
           <button type="button" key={id} aria-pressed={area===id} onClick={()=>settings(id)}>{title}</button>)}
       </div>}
-      {area==='class'&&!reviewPaper&&<details className="desk-card mb-3" onToggle={e=>setAddingFolder(e.currentTarget.open)}>
+      {area==='class'&&!reviewPaper&&<details open className="wp-fold desk-card mb-3">
         <summary className="cursor-pointer font-bold">학급 보관함 추가</summary>
-        {addingFolder&&link&&<PersonalClassFolders connection={link} session={session} showToast={showToast} onFolderAdded={refresh}/>}
+        {link&&<PersonalClassFolders connection={link} session={session} showToast={showToast} onFolderAdded={refresh}/>}
       </details>}
       {(area==='class'||area==='end')&&<>
       <section aria-label="전체 학급 보관함 관리" className="rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-4 space-y-3">
@@ -581,7 +578,7 @@ export default function PersonalNewspapersPanel({
         token={session.googleCredential||''} connect={connect} onClose={()=>setCleanupFolder(null)}
         refresh={async()=>{setFolderDiagnostic({});setFolderContents({});await refresh();}}/>}
       {reviewPaper&&<p className="desk-card">신문 편집 화면을 닫은 뒤 학급 자료를 관리할 수 있습니다.</p>}
-      {area==='class'&&!!selectedPapers.length&&<details className="desk-card mt-3"><summary className="cursor-pointer font-bold">선택한 학급의 신문사 보관·삭제</summary>
+      {area==='class'&&!!selectedPapers.length&&<details open className="wp-fold desk-card mt-3"><summary className="cursor-pointer font-bold">선택한 학급의 신문사 보관·삭제</summary>
         {selectedPapers.map(p=><div key={p.id} className="mt-2 flex flex-wrap gap-2 items-center text-sm"><strong>{p.title}</strong>
             <button type="button" disabled={!!managementBusy||!!reviewPaper||busy} onClick={()=>void manage(p,'ARCHIVE')}
               className="rounded-lg bg-amber-50 border border-amber-300 text-amber-950 px-2 py-1 text-xs font-bold disabled:opacity-40">
@@ -624,7 +621,7 @@ export default function PersonalNewspapersPanel({
               </div>
             </div>)}
           </div>}
-          <details className="desk-card" open={!selectedPapers.length}>
+          <details open className="wp-fold desk-card">
             <summary className="cursor-pointer font-bold">{selectedPapers.length?'신문사 추가하기':'모둠 신문 만들기'}</summary>
                   <form onSubmit={event=>{event.preventDefault();void create();}}
         className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-3 sm:p-4 space-y-3">
@@ -690,7 +687,7 @@ export default function PersonalNewspapersPanel({
               {p.status==='PUBLISHED'?'신문 보기':requests.includes(p.id)?'발간 요청 확인':'원고 검토·발간'}</button></td>
           </tr>)}</tbody>
         </table></div>}
-        {!!selectedPapers.length&&<details className="desk-card mt-3"><summary className="cursor-pointer font-bold">신문사별 입장 점검</summary>
+        {!!selectedPapers.length&&<details open className="wp-fold desk-card mt-3"><summary className="cursor-pointer font-bold">신문사별 입장 점검</summary>
           {selectedPapers.filter(p=>p.status!=='PUBLISHED').map(p=><div key={p.id} className="mt-3 flex items-center gap-2 flex-wrap text-sm">
             <strong>{p.title}</strong>
 
@@ -712,19 +709,18 @@ export default function PersonalNewspapersPanel({
           <PaperThumbnail paper={p} connect={connect}/>
           <button type="button" className="desk-primary" onClick={()=>openReview(p)}>인쇄·저장·Drive 백업</button>
         </article>)}</div>
-                {archivedPapers.length>0&&<div className="pt-2 border-t border-slate-200">
-          <button type="button" onClick={()=>setShowArchived(v=>!v)}
-            className="text-xs font-bold text-slate-700 underline">
-            {closed?'지난 신문사':'보관·삭제된 신문사'} {archivedPapers.length}개 {showArchived?'접기':'보기'}
-          </button>
-          {showArchived&&<div className="mt-2 flex flex-wrap gap-2">
+                {archivedPapers.length>0&&<details open className="wp-fold desk-card">
+          <summary className="text-sm font-bold text-slate-700">
+            {closed?'지난 신문사':'보관·삭제된 신문사'} {archivedPapers.length}개
+          </summary>
+          <div className="mt-2 flex flex-wrap gap-2">
             {archivedPapers.map(p=><div key={p.id} className="flex items-center gap-2 rounded-lg border bg-stone-100 px-3 py-2 text-xs text-stone-700">
               <span>{p.title} · {p.status==='DELETED'?'삭제 처리됨':p.status==='PUBLISHED'?'발간 완료':'보관됨'}</span>
               <button type="button" onClick={()=>openReview(p)}
                 className="rounded-md bg-white border border-indigo-200 px-2 py-1 font-bold text-indigo-900">지난 신문 보기</button>
             </div>)}
-          </div>}
-        </div>}
+          </div>
+        </details>}
       </div>}
     </section>
   );

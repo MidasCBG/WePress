@@ -241,6 +241,21 @@ try{
   const teacherImage=teacher.locator('.wp-proof-page.is-edit [data-print-article-id="reporter"] .wp-media-frame');
   await teacherImage.click();
   await btn(teacher,'발간 전 확인').click();
+  const printTools=teacher.locator('details').filter({has:teacher.getByText('인쇄 및 Drive 보관',{exact:true})});
+  const toggle=printTools.locator('summary');
+  const isOpen=()=>printTools.evaluate(el=>el.open);
+  assert.equal(await teacher.locator('details.wp-fold:not([open])').count(),0);
+  const indicator=()=>toggle.evaluate(el=>getComputedStyle(el,'::after').content);
+  assert.ok(await isOpen());
+  assert.match(await indicator(),/접기/);
+  assert.ok(await btn(teacher,'발간 확정').isDisabled());
+  await toggle.click();
+  assert.ok(!await isOpen());
+  assert.match(await indicator(),/펼치기/);
+  assert.equal(await teacher.getByLabel('신문 인쇄 및 저장 용지 크기').isVisible(),false);
+  await toggle.press('Enter');
+  assert.ok(await isOpen());
+  assert.ok(await teacher.getByLabel('신문 인쇄 및 저장 용지 크기').isVisible());
   await checkDock(teacher,'teacher-proof');
   await teacherImage.click();
   assert.equal(await teacherImage.getByRole('slider').count(),8);
@@ -260,7 +275,40 @@ try{
   assert.equal(await btn(editor,'편집 시작하기').count(),0);
   assert.ok(await btn(teacher,'발간 확정').isDisabled());
   assert.equal(await teacher.locator('.wp-scale:visible,.wp-live-text:visible').count(),0);
-  await btn(teacher,'지면 잘림 검사').click();await btn(teacher,'발간 확정').click();
+  const check=btn(teacher,'지면 잘림 검사'),publish=btn(teacher,'발간 확정');
+  const result=teacher.locator('#wp-proof-result');
+  for(const width of [1380,390,320]){
+    await teacher.setViewportSize({width,height:850});
+    const [left,right,below]=await Promise.all([check.boundingBox(),publish.boundingBox(),result.boundingBox()]);
+    assert.ok(left.x<right.x&&Math.abs(left.y-right.y)<1&&right.x-left.x-left.width<=10,JSON.stringify({width,left,right}));
+    assert.ok(Math.abs(below.x-left.x)<1&&below.y>=left.y+left.height&&below.y-left.y-left.height<=10);
+  }
+  await teacher.setViewportSize({width:1380,height:880});
+  // A deliberate overflowing tile must block publication on the real print DOM.
+  const clipping=await teacher.addStyleTag({content:'#wepress-personal-print .wepress-print-tile{height:4px!important}'});
+  await check.click();
+  await teacher.locator('#wp-proof-result[data-state=failed]').waitFor();
+  assert.match(await result.innerText(),/잘릴 수 있습니다/);
+  assert.ok(await publish.isDisabled());
+  await clipping.evaluate(el=>el.remove());
+  await toggle.click();
+  await check.click();
+  await teacher.locator('#wp-proof-result[data-state=passed]').waitFor();
+  assert.ok(await publish.isEnabled());
+  assert.ok(!await isOpen(),'keep user choice after proof check');
+  await toggle.click();
+  await teacher.getByLabel('신문 인쇄 및 저장 용지 크기').selectOption('A3');
+  assert.ok(await publish.isDisabled());
+  assert.doesNotMatch(await result.innerText(),/잘림 검사 통과/);
+  await check.click();
+  await teacher.locator('#wp-proof-result[data-state=passed]').waitFor();
+  assert.ok(await publish.isEnabled());
+  assert.ok(await isOpen());
+  if(process.env.CHECK_SCREEN){
+    await teacher.evaluate(()=>window.scrollTo(0,0));
+    await teacher.screenshot({path:process.env.CHECK_SCREEN.replace('.png','-proof.png')});
+  }
+  await publish.click();
   for(const p of pages)await p.locator('.wp-stamp').waitFor();
   assert.deepEqual(errors,[]);
   console.log('PASS V14 Chromium: reporter selection, editor live arrival and correction, locked teacher proof, three seals');

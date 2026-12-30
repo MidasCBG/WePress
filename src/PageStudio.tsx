@@ -138,13 +138,13 @@ export default function PageStudio(props:Props){
        disabled={disabled||!original} onChange={style=>{if(original){pick(null);saveStory(original,style);}}}/>
      {warning&&<p role="alert">{warning}</p>}
    </FloatingTools>
-   {!id&&<div className="wp-choose-story">지면에서 기사를 선택하면 칸 위치와 여백을 조절할 수 있어요.</div>}
-   <NewspaperObjectInspector story={story} appearance={appearance} selected={id??null} selectedTitle={story?.title}
-     slots={slots} design={design} disabled={disabled} onSlotsChange={props.onChange} onDesignChange={changeDesign}/>
    <div className="wp-sheet-scroll overflow-auto rounded-lg border border-slate-200 bg-slate-100 p-2" aria-label={props.label}>
      <div style={{zoom:zoom/100}}>
        <PersonalPageCanvas {...props} onSelect={choose} editing={disabled?undefined:editing}/>
      </div>
    </div>
+   {!id&&<div className="wp-choose-story">지면에서 기사를 선택하면 칸 위치와 여백을 조절할 수 있어요.</div>}
+   <NewspaperObjectInspector story={story} appearance={appearance} selected={id??null} selectedTitle={story?.title}
+     slots={slots} design={design} disabled={disabled} onSlotsChange={props.onChange} onDesignChange={changeDesign}/>
  </div>;
 }
