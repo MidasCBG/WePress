@@ -21,11 +21,11 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      # v1.11.0 production. Previous release for rollback: 6605b40f0cf9b993f28ea72b2e9135f401ee2602.
+      # v1.11.1 production. Previous release for rollback: 408aafcde2c054a3433096ef60b358390a5002a1.
       - name: Check out the classroom release for the official site
         uses: actions/checkout@v4
         with:
-          ref: 408aafcde2c054a3433096ef60b358390a5002a1
+          ref: 1dde71498cb1841454664103cc9740acd871155c
           path: production-src
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -64,7 +64,7 @@ jobs:
         run: |
           prod="$(node -p "require('./package.json').version")"
           test "$prod" = "$(cat VERSION)"
-          test "$prod" = "1.11.0"
+          test "$prod" = "1.11.1"
           grep -R -F -q "$prod" dist/assets/
           test ! -e dist/test
       - name: Setup Pages
@@ -91,7 +91,7 @@ jobs:
             asset="$(printf '%s' "$html" | grep -oE 'src="/WePress/assets/[^"]+\.js"' | head -n 1 | cut -d '"' -f2 || true)"
             if [[ -n "$asset" ]]; then
               bundle="$(curl -fsSL --retry 2 "https://midascbg.github.io${asset}?verify=$check")" || true
-              if [[ "$bundle" == *"$expected"* && "$bundle" == *"학생 관리로 이동"* && "$bundle" == *"발간·보관"* && "$bundle" == *"지면 잘림 검사"* && "$bundle" == *"desk-code-actions"* && "$bundle" == *"wp-stamp"* && "$bundle" == *"기자 원문으로 복원"* && "$bundle" == *"wp-media-frame"* && "$bundle" == *"wp-drop-preview"* && "$bundle" == *"wp-flow-icons"* && "$bundle" == *"어울림"* && "$bundle" == *"자리 차지"* && "$bundle" != *"왼쪽 그림"* && "$bundle" == *"wp-dock-space"* && "$bundle" == *"wp-width-note"* && "$bundle" == *"wp-upload-action"* && "$bundle" == *"오른쪽 글"* && "$bundle" == *"색상 팔레트"* && "$bundle" == *"WEPRESS_RULES_V14"* && "$bundle" == *"이 기기에 임시 저장됨"* && "$bundle" == *"wp-rule-banner"* && "$bundle" == *"보안 규칙 확인·업데이트"* && "$bundle" == *"제출 기사 다시 연결"* ]]; then
+              if [[ "$bundle" == *"$expected"* && "$bundle" == *"학생 관리로 이동"* && "$bundle" == *"발간·보관"* && "$bundle" == *"지면 잘림 검사"* && "$bundle" == *"wp-proof-actions"* && "$bundle" == *"wp-proof-result"* && "$bundle" == *"wp-fold"* && "$bundle" == *"인쇄 및 Drive 보관"* && "$bundle" == *"desk-code-actions"* && "$bundle" == *"wp-stamp"* && "$bundle" == *"기자 원문으로 복원"* && "$bundle" == *"wp-media-frame"* && "$bundle" == *"wp-drop-preview"* && "$bundle" == *"wp-flow-icons"* && "$bundle" == *"어울림"* && "$bundle" == *"자리 차지"* && "$bundle" != *"왼쪽 그림"* && "$bundle" == *"wp-dock-space"* && "$bundle" == *"wp-width-note"* && "$bundle" == *"wp-upload-action"* && "$bundle" == *"오른쪽 글"* && "$bundle" == *"색상 팔레트"* && "$bundle" == *"WEPRESS_RULES_V14"* && "$bundle" == *"이 기기에 임시 저장됨"* && "$bundle" == *"wp-rule-banner"* && "$bundle" == *"보안 규칙 확인·업데이트"* && "$bundle" == *"제출 기사 다시 연결"* ]]; then
                 echo "Verified public WePress v$expected"
                 exit 0
               fi
