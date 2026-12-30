@@ -1,3 +1,4 @@
+import {useMediaMove} from './MediaMove';
 import {MediaFrame,type MediaFocus} from './MediaFrame';
 import {styledText} from './StoryFormatting';
 import {inkStyle,type Span} from './lib/articleAppearance';
@@ -103,15 +104,11 @@ export type ArticleVisualsProps={
   positions?:ArticleImagePositionMap;
   widthStyles?:Record<string,MediaPlacement>;
   editable?:boolean;
-  allowWidthEdit?:boolean;
   onPositionChange?:(item:ArticleImagePosition)=>void;
-  onWidthChange?:(key:string,width:number)=>void;
-  /** Teacher/editor order changes are presentation-only. Reporter paragraph anchors stay untouched. */
-  onStyleChange?:(key:string,patch:Partial<MediaPlacement>)=>void;
+  onMediaMove?:(items:ArticleImagePosition[])=>void;
   /** Reporter-only in-place editor, reusing plain-text article storage. */
   onBodyChange?:(text:string)=>void;
   onCaretParagraph?:(index:number)=>void;
-  simpleEditingControls?:boolean;
   mediaKey?:string|null;onMediaFocus?:(item:MediaFocus)=>void;
   onMediaResize?:(item:MediaFocus,width:number)=>void;
   compact?:boolean;
@@ -123,7 +120,7 @@ export type ArticleVisualsProps={
  * No automatic image rearrangement is performed when the article box resizes.
  */
 export default function ArticleVisualBody({
-  body,visuals,mediaKey,onMediaFocus,onMediaResize,inlineMarks=[],spans=[],positions={},widthStyles={},editable=false,allowWidthEdit=false,onPositionChange,onWidthChange,onStyleChange,onBodyChange,onCaretParagraph,simpleEditingControls=false,compact=false,printMode=false,printMaxHeight='18mm'
+  body,visuals,mediaKey,onMediaFocus,onMediaResize,inlineMarks=[],spans=[],positions={},widthStyles={},editable=false,onPositionChange,onMediaMove,onBodyChange,onCaretParagraph,compact=false,printMode=false,printMaxHeight='18mm'
 }:ArticleVisualsProps){
   const renderText=(from:number,to:number)=>articleTextRuns(body,inlineMarks,from,to).map(run=>
     run.style?<span key={run.start} style={{
@@ -134,9 +131,8 @@ export default function ArticleVisualBody({
       fontSize:run.style.sizePct?run.style.sizePct+'%':undefined
     }}>{styledText(run.text,spans,run.start)}</span>:<React.Fragment key={run.start}>{styledText(run.text,spans,run.start)}</React.Fragment>
   );
-  const [dragged,setDragged]=React.useState<string|null>(null);
-  const [cutKey,setCutKey]=React.useState<string|null>(null);
   const root=React.useRef<HTMLDivElement>(null);
+  const startMove=useMediaMove(root,!!onMediaMove);
   const [preview,setPreview]=React.useState<{key:string;width:number}|null>(null);
   React.useEffect(()=>{if(!onMediaResize&&!editable)setPreview(null);},[!!onMediaResize,editable]);
   // Plain-text articles should keep the original one-paragraph print model.
@@ -155,112 +151,65 @@ export default function ArticleVisualBody({
   });
   const positioned=visuals.map((item,index)=>{
     const saved=positions[item.key]||defaultImagePosition(item.key,body);
-    const at=Math.max(0,Math.min(parts.length,saved.afterParagraph));
-    return {...item,position:{...saved,afterParagraph:at},order:widthStyles[item.key]?.order??index,origin:index,
-      style:widthStyles[item.key]};
+    const style=widthStyles[item.key];
+    const at=Math.max(0,Math.min(parts.length,style?.afterParagraph??saved.afterParagraph));
+    const position:ArticleImagePosition={...saved,afterParagraph:at,
+      width:style?.width??saved.width,side:style?.flow?style.align:saved.side,flow:style?.flow??saved.flow,
+      line:Math.min(style?.line??saved.line??0,parts[at]?.length??0),
+      offsetPct:style?.offsetPct??saved.offsetPct,order:style?.order??saved.order};
+    return {...item,position,order:widthStyles[item.key]?.order??saved.order??index,origin:index};
   });
-  const move=(position:number,e:React.DragEvent)=>{
-    e.preventDefault();e.stopPropagation();
-    const key=e.dataTransfer.getData('application/x-wepress-article-image')||dragged;
-    const image=positioned.find(item=>item.key===key);
-    if(!editable||!image||!onPositionChange)return;
-    onPositionChange({...image.position,afterParagraph:position});
-    setDragged(null);
-  };
   const sortedAt=(at:number)=>positioned.filter(item=>item.position.afterParagraph===at)
     .sort((a,b)=>a.order-b.order||a.origin-b.origin);
-  const shiftOrder=(key:string,direction:-1|1)=>{
-    if(!onStyleChange||printMode)return;
-    const selected=positioned.find(item=>item.key===key);
-    if(!selected)return;
-    const inPlace=sortedAt(selected.position.afterParagraph);
-    const index=inPlace.findIndex(item=>item.key===key);
-    const destination=index+direction;
-    if(destination<0||destination>=inPlace.length)return;
-    const revised=[...inPlace];
-    [revised[index],revised[destination]]=[revised[destination],revised[index]];
-    revised.forEach((entry,position)=>onStyleChange(entry.key,{order:position}));
+  const move=(next:ArticleImagePosition,before?:string)=>{
+    if(!onMediaMove)return;
+    const stack=sortedAt(next.afterParagraph).filter(i=>i.key!==next.key);
+    const index=stack.findIndex(i=>i.key===before);
+    const ordered=stack.map(i=>i.position);
+    ordered.splice(index<0?ordered.length:index,0,next);
+    onMediaMove(ordered.map((item,order)=>({...item,order})));
   };
   const imageCard=(item:typeof positioned[number])=>{
-    const style=item.style;
-    const row=(style?.flow??item.position.flow)==='ROW';
-    const width=preview?.key===item.key?preview.width:style?.width??item.position.width??(row?75:48);
-    const side=style?.flow?style.align:item.position.side;
-    const focusItem:MediaFocus={key:item.key,title:item.title,position:{...item.position,width,side,flow:row?'ROW':'WRAP'}};
+    const pos=item.position,row=pos.flow==='ROW';
+    const width=preview?.key===item.key?preview.width:pos.width;
+    const focusItem:MediaFocus={key:item.key,title:item.title,position:{...pos,width}};
     const resize=onMediaResize||editable&&onPositionChange;
     const active=!!resize&&mediaKey===item.key;
-    const gap=item.position.gap;
-    return <figure key={item.key}
-      draggable={editable&&!preview}
-      onDragStart={e=>{
-        if(!editable||preview||(e.target as HTMLElement).closest('.wp-scale')){e.preventDefault();return;}
-        e.dataTransfer.setData('application/x-wepress-article-image',item.key);
-        e.dataTransfer.effectAllowed='move';setDragged(item.key);
-      }}
-      onDragEnd={()=>setDragged(null)}
-      className={(printMode?'border-0 bg-transparent my-0 ':'my-2 rounded border border-stone-300 bg-white/85 ')+ 'overflow-visible '+(editable?'cursor-grab':'')}
-      style={row?{clear:'both',width:'100%',margin:printMode?'0':undefined,padding:printMode?'0':gap+'px',boxSizing:'border-box'}:{
-        float:side,width:Math.min(100,width)+'%',maxWidth:printMode?'100%':'calc(100% - '+gap+'px)',
-        margin:printMode?'0':side==='left'?gap+'px '+gap+'px '+gap+'px 0':gap+'px 0 '+gap+'px '+gap+'px',
-        boxSizing:'border-box'
-      }}>
+    const line=pos.line||0;
+    const gap=printMode?0:pos.gap;
+    const style:React.CSSProperties=row?{clear:'both',width:'100%',paddingTop:gap,paddingBottom:gap,paddingLeft:gap,paddingRight:gap}:{
+      float:pos.side,width:width+'%',maxWidth:'calc(100% - '+gap+'px)',
+      margin:pos.side==='left'?gap+'px '+gap+'px '+gap+'px 0':gap+'px 0 '+gap+'px '+gap+'px'
+    };
+    // A transparent part of the float leaves the beginning of a long paragraph
+    // untouched. Never split editable text or introduce artificial newlines.
+    if(line){
+      const lead=line+'lh';
+      // Blink rounds line boxes and shape edges independently at fractional zoom.
+      // Keep the preceding line clear of the exclusion by one CSS pixel.
+      Object.assign(style,{float:row?'left':pos.side,paddingTop:lead,shapeOutside:'inset(calc('+lead+' + 1px) 0 0 0)'});
+    }
+    return <figure key={item.key} data-picture={item.key} data-slot={pos.afterParagraph} data-line={line}
+      draggable={false} onDragStart={e=>e.preventDefault()}
+      onPointerDown={onMediaMove?e=>startMove(e,pos,move):undefined}
+      onKeyDown={onMediaMove?e=>{
+        if(!(e.target as HTMLElement).matches('.wp-media-frame')||!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))return;
+        e.preventDefault();e.stopPropagation();
+        const step=e.key==='ArrowLeft'||e.key==='ArrowUp'?-1:1;
+        if(e.key==='ArrowUp'||e.key==='ArrowDown'){
+          move({...pos,line:0,afterParagraph:Math.max(0,Math.min(parts.length,pos.afterParagraph+step))});
+        }else{
+          const pct=row?Math.max(0,Math.min(100,(pos.offsetPct??50)+step*10)):step<0?0:100;
+          move({...pos,offsetPct:pct,side:pct<50?'left':'right'});
+        }
+      }:undefined}
+      data-flow={pos.flow} className="wp-inline-picture" style={{boxSizing:'border-box',...style}}>
       <MediaFrame src={item.src} title={item.title} row={row} width={width} printMode={printMode}
+        offsetPct={pos.offsetPct??50}
         maxHeight={printMode?printMaxHeight:compact?150:'none'}
         active={active} focus={resize?()=>onMediaFocus?.(focusItem):undefined}
         preview={w=>setPreview(w==null?null:{key:item.key,width:w})}
-        commit={resize?w=>onMediaResize?onMediaResize(focusItem,w):onPositionChange?.({...item.position,width:w}):undefined}/>
-      {!simpleEditingControls&&(editable||(allowWidthEdit&&!!onWidthChange))&&<figcaption className="bg-white border-t p-2 space-y-1 text-[11px]">
-        <strong className="block truncate">{item.title}{editable?(simpleEditingControls?' · 사진을 끌어 이동 · 모서리 ↘ 크기 조절':' · 위치를 끌거나 잘라내어 붙이기'):' · 기자 지정 위치 유지'}</strong>
-        {editable&&!simpleEditingControls&&<div className="flex flex-wrap gap-1 text-[11px]">
-          <button type="button" disabled={item.position.afterParagraph<=0}
-            aria-label={item.title+' 이전 단락으로 이동'}
-            onClick={()=>onPositionChange?.({...item.position,afterParagraph:item.position.afterParagraph-1})}
-            className="rounded border border-indigo-200 px-2 py-1 disabled:opacity-40">↑ 이전 단락</button>
-          <button type="button" disabled={item.position.afterParagraph>=parts.length}
-            aria-label={item.title+' 다음 단락으로 이동'}
-            onClick={()=>onPositionChange?.({...item.position,afterParagraph:item.position.afterParagraph+1})}
-            className="rounded border border-indigo-200 px-2 py-1 disabled:opacity-40">↓ 다음 단락</button>
-        </div>}
-        {editable&&!simpleEditingControls&&<button type="button" onClick={()=>setCutKey(item.key)}
-          className="rounded border border-indigo-200 px-2 py-1 font-bold">잘라내기</button>}
-        {editable&&!simpleEditingControls&&<div className="flex flex-wrap gap-2">
-          <label>글자 배치
-            <select className="ml-1 border rounded bg-white" value={item.position.flow}
-              aria-label={item.title+' 글자 배치'} onChange={e=>onPositionChange?.({
-                ...item.position,flow:e.target.value as 'ROW'|'WRAP'
-              })}>
-              <option value="ROW">이미지가 있는 줄에는 글 배치 안 함</option>
-              <option value="WRAP">이미지 주변으로 글 흐름</option>
-            </select>
-          </label>
-          {item.position.flow==='WRAP'&&<label>방향
-            <select value={side} className="ml-1 border rounded bg-white"
-              aria-label={item.title+' 좌우 방향'} onChange={e=>onPositionChange?.({
-                ...item.position,side:e.target.value as 'left'|'right'
-              })}>
-              <option value="left">왼쪽</option><option value="right">오른쪽</option>
-            </select>
-          </label>}
-          <label>이미지와 글 사이
-            <input type="number" min="0" max="32" className="ml-1 border rounded w-12 p-1"
-              value={gap} onChange={e=>onPositionChange?.({
-                ...item.position,gap:Math.max(0,Math.min(32,Number(e.target.value)||0))
-              })}/>
-            px
-          </label>
-        </div>}
-        {!editable&&onStyleChange&&sortedAt(item.position.afterParagraph).length>1&&
-          <div className="flex gap-1">
-            <button type="button" aria-label={item.title+' 표시 순서 앞으로'}
-              disabled={sortedAt(item.position.afterParagraph)[0]?.key===item.key}
-              onClick={()=>shiftOrder(item.key,-1)}
-              className="rounded border border-indigo-200 px-2 py-1 disabled:opacity-40">↑ 앞으로</button>
-            <button type="button" aria-label={item.title+' 표시 순서 뒤로'}
-              disabled={sortedAt(item.position.afterParagraph).at(-1)?.key===item.key}
-              onClick={()=>shiftOrder(item.key,1)}
-              className="rounded border border-indigo-200 px-2 py-1 disabled:opacity-40">↓ 뒤로</button>
-          </div>}
-      </figcaption>}
+        commit={resize?w=>onMediaResize?onMediaResize(focusItem,w):onPositionChange?.({...pos,width:w}):undefined}/>
     </figure>;
   };
   const editParagraph=(index:number,text:string)=>{
@@ -296,24 +245,6 @@ export default function ArticleVisualBody({
   const slot=(at:number)=>{
     const images=sortedAt(at);
     return <React.Fragment key={'inline-'+at}>
-      {editable&&<div
-        role="button" tabIndex={0}
-        onDragOver={e=>{e.preventDefault();e.stopPropagation();}}
-        onDrop={e=>move(at,e)}
-        onClick={()=>{if(dragged){const image=positioned.find(item=>item.key===dragged);
-          if(image)onPositionChange?.({...image.position,afterParagraph:at});}}}
-        title="이 위치에 이미지를 내려놓으세요"
-        className={'my-1 border border-dashed rounded text-[10px] text-center transition-colors '+
-          (dragged||cutKey?'border-indigo-500 text-indigo-700 min-h-7 py-1':'border-transparent text-transparent h-1 hover:h-5 hover:text-slate-400 hover:border-indigo-300')}>
-        {dragged?'여기에 이미지 배치':'이미지 이동 위치'}
-        {cutKey&&<button type="button" className="ml-2 rounded bg-indigo-900 px-2 py-1 text-white"
-          onClick={e=>{
-            e.stopPropagation();
-            const image=positioned.find(item=>item.key===cutKey);
-            if(image)onPositionChange?.({...image.position,afterParagraph:at});
-            setCutKey(null);
-          }}>여기에 붙여넣기</button>}
-      </div>}
       {images.map(imageCard)}
       {at<parts.length&&(onBodyChange
         ? <EditableArticleParagraph key={'edit-'+at} index={at} offsetStart={starts[at]} spans={spans} printMode={printMode}
@@ -323,7 +254,7 @@ export default function ArticleVisualBody({
         : <p className="whitespace-pre-wrap break-words min-h-[1em]">{parts[at]?renderText(starts[at],starts[at]+parts[at].length):'\u00a0'}</p>)}
     </React.Fragment>;
   };
-  return <div ref={root} className="flow-root min-w-0" aria-label="본문 및 기자가 지정한 이미지 위치">
+  return <div ref={root} className="flow-root min-w-0 wp-media-body" aria-label="본문 및 기자가 지정한 이미지 위치">
     {Array.from({length:parts.length+1},(_,at)=>slot(at))}
   </div>;
 }

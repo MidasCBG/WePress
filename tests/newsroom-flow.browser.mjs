@@ -78,6 +78,17 @@ async function checkDock(p,role){
   }
   await p.setViewportSize(view);await settle();
 }
+async function dragPicture(p,frame,fraction,atText=true){
+  await frame.evaluate(el=>el.scrollIntoView({block:'center'}));
+  const box=await frame.boundingBox();
+  const paragraph=await frame.locator('xpath=ancestor::div[contains(@class,"wp-media-body")]').locator('[data-article-paragraph="0"]').boundingBox();
+  await p.mouse.move(box.x+box.width/2,box.y+box.height/2);
+  await p.mouse.down();
+  await p.mouse.move(paragraph.x+paragraph.width*fraction,atText?paragraph.y+paragraph.height/3:paragraph.y+paragraph.height+6,{steps:8});
+  await p.locator('.wp-drop-preview:visible').waitFor();
+  await p.mouse.up();
+  await p.locator('.wp-drop-preview').waitFor({state:'detached'});
+}
 async function submit(p,title){
   await p.getByPlaceholder('기사 제목을 입력하세요').fill(title);
   await p.getByPlaceholder('기사를 짧게 소개하는 부제목').fill('부제');
@@ -110,6 +121,16 @@ async function submit(p,title){
     assert.equal(await h.count(),8);
     await h.first().press('Home');
     await frame.locator('output').filter({hasText:'25%'}).waitFor();
+    assert.equal(await p.locator('.wp-media-options select').count(),0);
+    await btn(p,'어울림').click();
+    await p.locator('figure[data-picture="photo"][data-slot="0"] .wp-media-frame.can-resize').waitFor();
+    await dragPicture(p,frame,.93);
+    await p.locator('figure[data-slot="0"] .wp-media-frame.can-resize').waitFor();
+    assert.equal(await frame.evaluate(el=>getComputedStyle(el.parentElement).float),'right');
+    await dragPicture(p,frame,.08);
+    await p.locator('figure[data-slot="0"] .wp-media-frame.can-resize').waitFor();
+    assert.equal(await frame.evaluate(el=>getComputedStyle(el.parentElement).float),'left');
+    assert.equal(await body.textContent(),'오늘의 소식');
     await body.click();
     assert.ok(await btn(p,'굵게').isVisible());
   }
@@ -172,7 +193,14 @@ try{
   await handle.waitFor({state:'visible'});
   await handle.press('Shift+ArrowRight');
   assert.equal(await handle.getAttribute('aria-valuenow'),'30');
-  await editor.locator('.wp-dock select[aria-label="글 배치"]').selectOption('right');
+  assert.equal(await btn(editor,'어울림').getAttribute('aria-pressed'),'true');
+  await dragPicture(editor,frame,.92);
+  assert.equal(await frame.evaluate(el=>getComputedStyle(el.parentElement).float),'right');
+  await btn(editor,'자리 차지').click();
+  await dragPicture(editor,frame,.5,false);
+  assert.equal(await frame.evaluate(el=>el.parentElement.dataset.slot),'1');
+  await btn(editor,'어울림').click();
+  await dragPicture(editor,frame,.92);
   await frame.evaluate(el=>el.scrollIntoView({block:'center'}));
   if(process.env.CHECK_SCREEN)await editor.screenshot({path:process.env.CHECK_SCREEN});
   await editor.locator('.wp-proof-page.is-edit [data-print-article-id="reporter"] [data-story-part="title"]').fill('지면 교정본');
@@ -188,6 +216,9 @@ try{
   assert.equal(saved.design.media.reporter.photo.width,30);
   assert.equal(saved.design.media.reporter.photo.flow,'WRAP');
   assert.equal(saved.design.media.reporter.photo.align,'right');
+  assert.equal(saved.design.media.reporter.photo.afterParagraph,0);
+  const original=(await getDoc(doc(db,...root,'newspapers',paper.id,'articleMedia','reporter'))).data().items[0];
+  assert.equal(original.side,'left');assert.equal(original.afterParagraph,0);
   assert.equal(await reporter.locator('.wp-proof-page .wp-scale').count(),0);
   await btn(editor,'편집 시작하기').click();
   await btn(editor,'저장 및 공유').click();
@@ -214,9 +245,18 @@ try{
   await teacherImage.click();
   assert.equal(await teacherImage.getByRole('slider').count(),8);
   assert.equal(await teacherImage.locator('.wp-scale-e').getAttribute('aria-valuenow'),'30');
+  await btn(teacher,'자리 차지').click();
+  await dragPicture(teacher,teacherImage,.08,false);
+  assert.equal(await teacherImage.evaluate(el=>el.parentElement.dataset.slot),'1');
   await teacher.locator('.wp-proof-page.is-edit [data-print-article-id="reporter"] [data-story-part="title"]').fill('선생님 최종본');
   await btn(teacher,'최종 저장 · 학생에게 공유').click();
   for(const p of [editor,reporter])await p.locator('.wp-proof-page h2').filter({hasText:'선생님 최종본'}).waitFor();
+  for(const p of [reporter,editor]){
+    const fig=p.locator('.wp-proof-page [data-print-article-id="reporter"] figure[data-slot="1"]').first();
+    await fig.waitFor();
+    assert.equal(await fig.evaluate(el=>getComputedStyle(el).float),'none');
+    assert.equal(await fig.locator('.wp-media-frame').evaluate(el=>getComputedStyle(el).marginLeft),'0px');
+  }
   assert.equal(await btn(editor,'편집 시작하기').count(),0);
   assert.ok(await btn(teacher,'발간 확정').isDisabled());
   assert.equal(await teacher.locator('.wp-scale:visible,.wp-live-text:visible').count(),0);

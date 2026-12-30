@@ -3,7 +3,8 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {buildSharedPreview} from '../src/lib/personalSharedPreview';
-import {defaultDesign} from '../src/lib/personalDesign';
+import {defaultImagePosition,validateImagePositions} from '../src/lib/articleImagePositions';
+import {defaultDesign,validateDesign} from '../src/lib/personalDesign';
 import {articleTextRuns,toggleArticleInlineStyle} from '../src/lib/articleInlineFormatting';
 import {SECOND_PHOTO,surveyImage,updateAttachments} from '../src/lib/personalArticleCharts';
 import ManuscriptReader from '../src/ManuscriptReader';
@@ -70,4 +71,21 @@ test('서식은 제목, 부제와 본문을 분리하고 겹친 선택과 입력
   assert.equal(moved.sections?.content?.ranges?.[2].color,'#cf0000');
   const bad=normalizeArticleAppearance({sections:{title:{color:'bad',fontFamily:'bad',ranges:[{start:-2,end:12}]}}});
   assert.deepEqual(bad.sections?.title,{ranges:[]});
+});
+
+test('그림의 문단·줄·가로 위치를 기자 원문과 편집 지면에 각각 보관한다',()=>{
+  const body='원문은 그대로 둡니다.';
+  const original=defaultImagePosition('photo',body);
+  const checked=(p:typeof original)=>validateImagePositions([p],body,['photo'])[0];
+  assert.deepEqual(checked(original),original);
+  const moved={...original,afterParagraph:0,offsetPct:75,line:1,order:0};
+  assert.deepEqual(checked(moved),moved);
+  const placement={width:35,align:'right' as const,order:1,flow:'WRAP' as const,afterParagraph:0,offsetPct:100,line:2};
+  const validate=(p:typeof placement)=>validateDesign({...design,media:{reporter:{photo:p}}},new Set(['reporter']));
+  assert.deepEqual(validate(placement).media?.reporter.photo,placement);
+  assert.equal(moved.offsetPct,75);
+  for(const bad of [{line:-1},{line:1.5},{offsetPct:101},{offsetPct:-2},{order:11},{afterParagraph:-1}]){
+    assert.throws(()=>checked({...moved,...bad}));
+    assert.throws(()=>validate({...placement,...bad}));
+  }
 });

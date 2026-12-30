@@ -2,7 +2,8 @@ import {normalizeArticleAppearance,type ArticleAppearance} from './articleAppear
 export type StoryEdit={title:string;subtitle:string;content:string;source:string|null;appearance?:ArticleAppearance};
 import type {TypoPatches} from './editorProofs';
 import {validateArticleInlineMarks,type ArticleInlineMark} from './articleInlineFormatting';
-export type MediaPlacement={flow?:'ROW'|'WRAP';width:number;align:'left'|'right';order:number};
+import {checkedAnchor,type MediaAnchor} from './mediaAnchor';
+export type MediaPlacement=MediaAnchor & {afterParagraph?:number;flow?:'ROW'|'WRAP';width:number;align:'left'|'right';order:number};
 export type ArticleFormatting={
   bold?:boolean;italic?:boolean;underline?:boolean;
   align?:'left'|'center'|'right';
@@ -181,7 +182,11 @@ export function validateDesign(raw:NewspaperDesign,allowedIds:Set<string>):Newsp
           !Number.isInteger(placement.order)||placement.order<0||placement.order>10)
           throw Error('이미지 위치·폭·순서 값이 올바르지 않습니다.');
         if(placement.flow!==undefined&&placement.flow!=='ROW'&&placement.flow!=='WRAP')throw Error('그림과 글 배치를 확인해 주세요.');
-        safe[key]={width:placement.width,align:placement.align,order:placement.order,...(placement.flow?{flow:placement.flow}:{})};
+        const {afterParagraph}=placement;
+        if(afterParagraph!==undefined&&(!Number.isInteger(afterParagraph)||afterParagraph<0||afterParagraph>100001))
+          throw Error('그림의 문단 위치를 확인해 주세요.');
+        safe[key]={width:placement.width,align:placement.align,order:placement.order,...checkedAnchor(placement),
+          ...(afterParagraph!==undefined?{afterParagraph}:{}),...(placement.flow?{flow:placement.flow}:{})};
       }
       media[articleId]=safe;
     }

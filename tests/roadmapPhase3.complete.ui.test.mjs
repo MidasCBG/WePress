@@ -25,8 +25,8 @@ test('phase 3: chosen text supports approved per-phrase fonts and 80–150% size
 });
 test('phase 3: chart/media ordering respects stored presentation settings without changing journalist anchor',()=>{
   const renderer=read('src/ArticleVisualBody.tsx');
-  assert.match(renderer,/widthStyles\[item\.key\]\?\.order\?\?index/);
-  assert.match(renderer,/onStyleChange\?/);
+  assert.match(renderer,/widthStyles\[item\.key\]\?\.order\?\?saved.order\?\?index/);
+  assert.match(renderer,/onMediaMove\?/);
   assert.match(renderer,/afterParagraph/);
   assert.match(read('src/PageStudio.tsx'),/onMediaChange\?\.\(sid,p.key/);
   assert.match(read('src/MediaFrame.tsx'),/setPointerCapture/);

@@ -89,6 +89,43 @@ try{
   await check('safe');
   assert.equal(await copy.textContent(),'짧은 글');
   await button('오류');await check('error');await check('safe',2);
+  await button('연결');
+  await input.fill('모둠 친구들의 설문 결과를 살펴보았습니다. '.repeat(7));
+  const graph=tile.locator('figure[data-picture="chart-1"] .wp-media-frame');
+  const moveToLine=async (cancel=false)=>{
+    await graph.evaluate(el=>el.scrollIntoView({block:'center'}));
+    const b=await graph.boundingBox(),r=await copy.boundingBox();
+    const lh=await copy.evaluate(el=>parseFloat(getComputedStyle(el).lineHeight)*el.getBoundingClientRect().height/el.offsetHeight);
+    await p.mouse.move(b.x+b.width/2,b.y+b.height/2);
+    await p.mouse.down();
+    await p.mouse.move(r.x+r.width*.92,r.y+lh*2.3,{steps:6});
+    await p.locator('.wp-drop-preview:visible').waitFor();
+    if(cancel)await p.keyboard.press('Escape');
+    await p.mouse.up();
+    assert.equal(await p.locator('.wp-drop-preview').count(),0);
+  };
+  await moveToLine(true);
+  assert.equal(await graph.evaluate(el=>el.parentElement.dataset.slot),'1');
+  await graph.click();
+  await button('어울림');
+  await moveToLine();
+  assert.equal(await graph.evaluate(el=>el.parentElement.dataset.line),'2');
+  assert.equal(await graph.evaluate(el=>getComputedStyle(el.parentElement).float),'right');
+  const measure=()=>graph.evaluate(el=>{
+    const article=el.closest('.wp-media-body'),img=el.getBoundingClientRect();
+    const para=article.querySelector('[data-article-paragraph]');
+    const range=new Range();range.selectNodeContents(para);
+    const rows=Array.from(range.getClientRects()).filter(r=>r.width>0);
+    return {before:new Set(rows.filter(r=>r.bottom<=img.top+1).map(r=>Math.round(r.top))).size,
+      side:rows.filter(r=>r.top<img.bottom-1&&r.bottom>img.top+1).length,
+      overlap:rows.some(r=>r.right>img.left+1&&r.left<img.right-1&&r.top<img.bottom-1&&r.bottom>img.top+1)};
+  });
+  const wrap=await measure();console.log('wrapped graph',wrap);
+  assert.ok(wrap.before===2&&wrap.side>0&&!wrap.overlap);
+  await button('자리 차지');
+  const row=await measure();console.log('isolated graph',row);
+  assert.ok(row.before===2&&!row.side&&!row.overlap);
+  assert.equal(await copy.textContent(),'모둠 친구들의 설문 결과를 살펴보았습니다. '.repeat(7));
   assert.deepEqual(errors,[]);
   console.log('PASS fit, empty, loading, long text, reader, 4 visuals, zoom, resize and image error');
 }catch(e){

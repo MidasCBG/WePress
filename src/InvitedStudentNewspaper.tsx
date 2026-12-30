@@ -116,7 +116,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
     const anchor=cursorParagraphRef.current;
     if(anchor===null){setSaveMessage('본문에서 위치를 먼저 선택한 뒤 이미지를 넣어 주세요.');return;}
     const previous=imagePositions.find(item=>item.key===key)||defaultImagePosition(key,content);
-    await updateImagePosition({...previous,afterParagraph:Math.max(0,Math.min(anchor+1,content.split('\n').length))});
+    await updateImagePosition({...previous,line:0,afterParagraph:Math.max(0,Math.min(anchor+1,content.split('\n').length))});
   };
   const [imagePositionBusy,setImagePositionBusy]=useState(false);
   const [editorRevision,setEditorRevision]=useState<EditorRevisionRequest|null>(null);
@@ -488,9 +488,10 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
     ...myCharts.map(chart=>({key:chart.id,src:chart.imageData,title:chart.title}))
   ];
   const mediaItem=articleVisuals.find(a=>a.key===focusKey);
-  const updateImagePosition=async(position:ArticleImagePosition)=>{
+  const updateImagePosition=async(position:ArticleImagePosition|ArticleImagePosition[])=>{
     if(!ctx||attaching||reporterLocked||published||publicationRequested||revoked||busy)return;
-    const next=[...imagePositions.filter(item=>item.key!==position.key),position]
+    const changes=Array.isArray(position)?position:[position];
+    const next=[...imagePositions.filter(item=>!changes.some(v=>v.key===item.key)),...changes]
       .map(p=>({...p,afterParagraph:Math.min(p.afterParagraph,content.split('\n').length)}));
     const keys=articleVisuals.map(item=>item.key);
     setImagePositionBusy(true);setError('');
@@ -818,7 +819,7 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
 </div>
             </details>
             {!mediaItem&&<span>문단을 선택한 뒤 사진을 넣으세요.</span>}
-          {mediaItem&&!reporterLocked&&!published&&!publicationRequested&&!revoked&&<MediaOptions
+          {mediaItem&&!reporterLocked&&!published&&!publicationRequested&&!revoked&&<MediaOptions paragraphCount={content.split('\n').length}
             disabled={mediaDisabled} item={{...mediaItem,position:imagePositions.find(p=>p.key===mediaItem.key)??defaultImagePosition(mediaItem.key,content)}}
             change={p=>void updateImagePosition(p)}>
             <button type="button" onClick={()=>void positionImageAtCursor(mediaItem.key)}>선택 문단에 배치</button>
@@ -851,18 +852,18 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             <div>
               <h3 className="font-bold text-sm text-stone-900">기사 본문 · {content.length.toLocaleString()} / 100,000자 · 사진 {photoCount}/2 · 그래프 {graphs.length}/2</h3>
                 {content.length>100000&&<p role="alert" className="text-rose-800">본문이 10만 자를 넘었어요. 작업본을 먼저 내려받고 내용을 줄여 주세요.</p>}
-              <p className="text-xs text-stone-700 mt-1">사진·그래프를 누르면 둘레에 손잡이 8개가 나타나요. 손잡이로 크기를 조절하고 그림을 끌어 문단 사이로 옮기세요.</p>
+              <p className="text-xs text-stone-700 mt-1">사진·그래프 안쪽을 끌어 옮기고 둘레의 점으로 크기를 바꾸세요. 어울림은 그림 옆에, 자리 차지는 위아래에만 글을 놓아요.</p>
             </div>
-            <div className="bg-white rounded-xl border border-stone-300 p-4 sm:p-6 min-h-[34rem] text-[16px] leading-relaxed shadow-sm"
+            <div data-writing-area className="bg-white rounded-xl border border-stone-300 p-4 sm:p-6 min-h-[34rem] text-[16px] leading-relaxed shadow-sm"
               >
               <h4 className="font-extrabold mb-1" style={sectionStyle(appearance,'title')}>{styledText(title||'기사 제목',appearance.sections?.title?.ranges)}</h4>
               {subtitle.trim()&&<p className="font-semibold mb-4 whitespace-pre-wrap" style={sectionStyle(appearance,'subtitle')}>{styledText(subtitle,appearance.sections?.subtitle?.ranges)}</p>}
               <div onMouseUp={selectBody} onPointerUp={()=>requestAnimationFrame(selectBody)} onKeyUp={selectBody}
                 onFocus={e=>{if((e.target as HTMLElement).closest('[data-article-paragraph]')){pickMedia(null);select(startSelection);}}} style={sectionStyle(appearance,'content')}>
               <ArticleVisualBody body={content} visuals={articleVisuals} spans={appearance.sections?.content?.ranges}
-                simpleEditingControls mediaKey={focusKey} onMediaFocus={item=>{select(startSelection);pickMedia(item.key);}}
+                mediaKey={focusKey} onMediaFocus={item=>{select(startSelection);pickMedia(item.key);}}
                 positions={mapPositions(imagePositions)}
-                editable={!mediaDisabled}
+                editable={!mediaDisabled} onMediaMove={mediaDisabled?undefined:items=>void updateImagePosition(items)}
                 onBodyChange={reporterLocked||published||publicationRequested||revoked||busy?undefined:value=>updateText('content',value)}
                 onCaretParagraph={index=>{pickMedia(null);cursorParagraphRef.current=index;}}
                 onPositionChange={position=>void updateImagePosition(position)}/>

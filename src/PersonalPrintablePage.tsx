@@ -72,6 +72,7 @@ export default function PersonalPrintablePage({editing,data,photos,visiblePage,c
           onCaretParagraph={editing?()=>editing.select(story.id,bodySelection(story.content)??startSelection):undefined}
           mediaKey={editing?.selected===story.id?editing.media:null}
           onMediaFocus={editing?item=>editing.image(story.id,item):undefined}
+          onMediaMove={editing?items=>editing.move(story.id,items):undefined}
           onMediaResize={editing?(item,width)=>editing.resize(story.id,item,width):undefined}
           printMode printMaxHeight={Math.max(8,(286-297*(headerHeightPct+1)/100)*story.height/100*.76).toFixed(1)+'mm'}
           visuals={[

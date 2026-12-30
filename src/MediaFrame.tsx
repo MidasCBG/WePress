@@ -9,8 +9,8 @@ const handles=[
 ] as const;
 export const clampWidth=(n:number)=>Math.min(100,Math.max(25,Math.round(n)));
 type Session={base:number;id:number;x:number;y:number;width:number;height:number;next:number;scrollX:number;scrollY:number};
-export function MediaFrame({src,title,width,row,printMode,maxHeight,active,focus,commit,preview}:{
- src:string;title:string;width:number;row:boolean;printMode:boolean;maxHeight:string|number;
+export function MediaFrame({src,title,width,row,offsetPct,printMode,maxHeight,active,focus,commit,preview}:{
+ src:string;title:string;width:number;row:boolean;offsetPct:number;printMode:boolean;maxHeight:string|number;
  active:boolean;focus?:()=>void;commit?:(width:number)=>void;preview:(width?:number)=>void
 }){
  const box=useRef<HTMLDivElement>(null);
@@ -46,7 +46,8 @@ export function MediaFrame({src,title,width,row,printMode,maxHeight,active,focus
            scrollY:window.scrollY+(scroller?.scrollTop??0)+(tile?.scrollTop??0)};
  };
  return <div className={'wp-media-frame'+(commit?' can-resize':'')+(active?' is-selected':'')} ref={box}
-    style={{width:row?width+'%':'100%',margin:row?'0 auto':0}}
+    style={{width:row?width+'%':'100%',marginLeft:row?(100-width)*offsetPct/100+'%':0}}
+    title={commit?'안쪽을 끌어 위치 이동 · 방향키로 이동 · 테두리 점으로 크기 조절':undefined}
     tabIndex={commit?0:undefined} onFocus={focus} onClick={focus}
     onPointerDown={focus} aria-label={commit?title+' 선택':undefined}>
     <img src={src} alt={title} draggable={false} className={printMode?'wepress-print-photo':''}
@@ -89,17 +90,36 @@ export function MediaFrame({src,title,width,row,printMode,maxHeight,active,focus
     />)}
   </div>
 }
-export function MediaOptions({item,change,disabled,children}:{
-  item:MediaFocus;change:(next:ArticleImagePosition)=>void;disabled:boolean;children?:React.ReactNode
+export function MediaOptions({item,paragraphCount,change,disabled,children}:{
+  item:MediaFocus;paragraphCount:number;change:(next:ArticleImagePosition)=>void;disabled:boolean;children?:React.ReactNode
 }){
  const p=item.position;
  return <fieldset disabled={disabled} className="wp-media-options" aria-label="사진과 그래프 서식">
    <strong title={item.title}>{item.title}</strong>
-   <select aria-label="글 배치" value={p.flow==='ROW'?'ROW':p.side} onChange={e=>{
-     const value=e.target.value;change({...p,flow:value==='ROW'?'ROW':'WRAP',side:value==='ROW'?p.side:value==='right'?'right':'left'});
-   }}>
-    <option value="ROW">위아래로 글 배치</option><option value="left">왼쪽 그림</option><option value="right">오른쪽 그림</option>
-   </select>
+   <span role="group" aria-label="글 배치" className="wp-flow-icons">
+     {(['WRAP','ROW'] as const).map(flow=>{
+       const wrap=flow==='WRAP';
+       const label=wrap?'어울림':'자리 차지';
+       const help=wrap?'그림을 왼쪽이나 오른쪽에 놓고 빈 옆 공간으로 글을 흘립니다.':'그림 양옆을 비우고 위아래에만 글을 놓습니다.';
+       return <button key={flow} type="button" aria-label={label} title={label+' · '+help}
+         aria-pressed={p.flow===flow} onClick={()=>{
+           if(p.flow===flow)return;
+           // An attachment after the last paragraph has no following text to wrap.
+           change(wrap&&p.afterParagraph>=paragraphCount?
+             {...p,flow,afterParagraph:Math.max(0,paragraphCount-1),line:0}:{...p,flow});
+         }}>
+         <svg viewBox="0 0 26 22" width="26" height="22" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+           <path d="M2 2h22M2 20h22"/>
+           {wrap&&<path d="M15 6h9m-9 5h9m-9 5h9"/>}
+           <g transform={wrap?'translate(2,6)':'translate(8,6)'}>
+             <rect width="10" height="10" rx="1.6" fill="currentColor" stroke="none"/>
+             <circle cx="3" cy="3" r="1.1" fill="white" stroke="none"/>
+             <path d="M1.5 8l2.2-2.2 1.5 1.4 2-2.7L9 8" stroke="white" strokeWidth="1.1"/>
+           </g>
+         </svg><span>{label}</span>
+       </button>;
+     })}
+   </span>
    {children}
  </fieldset>
 }

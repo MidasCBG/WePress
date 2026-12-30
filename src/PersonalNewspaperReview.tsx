@@ -884,7 +884,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       </div>
     </div>}
     {mode==='proof'&&<div className="desk-banner">
-      <p>{data?.status==='PUBLISHED'?'발간 확정 · 인쇄물에는 도장이 표시되지 않습니다.':!frozen?'글을 누르거나 사진과 그래프의 손잡이를 끌어 마지막으로 고치세요. 최종 저장 후에는 읽기 전용입니다.':printReport&&!printOverflowMessage(printReport)?'잘림 검사 통과 · 최종 발간을 확정할 수 있어요.':'읽기 전용 · 지면 잘림 검사를 진행하세요.'}</p>
+      <p>{data?.status==='PUBLISHED'?'발간 확정 · 인쇄물에는 도장이 표시되지 않습니다.':!frozen?'글을 눌러 고치고 사진·그래프 안쪽을 끌어 옮기세요. 테두리 점으로 크기를 조절하세요. 최종 저장 후에는 읽기 전용입니다.':printReport&&!printOverflowMessage(printReport)?'잘림 검사 통과 · 최종 발간을 확정할 수 있어요.':'읽기 전용 · 지면 잘림 검사를 진행하세요.'}</p>
       {data?.status==='REVIEW'&&<button type="button" className="desk-primary" disabled={outputBlocked||busy||printBusy||!printReport||!!printOverflowMessage(printReport)} onClick={publish}>발간 확정</button>}
       <button type="button" className="desk-action" disabled={!data||outputBlocked||busy||changed||printBusy||!items.length}
         onClick={checkProof}>지면 잘림 검사</button>

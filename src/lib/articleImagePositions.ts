@@ -8,7 +8,8 @@ import type {StudentPersonalContext} from './personalStudent';
 import type {TeacherFirestore} from './personalFirestore';
 
 export type ArticleImageFlow='WRAP'|'ROW';
-export type ArticleImagePosition={
+import {checkedAnchor,type MediaAnchor} from './mediaAnchor';
+export type ArticleImagePosition=MediaAnchor & {
   key:string;afterParagraph:number;flow:ArticleImageFlow;
   side:'left'|'right';gap:number;width:number;
 };
@@ -37,7 +38,7 @@ export function validateImagePositions(
        !Number.isInteger(item.width)||item.width<25||item.width>100)
       throw Error('이미지 줄 배치 및 간격을 확인해 주세요.');
     return {key:item.key,afterParagraph:item.afterParagraph,flow:item.flow,
-      side:item.side,gap:item.gap,width:item.width};
+      side:item.side,gap:item.gap,width:item.width,...checkedAnchor(item)};
   });
 }
 const positionDoc=(ctx:StudentPersonalContext)=>

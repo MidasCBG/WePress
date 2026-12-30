@@ -18,6 +18,7 @@ export type PageEditing={
   text:(id:string,part:Part,value:string)=>void;
   image:(id:string,item:MediaFocus)=>void;
   resize:(id:string,item:MediaFocus,width:number)=>void;
+  move:(id:string,items:ArticleImagePosition[])=>void;
 };
 type Props=Omit<React.ComponentProps<typeof PersonalPageCanvas>,'editing'> &
  React.ComponentProps<typeof NewspaperEditToolbar> & {
@@ -43,7 +44,7 @@ export default function PageStudio(props:Props){
    const body=storyForPage(source(sid)!,design).content;
    const anchor=imagePositions[sid]?.find(p=>p.key===key)??defaultImagePosition(key,body);
    const style=design.media?.[sid]?.[key];
-   return {...anchor,afterParagraph:Math.min(anchor.afterParagraph,body.split('\n').length),
+   return {...anchor,...style,afterParagraph:Math.min(style?.afterParagraph??anchor.afterParagraph,body.split('\n').length),
      width:style?.width??anchor.width,side:style?.flow?style.align:anchor.side,flow:style?.flow??anchor.flow};
  };
  const focused=id&&image?.id===id?visuals(id).find(i=>i.key===image.key):undefined;
@@ -75,7 +76,8 @@ export default function PageStudio(props:Props){
  const place=(sid:string,p:ArticleImagePosition,order?:number)=>{
    if(disabled||!source(sid))return;
    props.onMediaChange?.(sid,p.key,{width:p.width,align:p.side,flow:p.flow,
-     order:order??design.media?.[sid]?.[p.key]?.order??Math.max(0,visuals(sid).findIndex(v=>v.key===p.key))});
+     afterParagraph:p.afterParagraph,...(p.line!=null?{line:p.line}:{}),...(p.offsetPct!=null?{offsetPct:p.offsetPct}:{}),
+     order:order??p.order??design.media?.[sid]?.[p.key]?.order??Math.max(0,visuals(sid).findIndex(v=>v.key===p.key))});
  };
  const editing:PageEditing={
    selected:id??null,part:range.part,media:focused?.key??null,
@@ -89,6 +91,7 @@ export default function PageStudio(props:Props){
      if(v!==copy[part])saveStory(a,rebaseText(normalizeArticleAppearance(copy.appearance),part,copy[part],v),part,v);
    },
    image:(sid,item)=>{onSelect(sid);setRange(startSelection);pick({id:sid,key:item.key});},
+   move:(sid,items)=>items.forEach(item=>place(sid,item)),
    resize:(sid,item,width)=>place(sid,{...item.position,width})
  };
  const focusPart=(r:typeof startSelection)=>{
@@ -99,7 +102,7 @@ export default function PageStudio(props:Props){
      tile?.querySelector<HTMLElement>(r.part==='content'?'[data-article-paragraph]':'[data-story-part="'+r.part+'"]')?.focus();
    });
  };
- const stack=id&&focused?visuals(id).map((v,index)=>({...v,p:locate(id,v.key),order:design.media?.[id]?.[v.key]?.order??index}))
+ const stack=id&&focused?visuals(id).map((v,index)=>({...v,p:locate(id,v.key),order:locate(id,v.key).order??index}))
    .filter(v=>v.p.afterParagraph===locate(id,focused.key).afterParagraph).sort((a,b)=>a.order-b.order):[];
  const rank=stack.findIndex(v=>v.key===focused?.key);
  const shift=(step:number)=>{
@@ -125,7 +128,7 @@ export default function PageStudio(props:Props){
            changeDesign(withEdit(design,id,null));choose(id);
          }
        }}>기자 원문으로 복원</button>}</>}
-     {id&&focused&&<MediaOptions item={{...focused,position:locate(id,focused.key)}} disabled={disabled} change={p=>place(id,p)}>
+     {id&&focused&&<MediaOptions paragraphCount={story!.content.split('\n').length} item={{...focused,position:locate(id,focused.key)}} disabled={disabled} change={p=>place(id,p)}>
        {stack.length>1&&<><button type="button" disabled={rank<=0} onClick={()=>shift(-1)}>앞으로</button>
        <button type="button" disabled={rank===stack.length-1} onClick={()=>shift(1)}>뒤로</button></>}
        <button type="button" onClick={()=>focusPart(startSelection)}>글 서식</button>
