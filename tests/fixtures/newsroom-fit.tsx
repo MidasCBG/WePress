@@ -1,7 +1,7 @@
 import React,{useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import '../../src/style.css';
-import PersonalPageCanvas from '../../src/PersonalPageCanvas';
+import PageStudio from '../../src/PageStudio';
 import {defaultDesign} from '../../src/lib/personalDesign';
 import ManuscriptReader from '../../src/ManuscriptReader';
 
@@ -29,8 +29,9 @@ function Fixture(){
     <button onClick={()=>setZoom(0.6)}>축소</button>
     <button onClick={()=>setOpen(true)}>원문 전체 보기</button>
     {open&&<ManuscriptReader article={{...article,content:text}} photo={image} extras={extras} positions={[]} onClose={()=>setOpen(false)}/>}
-    <div style={{zoom,width:720}}>
-      <PersonalPageCanvas articles={[{...article,content:text},{...article,id:'two',authorUid:'two'}]}
+    <div className="wp-workspace" style={{width:840}}>
+      <PageStudio zoom={zoom*100} onZoom={z=>setZoom(z/100)} onUndo={()=>{}} onRedo={()=>{}}
+        canUndo={false} canRedo={false} label="편집 지면" changeDesign={setDesign} articles={[{...article,content:text},{...article,id:'two',authorUid:'two'}]}
         slots={slots} photos={photos?{one:mode==='fail'?'data:image/jpeg;base64,AAAA':image}:{}}
         mediaReady={mode!=='loading'} charts={photos?{one:extras}:{}} selected="one"
         design={design} disabled={false} onSelect={()=>{}} onChange={()=>{}}

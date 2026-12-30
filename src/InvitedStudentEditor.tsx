@@ -1,29 +1,23 @@
+import type {MediaPlacement} from './lib/personalDesign';
 import ManuscriptReader from './ManuscriptReader';
 import React,{useEffect,useMemo,useState} from 'react';
 import type {StudentPersonalContext} from './lib/personalStudent';
 import type {ArticleChart} from './lib/personalArticleCharts';
 import type {ArticleImagePosition} from './lib/articleImagePositions';
-import {CopyEditor} from './CopyEditor';
-import {withEdit} from './lib/storyEdit';
-import {RightImage} from './PaperProof';
+import PageStudio from './PageStudio';
+import MastheadSides from './MastheadSides';
 import {sendEditorRevisionRequest} from './lib/editorRevisionRequests';
 import type {EditorialArticle} from './lib/personalEditorial';
 import type {SharedPreview} from './lib/personalSharedPreview';
 import type {NewspaperSlot} from './lib/personalSlots';
 import {slotArticles,assignArticle,vacateSlot,createNewspaperSlots} from './lib/personalSlots';
 import type {NewspaperDesign} from './lib/personalDesign';
-import {compressMastheadLogo} from './lib/personalDesign';
 import {
   beginEditorSession,commitEditorDesign,requestStudentPublication,normalizeSharedView,cleanCommittedDesign,
   type EditorCommittedDesign
 } from './lib/personalEditorWorkspace';
-import PersonalPageCanvas from './PersonalPageCanvas';
-import NewspaperEditToolbar from './NewspaperEditToolbar';
-import ArticleInlineFormattingPanel from './ArticleInlineFormattingPanel';
 import ClassroomConnectivityBanner from './ClassroomConnectivityBanner';
-import NewspaperObjectInspector from './NewspaperObjectInspector';
 import {useEditorialHistory} from './lib/useEditorialHistory';
-import type {ArticleFormatting} from './lib/personalDesign';
 import {readEditorDraft,writeEditorDraft,clearEditorDraft,type EditorDraft} from './lib/personalEditorDraft';
 
 export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,preview,committed,disabled,charts={},photos={},imagePositions={},publicationRequested=false,onReturnToArticle,onRegisterReturn}:{
@@ -39,7 +33,6 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
   const [selected,setSelected]=useState<string|null>(null);
   const [currentPage,setCurrentPage]=useState(1);
   const [zoom,setZoom]=useState(100);
-  const [editingStory,editStory]=useState<string|null>(null);
   const [localSaved,setLocalSaved]=useState(false);
   const [requestTarget,setRequestTarget]=useState<string|null>(null);
   const [requestMessage,setRequestMessage]=useState('');
@@ -60,12 +53,6 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
     if(!canEdit)return;
     const copy=history.redo();
     if(copy){setSlots(copy.slots);setDesign(copy.design);setDirty(true);}
-  };
-  const changeArticleStyle=(patch:Partial<ArticleFormatting>)=>{
-    if(!selected||!canEdit||!slots.some(slot=>slot.articleId===selected))return;
-    setDesign(previous=>previous?{...previous,articleStyles:{...(previous.articleStyles||{}),
-      [selected]:{...(previous.articleStyles?.[selected]||{}),...patch}}}:previous);
-    setDirty(true);
   };
   const preparedPreview=preview?{...preview,slots:preview.slots?.length?preview.slots:createNewspaperSlots(4)}:null;
   const current=preparedPreview?normalizeSharedView(preparedPreview,committed):null;
@@ -164,29 +151,11 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
     setDesign(old=>old?{...old,masthead:{...old.masthead,[field]:value}}:old);
     setDirty(true);
   };
-  // Only media WIDTH is editorial. Journalist-owned paragraph position,
-  // wrap style, alignment and spacing are not changed by the editor.
-    const changeMedia=(articleId:string,key:string,placement:{width:number;align:'left'|'right';order:number})=>{
+  const changeMedia=(articleId:string,key:string,placement:MediaPlacement)=>{
     if(!started||disabled)return;
     setDesign(old=>old?{...old,media:{
       ...(old.media||{}),[articleId]:{...(old.media?.[articleId]||{}),[key]:placement}
     }}:old);
-    setDirty(true);
-  };
-  const changeTypeface=(articleId:string,face:string)=>{
-    if(!started||disabled)return;
-    setDesign(old=>old?{...old,faces:{...(old.faces||{}),[articleId]:face}}:old);
-    setDirty(true);
-  };
-  const changeInk=(articleId:string,ink:string)=>{
-    if(!started||disabled)return;
-    setDesign(old=>old?{...old,ink:{...(old.ink||{}),[articleId]:ink}}:old);
-    setDirty(true);
-  };
-
-  const changeFont=(articleId:string,size:number)=>{
-    if(!started||disabled)return;
-    setDesign(old=>old?{...old,fonts:{...old.fonts,[articleId]:size}}:old);
     setDirty(true);
   };
   const start=async()=>{
@@ -263,13 +232,6 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
     }catch(e:any){setError(e?.message||'발간 요청이 실패했습니다.');}
     finally{setBusy(false);}
   };
-    const mark=async(file:File|null)=>{
-    if(!file||!started)return;
-    try{
-      const image=await compressMastheadLogo(file);
-      changeHeader('logoDataUrl',image);
-    }catch(e:any){setError(e?.message||'마크 이미지를 처리하지 못했습니다.');}
-  };
   const sendRevision=async()=>{
     if(!requestTarget||disabled||busy)return;
     setBusy(true);setError('');
@@ -298,9 +260,6 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
       if(key==='z'&&!event.shiftKey){event.preventDefault();undoLocal();}
       else if(key==='y'||(key==='z'&&event.shiftKey)){event.preventDefault();redoLocal();}
     }}>
-    {editingStory&&design&&articles.filter(a=>a.id===editingStory).map(article=>
-      <CopyEditor key={article.id} article={article} design={design} disabled={!canEdit}
-        close={()=>editStory(null)} apply={edit=>{setDesign(withEdit(design,article.id,edit));editStory(null);setDirty(true);setNotice('지면에 적용했어요.');}}/>)}
     {reading&&articles.filter(a=>a.id===reading).map(a=>
       <ManuscriptReader key={a.id} article={a} onClose={()=>setReading(null)}
         photo={photos[a.id]} extras={charts[a.id]||[]} positions={imagePositions[a.id]||[]}/>)}
@@ -389,52 +348,7 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
             {options.map(([value,name])=><option key={value} value={value}>{name}</option>)}
           </select>
         </label>)}
-        <label className="block text-xs font-bold">신문 마크 (제목 왼쪽)
-          <input type="file" accept="image/jpeg,image/png,image/webp" disabled={!started||busy||disabled}
-            onChange={e=>void mark(e.target.files?.[0]||null)}
-            className="w-full mt-1 text-[11px]"/>
-        </label>
-        {design.masthead.logoDataUrl&&<button type="button" disabled={!started||busy||disabled}
-          onClick={()=>changeHeader('logoDataUrl','')}
-          className="border rounded px-2 py-1 text-xs">신문 마크 삭제</button>}
-        <RightImage header={design.masthead} change={v=>changeHeader('rightImage',v)} disabled={!canEdit}/>
-        {selected&&slots.some(s=>s.articleId===selected)&&<label className="block text-xs font-bold">
-          선택 기사 인쇄 글자 크기 {design.fonts[selected]||11}pt
-          <input type="range" min="8" max="18" value={design.fonts[selected]||11}
-            disabled={!started||busy||disabled} onChange={e=>changeFont(selected,Number(e.target.value))}
-            className="w-full"/>
-        </label>}
-        {selected&&slots.some(s=>s.articleId===selected)&&<div className="rounded-lg border bg-white p-3 space-y-2">
-          <h3 className="font-bold text-xs">선택 기사 본문 서식</h3>
-          <div className="grid grid-cols-2 gap-2">
-            <label className="text-xs">글꼴
-              <select value={design.faces?.[selected]||'sans-serif'}
-                disabled={!started||busy||disabled}
-                onChange={e=>changeTypeface(selected,e.target.value)}
-                className="block w-full mt-1 border p-2 rounded bg-white">
-                <option value="sans-serif">기본 고딕</option>
-                <option value="serif">기본 명조</option>
-                <option value="Noto Serif KR">나눔·본명조 계열</option>
-                <option value="Georgia">Georgia</option>
-                <option value="monospace">고정폭</option>
-              </select>
-            </label>
-            <label className="text-xs">글자색
-              <select value={design.ink?.[selected]||'#111827'}
-                disabled={!started||busy||disabled}
-                onChange={e=>changeInk(selected,e.target.value)}
-                className="block w-full mt-1 border p-2 rounded bg-white">
-                <option value="#111827">검정</option>
-                <option value="#1e3a8a">남색</option>
-                <option value="#7c2d12">갈색</option>
-                <option value="#14532d">초록</option>
-                <option value="#6b21a8">보라</option>
-                <option value="#be123c">진홍</option>
-              </select>
-            </label>
-          </div>
-          <button type="button" disabled={!canEdit} className="desk-primary" onClick={()=>editStory(selected)}>기사 직접 수정</button>
-        </div>}
+        <MastheadSides header={design.masthead} change={changeHeader} disabled={!canEdit}/>
       </aside>
       <div className="min-w-0">
         <div className="flex flex-wrap gap-2 mb-2 items-center">
@@ -448,34 +362,14 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
             + 지면 추가
           </button>}
         </div>
-        <NewspaperEditToolbar zoom={zoom} onZoom={setZoom} onUndo={undoLocal} onRedo={redoLocal}
-          canUndo={history.canUndo} canRedo={history.canRedo} disabled={!canEdit}
-          selectedTitle={articles.find(a=>a.id===selected)?.title}
-          formatting={selected?design.articleStyles?.[selected]:undefined} onFormat={changeArticleStyle}/>
-        <details className="wp-disclosure"><summary>구절 서식 · 기사 칸 정밀 조절</summary>
-        <ArticleInlineFormattingPanel
-          article={articles.find(a=>a.id===selected)||null}
-          marks={selected?design.inlineMarks?.[selected]:undefined}
-          disabled={!canEdit}
-          onChange={marks=>{
-            if(!selected)return;
-            setDesign(previous=>previous?{...previous,
-              inlineMarks:{...(previous.inlineMarks||{}),[selected]:marks}}:previous);
-            setDirty(true);
-          }}/>
-        <NewspaperObjectInspector selected={selected} selectedTitle={articles.find(a=>a.id===selected)?.title}
-          slots={slots} design={design} disabled={!canEdit}
-          onSlotsChange={changeSlots} onDesignChange={next=>{setDesign(next);setDirty(true);}}/>
-        </details>
-        <div className="max-h-[75vh] overflow-auto rounded-lg border border-slate-200 bg-slate-100 p-2"
-          aria-label="편집장 신문 지면 확대 보기">
-          <div style={{zoom:zoom/100}}>
-        <PersonalPageCanvas articles={articles} reporterNames={reporterNames} mediaReady={mediaReady} slots={slots} photos={photos} charts={charts} imagePositions={imagePositions} design={design} page={currentPage} onMediaChange={changeMedia}
-          onColumn={changeHeader} onMastheadHeightChange={height=>changeHeader('headerHeightPct',height)}
+        <PageStudio zoom={zoom} onZoom={setZoom} onUndo={undoLocal} onRedo={redoLocal}
+          canUndo={history.canUndo} canRedo={history.canRedo} disabled={!canEdit||outdated}
+          label="편집장 신문 지면 확대 보기" articles={articles} reporterNames={reporterNames} mediaReady={mediaReady}
+          slots={slots} photos={photos} charts={charts} imagePositions={imagePositions} design={design}
+          page={currentPage} onMediaChange={changeMedia} onColumn={changeHeader}
+          onMastheadHeightChange={height=>changeHeader('headerHeightPct',height)}
           selected={selected} onSelect={setSelected} onChange={changeSlots}
-          disabled={!started||busy||disabled}/>
-          </div>
-        </div>
+          changeDesign={next=>{setDesign(next);setDirty(true);}}/>
       </div>
       <aside className="bg-white border rounded-xl p-3 space-y-3">
         <h3 className="text-xs font-extrabold">제출 기사 {articles.length}편</h3>
@@ -489,7 +383,6 @@ export default function InvitedStudentEditor({ctx,mediaReady=true,classmates,pre
             '사진 '+(Number(!!photos[article.id])+(charts[article.id]||[]).filter(v=>v.id==='photo-2').length)+'장 · 설문 그래프 '+(charts[article.id]||[]).filter(v=>v.id!=='photo-2').length+'개':'첨부 확인 중'}</p>
           <button type="button" className="my-1 block w-full rounded-lg bg-indigo-50 px-2 py-2 text-xs font-bold text-indigo-900 hover:bg-indigo-100"
             onClick={()=>setReading(article.id)}>원문 전체 보기 · {article.content.length.toLocaleString()}자</button>
-          <button type="button" disabled={!canEdit} className="desk-action" onClick={()=>editStory(article.id)}>기사 직접 수정</button>
           {design.edits?.[article.id]&&<p className="text-xs text-amber-800">{design.edits[article.id].source===article.updatedAtToken?'지면 수정본 적용 중':'재제출된 원문을 표시 중입니다. 다시 확인하세요.'}</p>}
           <button type="button" disabled={!started||busy||disabled}
             onClick={()=>toggle(article.id)}

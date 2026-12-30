@@ -1,3 +1,4 @@
+import {MediaOptions} from './MediaFrame';
 import React,{useCallback,useEffect,useRef,useState} from 'react';
 import { BookOpen, Download, LogIn, RefreshCcw, Save, Upload } from 'lucide-react';
 import {NewsroomProgress} from './NewsroomProgress';
@@ -41,7 +42,24 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
   const [appearanceCustomized,setAppearanceCustomized]=useState(false);
   const [content,setContent]=useState('');
   const [selection,select]=useState(startSelection);
-  const inputSelection=(part:'title'|'subtitle',el:HTMLInputElement)=>select({part,start:el.selectionStart||0,end:el.selectionEnd||0});
+  const [focusKey,pickMedia]=useState<string|null>(null);
+  const attachments=useRef<HTMLDetailsElement>(null);
+  useEffect(()=>{
+    const close=(e:Event)=>{
+      const panel=attachments.current;
+      if(panel?.open&&!panel.contains(e.target as Node))panel.open=false;
+    };
+    const escape=(e:KeyboardEvent)=>{if(e.key==='Escape'&&attachments.current)attachments.current.open=false;};
+    document.addEventListener('pointerdown',close);
+    document.addEventListener('focusin',close);
+    document.addEventListener('keydown',escape);
+    return ()=>{
+      document.removeEventListener('pointerdown',close);
+      document.removeEventListener('focusin',close);
+      document.removeEventListener('keydown',escape);
+    };
+  },[]);
+  const inputSelection=(part:'title'|'subtitle',el:HTMLInputElement)=>{pickMedia(null);select({part,start:el.selectionStart||0,end:el.selectionEnd||0});};
   const selectBody=()=>{const s=bodySelection(content);if(s)select(s);};
   const updateText=(part:'title'|'subtitle'|'content',value:string)=>{
     setAppearance(style=>rebaseText(style,part,{title,subtitle,content}[part],value));
@@ -467,9 +485,11 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
     ...(photo?[{key:'photo',src:photo,title:'기사 사진'}]:[]),
     ...myCharts.map(chart=>({key:chart.id,src:chart.imageData,title:chart.title}))
   ];
+  const mediaItem=articleVisuals.find(a=>a.key===focusKey);
   const updateImagePosition=async(position:ArticleImagePosition)=>{
     if(!ctx||attaching||reporterLocked||published||publicationRequested||revoked||busy)return;
-    const next=[...imagePositions.filter(item=>item.key!==position.key),position];
+    const next=[...imagePositions.filter(item=>item.key!==position.key),position]
+      .map(p=>({...p,afterParagraph:Math.min(p.afterParagraph,content.split('\n').length)}));
     const keys=articleVisuals.map(item=>item.key);
     setImagePositionBusy(true);setError('');
     try{
@@ -744,31 +764,6 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
 
 
                 </section>
-                <p className="text-xs text-slate-600">본문에서 원하는 문단을 선택한 뒤 사진을 추가하세요. 사진과 그래프는 본문에서 옮길 수 있어요.</p>
-          <section className="border-t border-slate-200 pt-4 space-y-2" aria-label="기사 사진">
-            <h2 className="font-extrabold">사진 {photoCount}/2 · 설문 그래프 {graphs.length}/2</h2>
-            <p className="text-xs text-slate-600">사진은 한 장당 10MB까지 선택할 수 있고, 줄인 JPEG로 공유해요. 원본은 기기에 보관하고 얼굴을 넣기 전에는 동의를 받으세요.</p>
-            {['photo',SECOND_PHOTO].map((key,i)=>{
-              const url=i===0?photo:secondPhoto?.imageData;
-              return <div key={key} className="flex items-center gap-2 rounded-xl border p-2">
-                {url?<img src={url} alt={'사진 '+(i+1)} className="h-12 w-12 object-contain rounded"/>:
-                  <span className="grid h-12 w-12 place-items-center rounded bg-slate-100 text-slate-600" aria-hidden="true">{i+1}</span>}
-                <label className={'text-sm rounded-lg border p-2 font-bold focus-within:ring-2 '+(mediaDisabled?'opacity-50':'cursor-pointer text-indigo-900')}>
-                  사진 {i+1} {url?'교체':'추가'}
-                  <input type="file" className="sr-only" disabled={mediaDisabled} accept="image/jpeg,image/png,image/webp"
-                    onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void changePhoto(key,file);}}/>
-                </label>
-                {url&&<button type="button" aria-label={'사진 '+(i+1)+' 삭제'} disabled={mediaDisabled}
-                  className="p-2 text-xs text-rose-800" onClick={()=>void changePhoto(key,null)}>삭제</button>}
-              </div>;
-            })}
-            {graphs.map(g=><div key={g.id} className="flex items-center gap-2 text-xs">
-              <img src={g.imageData} className="w-12" alt="설문 그래프"/><span className="flex-1 break-all">{g.title}</span>
-              <button type="button" aria-label={g.title+' 그래프 삭제'} disabled={mediaDisabled}
-                onClick={()=>void changePhoto(g.id,null)} className="p-2 text-rose-800">삭제</button></div>)}
-            {graphs.length>=2&&<p className="text-xs text-amber-900">새 그래프를 넣으려면 먼저 기존 그래프를 삭제하세요.</p>}
-          </section>
-
           {!reporterLocked&&!lockedEdition&&!revoked&&(ctx.classroom
             ? <StudentClassSurveys ctx={ctx} disabled={attaching||busy||published||publicationRequested||revoked}
                 onChartReady={async(survey,question,image)=>{
@@ -790,9 +785,46 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
                 {unlockRequest?.status==='APPROVED'&&<span className="text-xs text-emerald-800 font-bold">편집장 수정 허가 완료 · 수정 후 다시 제출하세요.</span>}
                 {!reporterLocked&&hasSubmittedOnce&&<span className="text-xs text-emerald-700 font-bold">수정 허가됨 · 다시 제출 가능</span>}
               </div>
-          <StoryFormatting style={appearance} selection={selection} setSelection={select}
+          <div className="wp-dock wp-writing-dock">
+          <div className="wp-command-row">
+            <details ref={attachments} className="wp-attachments"><summary>사진·그래프 관리　{photoCount+graphs.length}/4</summary>
+              <div>          <section className="border-t border-slate-200 pt-4 space-y-2" aria-label="기사 사진">
+            <h2 className="font-extrabold">사진 {photoCount}/2 · 설문 그래프 {graphs.length}/2</h2>
+            <p className="text-xs text-slate-600">사진은 한 장당 10MB까지 선택할 수 있고, 줄인 JPEG로 공유해요. 원본은 기기에 보관하고 얼굴을 넣기 전에는 동의를 받으세요.</p>
+            {['photo',SECOND_PHOTO].map((key,i)=>{
+              const url=i===0?photo:secondPhoto?.imageData;
+              return <div key={key} className="flex items-center gap-2 rounded-xl border p-2">
+                {url?<img src={url} alt={'사진 '+(i+1)} className="h-12 w-12 object-contain rounded"/>:
+                  <span className="grid h-12 w-12 place-items-center rounded bg-slate-100 text-slate-600" aria-hidden="true">{i+1}</span>}
+                <label className={'text-sm rounded-lg border p-2 font-bold focus-within:ring-2 '+(mediaDisabled?'opacity-50':'cursor-pointer text-indigo-900')}>
+                  사진 {i+1} {url?'교체':'추가'}
+                  <input type="file" className="sr-only" disabled={mediaDisabled} accept="image/jpeg,image/png,image/webp"
+                    onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file){if(attachments.current)attachments.current.open=false;void changePhoto(key,file);}}}/>
+                </label>
+                {url&&<button type="button" aria-label={'사진 '+(i+1)+' 삭제'} disabled={mediaDisabled}
+                  className="p-2 text-xs text-rose-800" onClick={()=>void changePhoto(key,null)}>삭제</button>}
+              </div>;
+            })}
+            {graphs.map(g=><div key={g.id} className="flex items-center gap-2 text-xs">
+              <img src={g.imageData} className="w-12" alt="설문 그래프"/><span className="flex-1 break-all">{g.title}</span>
+              <button type="button" aria-label={g.title+' 그래프 삭제'} disabled={mediaDisabled}
+                onClick={()=>void changePhoto(g.id,null)} className="p-2 text-rose-800">삭제</button></div>)}
+            {graphs.length>=2&&<p className="text-xs text-amber-900">새 그래프를 넣으려면 먼저 기존 그래프를 삭제하세요.</p>}
+          </section>
+
+</div>
+            </details>
+            <span>본문에서 문단을 고른 뒤 사진을 넣으세요.</span>
+          </div>
+          {mediaItem&&!reporterLocked&&!published&&!publicationRequested&&!revoked?<MediaOptions
+            disabled={mediaDisabled} item={{...mediaItem,position:imagePositions.find(p=>p.key===mediaItem.key)??defaultImagePosition(mediaItem.key,content)}}
+            change={p=>void updateImagePosition(p)}>
+            <button type="button" onClick={()=>void positionImageAtCursor(mediaItem.key)}>선택 문단에 배치</button>
+            <button type="button" onClick={()=>pickMedia(null)}>글 서식</button>
+          </MediaOptions>:<StoryFormatting style={appearance} selection={selection} setSelection={select}
             disabled={reporterLocked||busy||published||publicationRequested||revoked}
-            onChange={value=>{setAppearance(value);setAppearanceCustomized(true);markDirty();}}/>
+            onChange={value=>{setAppearance(value);setAppearanceCustomized(true);markDirty();}}/>}
+          </div>
           <label className="block text-sm font-bold text-slate-800">기사 제목
             <input value={title} disabled={published||publicationRequested||reporterLocked||revoked||busy} onSelect={e=>inputSelection('title',e.currentTarget)} onFocus={e=>inputSelection('title',e.currentTarget)}
               onChange={e=>updateText('title',e.target.value)} maxLength={200}
@@ -815,31 +847,23 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
             <div>
               <h3 className="font-bold text-sm text-stone-900">기사 본문 · {content.length.toLocaleString()} / 100,000자 · 사진 {photoCount}/2 · 그래프 {graphs.length}/2</h3>
                 {content.length>100000&&<p role="alert" className="text-rose-800">본문이 10만 자를 넘었어요. 작업본을 먼저 내려받고 내용을 줄여 주세요.</p>}
-              <p className="text-xs text-stone-700 mt-1">본문을 클릭해 작성하세요. 왼쪽에서 사진을 첨부하면 마지막으로 선택한 문단 아래에 나타납니다. 사진은 끌어 이동하거나 오른쪽 아래 ↘ 손잡이로 크기를 조절할 수 있습니다.</p>
+              <p className="text-xs text-stone-700 mt-1">사진·그래프를 누르면 둘레에 손잡이 8개가 나타나요. 손잡이로 크기를 조절하고 그림을 끌어 문단 사이로 옮기세요.</p>
             </div>
             <div className="bg-white rounded-xl border border-stone-300 p-4 sm:p-6 min-h-[34rem] text-[16px] leading-relaxed shadow-sm"
               >
               <h4 className="font-extrabold mb-1" style={sectionStyle(appearance,'title')}>{styledText(title||'기사 제목',appearance.sections?.title?.ranges)}</h4>
               {subtitle.trim()&&<p className="font-semibold mb-4 whitespace-pre-wrap" style={sectionStyle(appearance,'subtitle')}>{styledText(subtitle,appearance.sections?.subtitle?.ranges)}</p>}
               <div onMouseUp={selectBody} onPointerUp={()=>requestAnimationFrame(selectBody)} onKeyUp={selectBody}
-                onFocus={()=>select(startSelection)} style={sectionStyle(appearance,'content')}>
+                onFocus={e=>{if((e.target as HTMLElement).closest('[data-article-paragraph]')){pickMedia(null);select(startSelection);}}} style={sectionStyle(appearance,'content')}>
               <ArticleVisualBody body={content} visuals={articleVisuals} spans={appearance.sections?.content?.ranges}
-                simpleEditingControls
+                simpleEditingControls mediaKey={focusKey} onMediaFocus={item=>pickMedia(item.key)}
                 positions={mapPositions(imagePositions)}
-                editable={!published&&!publicationRequested&&!reporterLocked&&!revoked&&!busy&&!attaching}
-                onBodyChange={value=>updateText('content',value)}
-                onCaretParagraph={index=>{cursorParagraphRef.current=index;}}
+                editable={!mediaDisabled}
+                onBodyChange={reporterLocked||published||publicationRequested||revoked||busy?undefined:value=>updateText('content',value)}
+                onCaretParagraph={index=>{pickMedia(null);cursorParagraphRef.current=index;}}
                 onPositionChange={position=>void updateImagePosition(position)}/>
               </div>
             </div>
-            {!!articleVisuals.length&&<div className="flex flex-wrap gap-2">
-              {articleVisuals.map(item=><button key={item.key} type="button"
-                disabled={reporterLocked||published||publicationRequested||attaching||busy}
-                onClick={()=>void positionImageAtCursor(item.key)}
-                className="rounded-lg border border-indigo-300 bg-white px-3 py-2 text-xs font-bold text-indigo-900 disabled:opacity-40">
-                {item.title} · 선택 문단에 배치
-              </button>)}
-            </div>}
           </section>
             </section>
           </div>

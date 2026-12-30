@@ -6,11 +6,13 @@ const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 test('roadmap 2: teacher and student editors both provide undo redo zoom and contextual inspector',()=>{
   for(const path of ['src/PersonalNewspaperReview.tsx','src/InvitedStudentEditor.tsx']){
     const file=read(path);
-    assert.match(file,/NewspaperEditToolbar/);
-    assert.match(file,/NewspaperObjectInspector/);
+    assert.match(file,/<PageStudio /);
+    const studio=read('src/PageStudio.tsx');
+    assert.match(studio,/<NewspaperEditToolbar /);
+    assert.match(studio,/<NewspaperObjectInspector /);
     assert.match(file,/onUndo=\{undoLocal\}/);
     assert.match(file,/onRedo=\{redoLocal\}/);
-    assert.match(file,/zoom:zoom\/100/);
+    assert.match(studio,/zoom:zoom\/100/);
     assert.match(file,/Ctrl|event\.key\.toLowerCase/);
   }
 });

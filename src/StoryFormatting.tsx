@@ -41,8 +41,10 @@ export function StoryFormatting({style,selection,setSelection,onChange,disabled}
     <div>
       <select aria-label="글꼴" value={current.fontFamily} onChange={e=>change({fontFamily:e.target.value})}>
         {articleFonts.map((f,i)=><option key={f} value={f}>{['명조체','고딕체','고정폭'][i]}</option>)}</select>
+      <button type="button" aria-label="글자 작게" disabled={current.fontSizePct<=articleSizes[0]} onMouseDown={e=>e.preventDefault()} onClick={()=>change({fontSizePct:current.fontSizePct-10})}>−</button>
       <select aria-label="글자 크기" value={current.fontSizePct} onChange={e=>change({fontSizePct:Number(e.target.value)})}>
         {articleSizes.map(s=><option key={s} value={s}>{s}%</option>)}</select>
+      <button type="button" aria-label="글자 크게" disabled={current.fontSizePct>=140} onMouseDown={e=>e.preventDefault()} onClick={()=>change({fontSizePct:current.fontSizePct+10})}>＋</button>
       {([['bold','굵게',Bold],['italic','기울임',Italic],['underline','밑줄',Underline]] as const).map(([key,label,Icon])=>
         <button key={key} type="button" title={label} aria-label={label} aria-pressed={!!current[key]}
           onMouseDown={e=>e.preventDefault()} onClick={()=>change({[key]:!current[key]})}><Icon size={16}/></button>)}
@@ -53,7 +55,7 @@ export function StoryFormatting({style,selection,setSelection,onChange,disabled}
           onMouseDown={e=>e.preventDefault()} onClick={()=>change({color})} style={{background:color}}/>)}
       <input type="color" aria-label="색상 팔레트" value={current.color} onChange={e=>change({color:e.target.value})}/>
     </div>
-    <p>글자를 드래그하면 선택한 부분만 바뀌어요. 정렬은 선택한 영역 전체에 적용돼요.</p>
+
     {warning&&<p role="alert">{warning}</p>}
   </fieldset>;
 }

@@ -1,6 +1,7 @@
-import {CopyEditor} from './CopyEditor';
-import {withEdit} from './lib/storyEdit';
-import {RightImage,PaperProof} from './PaperProof';
+import type {MediaPlacement} from './lib/personalDesign';
+import PageStudio from './PageStudio';
+import MastheadSides from './MastheadSides';
+import {PaperProof} from './PaperProof';
 import {cleanCommittedDesign} from './lib/personalEditorWorkspace';
 import React,{useCallback,useEffect,useMemo,useState} from 'react';
 import {flushSync} from 'react-dom';
@@ -17,16 +18,12 @@ import PersonalPageCanvas from './PersonalPageCanvas';
 import ArticleVisualBody from './ArticleVisualBody';
 import {mapPositions} from './lib/articleImagePositions';
 import {displayTypoPatches} from './lib/editorProofs';
-import NewspaperEditToolbar from './NewspaperEditToolbar';
-import ArticleInlineFormattingPanel from './ArticleInlineFormattingPanel';
-import NewspaperObjectInspector from './NewspaperObjectInspector';
 import {useEditorialHistory} from './lib/useEditorialHistory';
 import {designForPlacedArticles} from './lib/editorLayoutDesign';
-import type {ArticleFormatting} from './lib/personalDesign';
 import PersonalPrintablePage,{personalPrintableCss,PAPER_DIMENSIONS,PAPER_EXPORT_DPI,type NewspaperPaperSize} from './PersonalPrintablePage';
 import {preparePrintableNewspaper} from './lib/personalPrint';
 import {readyForOutput,inspectRenderedNewspaper,printOverflowMessage,type PrintOverflowReport} from './lib/personalPrintPreflight';
-import {defaultDesign,compressMastheadLogo,validateDesign,type NewspaperDesign} from './lib/personalDesign';
+import {defaultDesign,validateDesign,type NewspaperDesign} from './lib/personalDesign';
 import {type NewspaperSlot,createNewspaperSlots,migrateToSlots,slotArticles,assignArticle,vacateSlot,restoreReserved,resizeSlotEdge,validateSlots} from './lib/personalSlots';
 import {snapLayout,placeArticle,removeArticle,fontSizeForArticle} from './lib/personalMagneticLayout';
 import {buildSharedPreview} from './lib/personalSharedPreview';
@@ -79,11 +76,9 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const [slotCount,setSlotCount]=useState(4);
   const [currentPage,setCurrentPage]=useState(1);
   const [zoom,setZoom]=useState(100);
-  const [logoBusy,setLogoBusy]=useState(false);
   const [design,setDesign]=useState<NewspaperDesign|null>(null);
   const [selectedArticle,setSelectedArticle]=useState<string|null>(null);
   const [preflight,setPreflight]=useState<EditorialSnapshot|null>(null);
-  const [copyId,setCopyId]=useState<string|null>(null);
   const handoff=React.useRef('');
   const frozen=data?.status==='REVIEW'||data?.status==='PUBLISHED';
   const [sharing,setSharing]=useState(false);
@@ -120,11 +115,6 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     if(!editable)return;
     const restored=history.redo();
     if(restored){setSlots(restored.slots);setItems(slotArticles(restored.slots));setDesign(restored.design);}
-  };
-  const changeArticleStyle=(patch:Partial<ArticleFormatting>)=>{
-    if(!selectedArticle||!editable||!slots.some(slot=>slot.articleId===selectedArticle))return;
-    setDesign(previous=>previous?{...previous,articleStyles:{...(previous.articleStyles||{}),
-      [selectedArticle]:{...(previous.articleStyles?.[selectedArticle]||{}),...patch}}}:previous);
   };
   const connect=useCallback(async()=>{
     const connection=getFirebaseConnection(session.userId);
@@ -318,32 +308,17 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const setSlotPlacement=(next:NewspaperSlot[])=>{
     setSlots(next);setItems(slotArticles(next));
   };
-  const uploadMark=async(file:File|null)=>{
-    if(!file||busy||logoBusy||data?.status==='PUBLISHED')return;
-    setLogoBusy(true);setError('');
-    try{
-      const logoDataUrl=await compressMastheadLogo(file);
-      updateMasthead('logoDataUrl',logoDataUrl);
-    }catch(e:any){setError(e?.message||'신문 마크를 읽을 수 없습니다.');}
-    finally{setLogoBusy(false);}
-  };
   const updateMasthead=(field:keyof NewspaperDesign['masthead'],value:string|number)=>{
     setDesign(previous=>{
       const old=previous||defaultDesign(data?.title||paper.title);
       return {...old,masthead:{...old.masthead,[field]:value}};
     });
   };
-  const updateMedia=(articleId:string,key:string,placement:{width:number;align:'left'|'right';order:number})=>{
+  const updateMedia=(articleId:string,key:string,placement:MediaPlacement)=>{
     setDesign(previous=>{
       const old=previous||defaultDesign(data?.title||paper.title);
       return {...old,media:{...(old.media||{}),
         [articleId]:{...(old.media?.[articleId]||{}),[key]:placement}}};
-    });
-  };
-  const updateFont=(id:string,size:number)=>{
-    setDesign(previous=>{
-      const old=previous||defaultDesign(data?.title||paper.title);
-      return {...old,fonts:{...old.fonts,[id]:size}};
     });
   };
   const saveLayout=async(final=false)=>{
@@ -750,7 +725,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     try{
       if(recoverableTeacher.baseVersion!==data.version)
         throw Error('서버 신문 버전이 달라져 이 작업본을 바로 적용할 수 없습니다.');
-      const allowed=new Set(data.articles.filter(a=>a.submitted).map(a=>a.id));
+      const allowed=new Set<string>(data.articles.filter(a=>a.submitted).map(a=>a.id));
       const checked=validateSlots(recoverableTeacher.slots,allowed);
       const safe=validateDesign(recoverableTeacher.design,allowed);
       setSlots(checked);setItems(slotArticles(checked));setDesign(safe);
@@ -873,9 +848,6 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       {[['articles','기사 검토'],['layout','지면 편집'],['proof',data?.status==='PUBLISHED'?'인쇄·저장':'발간 전 확인']].map(([id,label])=>
         <button type="button" key={id} disabled={(frozen&&id!=='proof')||(!!publicationRequest&&id==='articles')} aria-pressed={mode===id} onClick={()=>switchMode(id)}>{label}</button>)}
     </div>
-    {copyId&&design&&submitted.filter(a=>a.id===copyId).map(article=><CopyEditor key={article.id} article={article}
-      design={design} disabled={!editable||!!incoming} close={()=>setCopyId(null)}
-      apply={edit=>{setDesign(withEdit(design,article.id,edit));setCopyId(null);}}/>)}
     {mode==='layout'&&!frozen&&<div className="wp-new-stories">
       <strong>{publicationRequest?'편집장 발간 요청 · 교사 최종 검토':studentEditor?'편집장 발간 요청 대기':'교사 편집'}</strong>
       <button type="button" disabled={!!(waitingForLayout||busy||outputBlocked||!items.length||(studentEditor&&!publicationRequest))}
@@ -1060,23 +1032,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
                 ].map(([value,label])=><option key={value} value={value}>{label}</option>)}
               </select>
             </label>
-            <div className="border-t border-slate-200 pt-3 space-y-2">
-              <h6 className="text-xs font-extrabold">신문 제목 왼쪽 마크</h6>
-              {design.masthead.logoDataUrl&&<img alt="신문 마크 미리보기" src={design.masthead.logoDataUrl}
-                className="w-16 h-16 object-contain rounded border bg-white"/>}
-              <label className="block text-[11px]">
-                <span className="sr-only">신문 마크 이미지 선택</span>
-                <input type="file" accept="image/png,image/jpeg,image/webp"
-                  disabled={busy||logoBusy||data.status==='PUBLISHED'}
-                  className="w-full text-[11px]"
-                  onChange={e=>void uploadMark(e.target.files?.[0]||null)}/>
-              </label>
-              {design.masthead.logoDataUrl&&<button type="button" onClick={()=>updateMasthead('logoDataUrl','')}
-                disabled={busy||data.status==='PUBLISHED'}
-                className="rounded border bg-white px-2 py-1 text-xs">마크 삭제</button>}
-              <p className="text-[11px] text-slate-500">이미지 파일을 작은 PNG 마크로 변환해 제목 왼쪽에 배치합니다.</p>
-            </div>
-            <RightImage header={design.masthead} change={v=>updateMasthead('rightImage',v)} disabled={!editable}/>
+            <MastheadSides header={design.masthead} change={updateMasthead} disabled={!editable||!!incoming}/>
             <label className="block text-[11px] font-bold text-slate-700">신문 바탕
               <select value={design.masthead.background} className="mt-1 w-full rounded-lg border bg-white p-2 text-xs"
                 disabled={busy||data.status==='PUBLISHED'} onChange={e=>updateMasthead('background',e.target.value)}>
@@ -1086,16 +1042,6 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
                 ].map(([value,label])=><option key={value} value={value}>{label}</option>)}
               </select>
             </label>
-            {selectedArticle&&slots.some(slot=>slot.articleId===selectedArticle)&&<div className="rounded-lg border border-indigo-200 bg-white p-3 space-y-2">
-              <h6 className="font-extrabold text-xs">선택 기사 글자 크기</h6>
-              <p className="text-[11px] break-all">{data.articles.find(a=>a.id===selectedArticle)?.title}</p>
-              <input type="range" min="8" max="18" step="1"
-                disabled={busy||data.status==='PUBLISHED'}
-                value={fontSizeForArticle(design.fonts,selectedArticle)}
-                onChange={e=>updateFont(selectedArticle,Number(e.target.value))}
-                className="w-full"/>
-              <span className="text-[11px]">{fontSizeForArticle(design.fonts,selectedArticle)}pt</span>
-            </div>}
           </>}
           <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-3 space-y-2">
             <h6 className="text-xs font-extrabold">처음 신문 지면 나누기</h6>
@@ -1128,41 +1074,19 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
               + 지면 추가
             </button>}
           </div>
-          {mode==='layout'&&<>
-          <NewspaperEditToolbar zoom={zoom} onZoom={setZoom} onUndo={undoLocal} onRedo={redoLocal}
-            canUndo={history.canUndo} canRedo={history.canRedo} disabled={!editable}
-            selectedTitle={data.articles.find(a=>a.id===selectedArticle)?.title}
-            formatting={selectedArticle?design?.articleStyles?.[selectedArticle]:undefined}
-            onFormat={changeArticleStyle}/>
-          <ArticleInlineFormattingPanel
-            article={data.articles.find(a=>a.id===selectedArticle)||null}
-            marks={selectedArticle?design?.inlineMarks?.[selectedArticle]:undefined}
-            disabled={!editable}
-            onChange={marks=>{
-              if(!selectedArticle)return;
-              setDesign(previous=>previous?{...previous,
-                inlineMarks:{...(previous.inlineMarks||{}),[selectedArticle]:marks}}:previous);
-            }}/>
-          <NewspaperObjectInspector selected={selectedArticle} selectedTitle={data.articles.find(a=>a.id===selectedArticle)?.title}
-            slots={slots} design={design||defaultDesign(data.title)} disabled={!editable}
-            onSlotsChange={setSlotPlacement} onDesignChange={setDesign}/>
-          </>}
-          {mode==='proof'?<PaperProof input={{data,photos,charts,imagePositions,reporterNames}} stamp={data.status==='PUBLISHED'} page={currentPage}/>:(
-          <div className="overflow-auto max-h-[75vh] rounded-lg border border-slate-200 bg-slate-100 p-2"
-            aria-label="신문 편집 지면 확대 보기">
-            <div style={{zoom:zoom/100}}>
-          <PersonalPageCanvas mediaReady={mediaReady&&!incoming} articles={data.articles} slots={slots} page={currentPage}
-            photos={photos} charts={charts} imagePositions={imagePositions} reporterNames={reporterNames} design={design||defaultDesign(data.title)} onMediaChange={updateMedia}
-            onColumn={updateMasthead} onMastheadHeightChange={height=>updateMasthead('headerHeightPct',height)}
-            onChange={setSlotPlacement} selected={selectedArticle} onSelect={setSelectedArticle}
-              disabled={!editable}/>
-            </div>
-          </div>
-          )}
+          {mode==='proof'?<PaperProof input={{data,photos,charts,imagePositions,reporterNames}} stamp={data.status==='PUBLISHED'} page={currentPage}/>:
+            mode==='layout'&&design&&<PageStudio zoom={zoom} onZoom={setZoom} onUndo={undoLocal} onRedo={redoLocal}
+              canUndo={history.canUndo} canRedo={history.canRedo} disabled={!editable||!!incoming}
+              label="신문 편집 지면 확대 보기" mediaReady={mediaReady&&!incoming} articles={data.articles}
+              slots={slots} page={currentPage} photos={photos} charts={charts} imagePositions={imagePositions}
+              reporterNames={reporterNames} design={design} onMediaChange={updateMedia}
+              onColumn={updateMasthead} onMastheadHeightChange={height=>updateMasthead('headerHeightPct',height)}
+              onChange={setSlotPlacement} selected={selectedArticle} onSelect={setSelectedArticle}
+              changeDesign={setDesign}/>}
         </div>
         <aside className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2 xl:sticky xl:top-4">
           <h5 className="text-sm font-extrabold text-slate-900">제출 기사 보관함</h5>
-          <p className="text-xs text-slate-600">{mode==='articles'?'원문을 확인하고 교정하거나 학생에게 수정을 요청하세요.':'제목을 잡아 가운데 신문으로 옮기거나 기사 위에 놓아 위치를 바꿉니다.'}</p>
+          <p className="text-xs text-slate-600">{mode==='articles'?'원문을 확인하고 학생에게 수정을 요청하세요. 지면을 편집할 때는 배치된 글을 직접 고칠 수 있어요.':'제목을 잡아 가운데 신문으로 옮기거나 기사 위에 놓아 위치를 바꿉니다.'}</p>
           {submitted.length===0&&<p className="text-xs text-slate-500">제출된 기사가 없습니다.</p>}
           {submitted.map(article=><div key={article.id} draggable={!busy&&data.status!=='PUBLISHED'}
             onDragStart={e=>{
@@ -1178,7 +1102,6 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
                 onChange={()=>toggle(article.id)}/>
             </div>
             <p className={mode==='articles'?'whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-800':'text-[11px] line-clamp-3 text-slate-500'}>{article.content}</p>
-            {mode==='layout'&&<button className="desk-action" type="button" disabled={!editable} onClick={()=>setCopyId(article.id)}>기사 직접 수정</button>}
             {slots.some(slot=>slot.articleId===null&&slot.reservedArticleId===article.id)&&
               <button type="button" disabled={busy||data.status==='PUBLISHED'}
                 onClick={()=>setSlotPlacement(restoreReserved(slots,article.id))}

@@ -1,19 +1,5 @@
 import React,{useLayoutEffect,useRef,useState} from 'react';
 import PersonalPrintablePage,{personalPrintableCss} from './PersonalPrintablePage';
-import type {NewspaperDesign} from './lib/personalDesign';
-import {compressMastheadLogo} from './lib/personalDesign';
-
-export function RightImage({header,change,disabled}:{header:NewspaperDesign['masthead'];change:(v:string)=>void;disabled:boolean}){
-  const [error,setError]=useState('');
-  return <div className="text-xs font-bold"><label>헤드 오른쪽 이미지
-    <input type="file" className="block w-full my-1 text-xs" accept="image/jpeg,image/png,image/webp" disabled={disabled}
-      onChange={async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;
-        try{change(await compressMastheadLogo(file));setError('');}catch(e:any){setError(e.message);}}}/></label>
-    {header.rightImage&&<button type="button" disabled={disabled} className="desk-action" onClick={()=>change('')}>오른쪽 이미지 삭제</button>}
-    {error&&<p role="alert">{error}</p>}
-    <p className="font-normal">점선을 끌어 마크와 이미지의 너비를 조절하세요.</p>
-  </div>;
-}
 export function PaperProof({input,stamp=false,page=1,edit=false}:{
   input:React.ComponentProps<typeof PersonalPrintablePage>;stamp?:boolean;page?:number;edit?:boolean
 }){

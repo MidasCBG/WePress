@@ -17,8 +17,13 @@ test('phase 3: one inline text renderer is reused by teacher canvas, student sha
 test('phase 3: editor and teacher both offer selected-article inline formatting controls',()=>{
   for(const path of ['src/PersonalNewspaperReview.tsx','src/InvitedStudentEditor.tsx']){
     const src=read(path);
-    assert.match(src,/ArticleInlineFormattingPanel/);
-    assert.match(src,/inlineMarks:/);
+    assert.match(src,/<PageStudio /);
+    assert.doesNotMatch(src,/기사 직접 수정/);
+    const studio=read('src/PageStudio.tsx');
+    assert.match(studio,/<StoryFormatting /);
+    assert.match(studio,/withEdit/);
+    assert.match(studio,/rebaseText/);
+    assert.match(read('src/InvitedStudentNewspaper.tsx'),/<StoryFormatting /);
   }
 });
 test('phase 3: publication and editor snapshots retain only placed article ranges',()=>{

@@ -508,7 +508,7 @@ export default function PersonalNewspapersPanel({
             <select value={folderYearFilter} onChange={e=>setFolderYearFilter(e.target.value)}
               className="min-w-[130px] rounded-lg border border-slate-300 bg-white px-2 py-2">
               <option value="all">전체 학년도</option>
-              {[...new Set(folders.map(f=>f.year))].sort((a,b)=>b-a).map(year=>
+              {[...new Set<number>(folders.map(f=>f.year))].sort((a,b)=>b-a).map(year=>
                 <option key={year} value={String(year)}>{year}학년도</option>)}
             </select>
           </label>

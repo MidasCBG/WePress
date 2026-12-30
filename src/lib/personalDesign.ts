@@ -2,7 +2,7 @@ import {normalizeArticleAppearance,type ArticleAppearance} from './articleAppear
 export type StoryEdit={title:string;subtitle:string;content:string;source:string|null;appearance?:ArticleAppearance};
 import type {TypoPatches} from './editorProofs';
 import {validateArticleInlineMarks,type ArticleInlineMark} from './articleInlineFormatting';
-export type MediaPlacement={width:number;align:'left'|'right';order:number};
+export type MediaPlacement={flow?:'ROW'|'WRAP';width:number;align:'left'|'right';order:number};
 export type ArticleFormatting={
   bold?:boolean;italic?:boolean;underline?:boolean;
   align?:'left'|'center'|'right';
@@ -38,6 +38,11 @@ export function defaultDesign(title:string):NewspaperDesign{
     align:'center',titleSize:42,logoDataUrl:''
   },fonts:{},media:{},faces:{},ink:{},proofs:{}};
 }
+// 19% of A4 less the 17 mm title margins/date row is ~39 mm, the width of each 20% side.
+export const DEFAULT_HEAD_HEIGHT=19;
+// A tagged, bounded plain string keeps existing classrooms' rightImage field compatible.
+export const HEAD_TEXT='text:';
+export const headText=(value?:string)=>typeof value==='string'&&value.startsWith(HEAD_TEXT)?value.slice(HEAD_TEXT.length):null;
 export const MAX_MASTHEAD_LOGO_CHARS=35000;
 export function validateMastheadLogo(value:unknown):string{
   if(value===undefined||value===null||value==='')return '';
@@ -89,7 +94,9 @@ export function validateDesign(raw:NewspaperDesign,allowedIds:Set<string>):Newsp
     edits[id]={title:edit.title,subtitle:edit.subtitle,content:edit.content,source:edit.source,
       ...(edit.appearance?{appearance:normalizeArticleAppearance(edit.appearance)}:{})};
   }
-  const rightImage=validateMastheadLogo(h.rightImage);
+  const text=headText(h.rightImage);
+  if(text!==null&&(text.length>80||text.split('\n').length>5))throw Error('오른쪽 문구는 5줄, 80자 이내로 입력해 주세요.');
+  const rightImage=text===null?validateMastheadLogo(h.rightImage):HEAD_TEXT+text;
   for(const v of [h.leftPct,h.rightPct])if(v!==undefined&&(!Number.isInteger(v)||v<8||v>35))
     throw Error('신문 헤드의 이미지 너비를 확인해 주세요.');
   const logoDataUrl=validateMastheadLogo(h.logoDataUrl);
@@ -127,7 +134,7 @@ export function validateDesign(raw:NewspaperDesign,allowedIds:Set<string>):Newsp
     articleStyles[id]={
       bold:style.bold===true,italic:style.italic===true,
       underline:style.underline===true,
-      align:style.align||'left',lineHeight:style.lineHeight||1.35,
+      ...(style.align?{align:style.align}:{}),lineHeight:style.lineHeight||1.32,
       paddingMm:style.paddingMm??2
     };
   }
@@ -173,7 +180,8 @@ export function validateDesign(raw:NewspaperDesign,allowedIds:Set<string>):Newsp
           !['left','right'].includes(placement.align)||
           !Number.isInteger(placement.order)||placement.order<0||placement.order>10)
           throw Error('이미지 위치·폭·순서 값이 올바르지 않습니다.');
-        safe[key]={width:placement.width,align:placement.align,order:placement.order};
+        if(placement.flow!==undefined&&placement.flow!=='ROW'&&placement.flow!=='WRAP')throw Error('그림과 글 배치를 확인해 주세요.');
+        safe[key]={width:placement.width,align:placement.align,order:placement.order,...(placement.flow?{flow:placement.flow}:{})};
       }
       media[articleId]=safe;
     }

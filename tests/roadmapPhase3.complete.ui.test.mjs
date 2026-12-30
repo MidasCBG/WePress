@@ -28,7 +28,8 @@ test('phase 3: chart/media ordering respects stored presentation settings withou
   assert.match(renderer,/widthStyles\[item\.key\]\?\.order\?\?index/);
   assert.match(renderer,/onStyleChange\?/);
   assert.match(renderer,/afterParagraph/);
-  assert.match(read('src/PersonalPageCanvas.tsx'),/onMediaChange\(selectedId,key/);
+  assert.match(read('src/PageStudio.tsx'),/onMediaChange\?\.\(sid,p.key/);
+  assert.match(read('src/MediaFrame.tsx'),/setPointerCapture/);
   assert.match(read('src/lib/articleImagePositions.ts'),/validateImagePositions/);
 });
 test('phase 3: all-page PDF uses saved print sheets and both print modes share the text renderer',()=>{

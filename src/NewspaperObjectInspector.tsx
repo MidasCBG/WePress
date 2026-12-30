@@ -3,10 +3,14 @@ import {Copy,ClipboardPaste,MoveHorizontal} from 'lucide-react';
 import {setSlotRectangle,type NewspaperSlot} from './lib/personalSlots';
 import type {NewspaperDesign,ArticleFormatting} from './lib/personalDesign';
 
-type Properties={font:number;face:string;ink:string;style:ArticleFormatting};
+import type {ArticleAppearance,Part} from './lib/articleAppearance';
+import type {EditorialArticle} from './lib/personalEditorial';
+import {withEdit} from './lib/storyEdit';
+type Properties={font:number;face?:string;ink?:string;style:ArticleFormatting;appearance:ArticleAppearance};
 export default function NewspaperObjectInspector({
-  slots,selected,selectedTitle,design,disabled,onSlotsChange,onDesignChange
+  slots,selected,selectedTitle,design,disabled,onSlotsChange,onDesignChange,story,appearance
 }:{
+  story?:EditorialArticle;appearance:ArticleAppearance;
   slots:NewspaperSlot[];selected:string|null;selectedTitle?:string;
   design:NewspaperDesign;disabled:boolean;
   onSlotsChange:(slots:NewspaperSlot[])=>void;
@@ -24,30 +28,32 @@ export default function NewspaperObjectInspector({
       onSlotsChange(next);setError('');
     }catch(e){setError(e instanceof Error?e.message:String(e));}
   };
-  const change=(field:'font'|'face'|'ink'|'padding',value:string|number)=>{
-    if(disabled)return;
-    if(field==='font')onDesignChange({...design,fonts:{...design.fonts,[selected]:Number(value)}});
-    else if(field==='face')onDesignChange({...design,faces:{...(design.faces||{}),[selected]:String(value)}});
-    else if(field==='ink')onDesignChange({...design,ink:{...(design.ink||{}),[selected]:String(value)}});
-    else onDesignChange({...design,articleStyles:{...(design.articleStyles||{}),
-      [selected]:{...style,paddingMm:Number(value)}}});
-  };
   const copyFormat=()=>setCopied({
-    font:design.fonts[selected]||11,face:design.faces?.[selected]||'sans-serif',
-    ink:design.ink?.[selected]||'#111827',style:{...style}
+    font:design.fonts[selected]||11,face:design.faces?.[selected],
+    ink:design.ink?.[selected],style:{...style},appearance
   });
   const pasteFormat=()=>{
-    if(!copied||disabled)return;
-    onDesignChange({...design,
+    if(!copied||disabled||!story)return;
+    const faces={...design.faces},ink={...design.ink};
+    if(copied.face)faces[selected]=copied.face;else delete faces[selected];
+    if(copied.ink)ink[selected]=copied.ink;else delete ink[selected];
+    // Offsets belong to the destination article, never to the copied text.
+    const sections:ArticleAppearance['sections']={};
+    for(const part of ['title','subtitle','content'] as Part[]){
+      sections[part]={...copied.appearance.sections?.[part],ranges:appearance.sections?.[part]?.ranges??[]};
+    }
+    const next=withEdit(design,selected,{
+      title:story.title,subtitle:story.subtitle,content:story.content,source:story.updatedAtToken,
+      appearance:{...copied.appearance,sections}
+    });
+    onDesignChange({...next,faces,ink,
       fonts:{...design.fonts,[selected]:copied.font},
-      faces:{...(design.faces||{}),[selected]:copied.face},
-      ink:{...(design.ink||{}),[selected]:copied.ink},
-      articleStyles:{...(design.articleStyles||{}),[selected]:{...copied.style}}
+      articleStyles:{...design.articleStyles,[selected]:{...copied.style}}
     });
   };
-  return <details className="rounded-lg border border-indigo-200 bg-white p-3" open>
+  return <details className="rounded-lg border border-indigo-200 bg-white p-2">
     <summary className="cursor-pointer text-xs font-bold text-indigo-950">
-      <MoveHorizontal size={14} className="inline mr-1"/> 선택 기사 속성 · {selectedTitle||'기사'}
+      <MoveHorizontal size={14} className="inline mr-1"/> 기사 칸 위치·여백 · {selectedTitle||'기사'}
     </summary>
     <p className="mt-2 text-[11px] text-slate-600">신문 안에서 선택한 기사에만 적용합니다. 원고 내용·작성자는 변경하지 않습니다.</p>
     <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -68,34 +74,10 @@ export default function NewspaperObjectInspector({
       </label>)}
     </div>
     <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2">
-      <label className="text-[11px] font-semibold text-slate-700">글자 크기
-        <select value={design.fonts[selected]||11} disabled={disabled}
-          onChange={e=>change('font',e.target.value)}
-          className="mt-1 block w-full rounded border p-1.5 text-xs">
-          {Array.from({length:11},(_,i)=>i+8).map(size=><option key={size} value={size}>{size} px</option>)}
-        </select>
-      </label>
-      <label className="text-[11px] font-semibold text-slate-700">글꼴
-        <select value={design.faces?.[selected]||'sans-serif'} disabled={disabled}
-          onChange={e=>change('face',e.target.value)}
-          className="mt-1 block w-full rounded border p-1.5 text-xs">
-          <option value="sans-serif">고딕</option><option value="serif">명조</option>
-          <option value="Noto Serif KR">본명조</option><option value="Georgia">Georgia</option>
-          <option value="monospace">고정폭</option>
-        </select>
-      </label>
-      <label className="text-[11px] font-semibold text-slate-700">글자색
-        <select value={design.ink?.[selected]||'#111827'} disabled={disabled}
-          onChange={e=>change('ink',e.target.value)}
-          className="mt-1 block w-full rounded border p-1.5 text-xs">
-          <option value="#111827">검정</option><option value="#1e3a8a">남색</option>
-          <option value="#7c2d12">갈색</option><option value="#14532d">초록</option>
-          <option value="#6b21a8">보라</option><option value="#be123c">진홍</option>
-        </select>
-      </label>
       <label className="text-[11px] font-semibold text-slate-700">안쪽 여백
         <select value={style.paddingMm??2} disabled={disabled}
-          onChange={e=>change('padding',e.target.value)}
+          onChange={e=>onDesignChange({...design,articleStyles:{...design.articleStyles,
+            [selected]:{...style,paddingMm:Number(e.target.value)}}})}
           className="mt-1 block w-full rounded border p-1.5 text-xs">
           {Array.from({length:9},(_,i)=>i).map(n=><option key={n} value={n}>{n} mm</option>)}
         </select>
@@ -109,7 +91,7 @@ export default function NewspaperObjectInspector({
         className="wp-secondary flex items-center gap-1 disabled:opacity-40">
         <ClipboardPaste size={14}/> 선택 기사에 서식 붙여넣기
       </button>
-      <span className="text-[11px] text-slate-500">기사 내용은 복제하지 않습니다.</span>
+      <span className="text-[11px] text-slate-500">기사 내용과 선택 구절의 서식은 유지합니다.</span>
     </div>
     {error&&<p role="alert" className="mt-2 text-xs font-semibold text-rose-800">{error}</p>}
   </details>;

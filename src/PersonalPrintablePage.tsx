@@ -1,3 +1,8 @@
+import type {PageEditing} from './PageStudio';
+import {bodySelection,startSelection} from './StoryFormatting';
+import {EditableArticleParagraph} from './ArticleVisualBody';
+import type {PrintStory} from './lib/personalPrint';
+import {DEFAULT_HEAD_HEIGHT,headText} from './lib/personalDesign';
 import React from 'react';
 import type {EditorialSnapshot} from './lib/personalEditorial';
 import type {ArticleChart} from './lib/personalArticleCharts';
@@ -11,12 +16,14 @@ export type NewspaperPaperSize='A4'|'A3';
 export const PAPER_DIMENSIONS={A4:{widthMm:210,heightMm:297},A3:{widthMm:297,heightMm:420}} as const;
 export const PAPER_EXPORT_DPI=300;
 
-export default function PersonalPrintablePage({data,photos,visiblePage,charts={},imagePositions={},reporterNames={},paperSize='A4'}:{
-  visiblePage?:number;data:EditorialSnapshot;photos:Record<string,string>;charts?:Record<string,ArticleChart[]>;imagePositions?:Record<string,ArticleImagePosition[]>;reporterNames?:Record<string,string>;paperSize?:NewspaperPaperSize;
+export default function PersonalPrintablePage({editing,data,photos,visiblePage,charts={},imagePositions={},reporterNames={},paperSize='A4'}:{
+  editing?:PageEditing;visiblePage?:number;data:EditorialSnapshot;photos:Record<string,string>;charts?:Record<string,ArticleChart[]>;imagePositions?:Record<string,ArticleImagePosition[]>;reporterNames?:Record<string,string>;paperSize?:NewspaperPaperSize;
 }){
   const model=preparePrintableNewspaper(data,photos);
   const header=data.design.masthead;
-  const headerHeightPct=header.headerHeightPct??24;
+  const headerHeightPct=header.headerHeightPct??DEFAULT_HEAD_HEIGHT;
+  const message=headText(header.rightImage);
+  const textSize=message?Math.max(5,Math.min(13,Math.floor(Math.sqrt((header.rightPct??20)*1.96*(2.97*headerHeightPct-17)/Math.max(1,message.length)) * 1.98))):12;
   // A3 uses a scaled A4 layout, so calculate dimensions in base A4 mm.
   const maxPage=Math.max(1,...model.slots.map(slot=>slot.page||1));
   return <>{Array.from({length:maxPage},(_,index)=>index+1).filter(p=>!visiblePage||visiblePage===p).map(page=>
@@ -33,22 +40,26 @@ export default function PersonalPrintablePage({data,photos,visiblePage,charts={}
           <h1 style={{fontSize:header.titleSize+'pt'}}>{header.paperTitle}</h1>
           {header.tagline&&<p className="wepress-print-tagline">{header.tagline}</p>}
         </div>
-        <div>{header.rightImage&&<img src={header.rightImage} alt="신문 오른쪽 이미지"/>}</div>
+        <div className="wp-head-right">{message!==null?<div style={{fontSize:textSize+'pt'}}>{message}</div>:
+          header.rightImage&&<img src={header.rightImage} alt="신문 오른쪽 이미지"/>}</div>
       </div>
       <div className="wp-head-date"><span>{header.date&&'발간일 '+header.date}</span><span>{header.publishers&&'발간 '+header.publishers}</span></div>
     </header>
     <div className="wepress-print-area" style={{top:(297*(headerHeightPct+1)/100)+'mm',
       height:(286-297*(headerHeightPct+1)/100)+'mm'}}>
-      {model.stories.filter(story=>(story.page||1)===page).map(story=><article key={story.slotId}
+      {model.stories.filter(story=>(story.page||1)===page).map(story=><article key={story.slotId+'-'+story.id+(editing?'-'+data.articles.find(a=>a.id===story.id)?.updatedAtToken:'')}
         data-print-article-id={story.id}
-        className="wepress-print-tile"
+        className={'wepress-print-tile'+(editing?' wp-live-tile':'')}
+        onPointerDown={editing?e=>{if(!(e.target as HTMLElement).closest('[contenteditable],figure'))editing.select(story.id,startSelection);}:undefined}
         style={{left:story.x+'%',top:story.y+'%',
           width:story.width+'%',height:story.height+'%',
           fontSize:story.fontSize+'pt',padding:(data.design.articleStyles?.[story.id]?.paddingMm??2)+'mm',
           lineHeight:data.design.articleStyles?.[story.id]?.lineHeight||1.32}}>
-        <h2 style={sectionStyle(story.appearance,'title')}>{styledText(story.title,story.appearance?.sections?.title?.ranges)}</h2>
-        {story.subtitle&&<p className="wepress-print-subtitle" style={sectionStyle(story.appearance,'subtitle')}>{styledText(story.subtitle,story.appearance?.sections?.subtitle?.ranges)}</p>}
-        <div style={{...sectionStyle(story.appearance,'content'),
+        <h2 style={sectionStyle(story.appearance,'title')}>{editing?<Heading story={story} part="title" editor={editing}/>:styledText(story.title,story.appearance?.sections?.title?.ranges)}</h2>
+        {(story.subtitle||editing?.selected===story.id&&editing.part==='subtitle')&&<p className="wepress-print-subtitle" style={sectionStyle(story.appearance,'subtitle')}>{editing?<Heading story={story} part="subtitle" editor={editing}/>:styledText(story.subtitle,story.appearance?.sections?.subtitle?.ranges)}</p>}
+        <div onPointerUp={editing?e=>{if((e.target as HTMLElement).closest('[data-article-paragraph]'))editing.select(story.id,bodySelection(story.content)??startSelection);}:undefined}
+          onKeyUp={editing?e=>{if((e.target as HTMLElement).closest('[data-article-paragraph]'))editing.select(story.id,bodySelection(story.content)??startSelection);}:undefined}
+          style={{...sectionStyle(story.appearance,'content'),
           ...(data.design.ink?.[story.id]?{color:data.design.ink[story.id]}:{}),
           ...(data.design.faces?.[story.id]?{fontFamily:data.design.faces[story.id]}:{}),
           ...(data.design.articleStyles?.[story.id]?.bold?{fontWeight:'bold'}:{}),
@@ -57,7 +68,12 @@ export default function PersonalPrintablePage({data,photos,visiblePage,charts={}
           ...(data.design.articleStyles?.[story.id]?.align?{textAlign:data.design.articleStyles[story.id].align}:{})}}>
         <ArticleVisualBody body={story.content} spans={story.appearance?.sections?.content?.ranges}
           inlineMarks={data.design.inlineMarks?.[story.id]}
-          printMode printMaxHeight={Math.max(8,Math.min(38,story.height*2.11*0.30)).toFixed(1)+'mm'}
+          onBodyChange={editing?v=>editing.text(story.id,'content',v):undefined}
+          onCaretParagraph={editing?()=>editing.select(story.id,bodySelection(story.content)??startSelection):undefined}
+          mediaKey={editing?.selected===story.id?editing.media:null}
+          onMediaFocus={editing?item=>editing.image(story.id,item):undefined}
+          onMediaResize={editing?(item,width)=>editing.resize(story.id,item,width):undefined}
+          printMode printMaxHeight={Math.max(8,(286-297*(headerHeightPct+1)/100)*story.height/100*.76).toFixed(1)+'mm'}
           visuals={[
             ...(story.photo?[{key:'photo',src:story.photo,title:story.title+' 사진'}]:[]),
             ...(charts[story.id]||[]).map(chart=>({key:chart.id,src:chart.imageData,title:chart.title}))
@@ -76,6 +92,22 @@ export default function PersonalPrintablePage({data,photos,visiblePage,charts={}
     <div className="wepress-print-footer">WePress · {model.title} · {page}면 / {maxPage}면</div>
     </div>
   </div>)}</>;
+}
+
+function Heading({part,story,editor}:{part:'title'|'subtitle';story:PrintStory;editor:PageEditing}){
+  const track=()=>{
+    const sel=window.getSelection();
+    if(!sel?.rangeCount)return;
+    const r=sel.getRangeAt(0);
+    const el=(r.startContainer instanceof Element?r.startContainer:r.startContainer.parentElement)?.closest('[data-story-part]');
+    if(!el||!el.contains(r.endContainer))return;
+    const head=r.cloneRange();head.selectNodeContents(el);head.setEnd(r.startContainer,r.startOffset);
+    const start=head.toString().length;
+    editor.select(story.id,{part,start,end:start+r.toString().length});
+  };
+  return <EditableArticleParagraph heading={part} printMode index={0} offsetStart={0} value={story[part]}
+    spans={story.appearance?.sections?.[part]?.ranges??[]} onEdit={(_,v)=>editor.text(story.id,part,v)}
+    onCaret={()=>{editor.select(story.id,{...startSelection,part});track();}} onSplit={()=>{}} onMerge={()=>{}}/>;
 }
 
 export const personalPrintableCss=`
@@ -103,6 +135,8 @@ export const personalPrintableCss=`
   .wp-head-main {grid-template-rows:minmax(0,1fr);overflow:hidden}
   .wp-head-main>div {min-width:0;min-height:0}
   .wp-head-main img {width:100%;height:100%;object-fit:contain;display:block}
+  .wp-head-right {display:grid;place-items:center;white-space:pre-wrap;overflow-wrap:anywhere;text-align:center;overflow:hidden;line-height:1.25;font-weight:600}
+  .wp-head-right>* {min-width:0;max-width:100%}
   .wp-head-title {display:flex;flex-direction:column;justify-content:safe center;padding:0 1mm;overflow:hidden}
   .wp-head-title h1 {font-family:Georgia,serif;font-weight:900;line-height:1.08;margin:0;overflow-wrap:anywhere;letter-spacing:-.055em}
   .wepress-print-tagline {font-size:10pt}
