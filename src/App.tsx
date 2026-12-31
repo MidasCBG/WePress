@@ -4,7 +4,7 @@ import { APP_VERSION } from './version';
 import {USER_GUIDE_SECTIONS,QUICK_START,GUIDE_FLOW_STEPS,GUIDE_TROUBLESHOOTING,renderUserGuideHtml,type UserGuideSection} from './lib/userGuideContent';
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  Newspaper, BookOpen, LayoutGrid, Users, Search, CheckCircle2,
+  Newspaper, Users, Search, CheckCircle2,
   Send, MessageSquarePlus, Sparkles, Download, UserCheck, ShieldAlert,
   FileText, BarChart3, Image as ImageIcon, Plus, Trash2, ArrowRightLeft,
   Check, X, Edit3, Eye, Lock, Unlock, RefreshCw, School, GraduationCap,
@@ -96,9 +96,6 @@ export default function App({onClassroomJoin}:{onClassroomJoin?:(entry:{schoolId
   // 교사: { role: 'TEACHER', userId, name, schoolId, teacherType: 'HOMEROOM'|'SUBJECT', grade, classNum, grades: [], subject, loggedInGoogle: true }
   // 학생: { role: 'STUDENT', userId, name, schoolId, grade, classNum, newspaperId: null | string }
 
-  // 화면 전환 상태
-  const [selectedModule, setSelectedModule] = useState('NEWSPAPER'); // 'NEWSPAPER' | 'ANTHOLOGY' | 'BOARD'
-
   // 전역 토스트 알림 메시지 (alert 대체)
   const [toast, setToast] = useState(null);
   const showToast = (message, type = 'info') => {
@@ -142,50 +139,9 @@ export default function App({onClassroomJoin}:{onClassroomJoin?:(entry:{schoolId
               </div>
             </button>
 
-            {/* 서비스 모듈 선택 탭: 글자 단위 분리 금지, 폭이 부족하면 탭 전체를 다음 줄로 이동 */}
-            <nav className="hidden md:flex flex-nowrap shrink-0 items-center gap-1 bg-slate-100 p-1 rounded-lg">
-              <button
-                onClick={() => setSelectedModule('NEWSPAPER')}
-                className={`shrink-0 whitespace-nowrap break-keep px-2.5 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all ${
-                  selectedModule === 'NEWSPAPER'
-                    ? 'bg-white text-stone-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <Newspaper className="w-3.5 h-3.5" />
-                신문 제작
-              </button>
-              <button
-                onClick={() => {
-                  setSelectedModule('ANTHOLOGY');
-                  showToast('문집 제작 모듈은 향후 업데이트 예정입니다.', 'info');
-                }}
-                className={`shrink-0 whitespace-nowrap break-keep px-2.5 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all ${
-                  selectedModule === 'ANTHOLOGY'
-                    ? 'bg-white text-stone-900 shadow-xs'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                <BookOpen className="w-3.5 h-3.5" />
-                문집 제작
-                <span className="text-[10px] bg-slate-200 text-slate-600 px-1 rounded">예정</span>
-              </button>
-              <button
-                onClick={() => {
-                  setSelectedModule('BOARD');
-                  showToast('패들렛형 협업 게시판 모듈은 향후 업데이트 예정입니다.', 'info');
-                }}
-                className={`shrink-0 whitespace-nowrap break-keep px-2.5 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all ${
-                  selectedModule === 'BOARD'
-                    ? 'bg-white text-stone-900 shadow-xs'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                <LayoutGrid className="w-3.5 h-3.5" />
-                협업 게시판
-                <span className="text-[10px] bg-slate-200 text-slate-600 px-1 rounded">예정</span>
-              </button>
-            </nav>
+            <span className="hidden md:inline-flex shrink-0 items-center border-l border-slate-200 pl-3 text-sm font-semibold text-slate-700">
+              신문 제작
+            </span>
           </div>
 
           {/* 접속 상태, 사용법 도움말, 기리공작소 표시 */}
@@ -266,12 +222,7 @@ export default function App({onClassroomJoin}:{onClassroomJoin?:(entry:{schoolId
 
       {/* 메인 콘텐츠 영역 */}
       <main className="flex-1 flex flex-col">
-        {selectedModule !== 'NEWSPAPER' ? (
-          <FutureModulePlaceholder
-            module={selectedModule}
-            onBack={() => setSelectedModule('NEWSPAPER')}
-          />
-        ) : !session ? (
+        {!session ? (
           <OnboardingLanding
             onClassroomJoin={onClassroomJoin}
             onCompleteSession={(newSession) => {
@@ -1652,41 +1603,7 @@ export function TeacherWorkspace({ session, showToast }) {
 }
 
 // ============================================================================
-// 12. 향후 모듈 안내 플레이스홀더 (문집 제작 / 패들렛형 협업 게시판)
-// ============================================================================
-
-function FutureModulePlaceholder({ module, onBack }) {
-  const isAnthology = module === 'ANTHOLOGY';
-  return (
-    <div className="flex-1 flex items-center justify-center p-6">
-      <div className="max-w-md w-full bg-white rounded-3xl border border-slate-200 p-8 text-center space-y-4 shadow-sm">
-        <div className="w-14 h-14 rounded-2xl bg-slate-100 text-slate-700 flex items-center justify-center mx-auto">
-          {isAnthology ? <BookOpen className="w-7 h-7" /> : <LayoutGrid className="w-7 h-7" />}
-        </div>
-        <span className="inline-block px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-bold">
-          향후 확장 모듈
-        </span>
-        <h2 className="text-xl font-extrabold text-slate-900">
-          {isAnthology ? '학급 문집 제작 모듈' : '패들렛형 협업 게시판 모듈'}
-        </h2>
-        <p className="text-sm text-slate-500 leading-relaxed">
-          {isAnthology
-            ? '우리 반의 시, 수필, 독후감을 엮어 한 권의 디지털 문집으로 출판하는 기능입니다. 추후 업데이트될 예정입니다.'
-            : '학생들이 카드 형태로 자료와 아이디어를 자유롭게 공유하는 협업 보드 기능입니다. 추후 업데이트될 예정입니다.'}
-        </p>
-        <button
-          onClick={onBack}
-          className="px-5 py-2.5 rounded-xl bg-stone-900 text-white text-xs font-bold"
-        >
-          신문 제작 모듈로 돌아가기
-        </button>
-      </div>
-    </div>
-  );
-}
-
-// ============================================================================
-// 13. 처음 접속자를 위한 파트별 구조 및 사용법 도움말 모달 + 다운로드 기능
+// 12. 처음 접속자를 위한 파트별 구조 및 사용법 도움말 모달 + 다운로드 기능
 // ============================================================================
 
 function GuideSummary({section}:{section:UserGuideSection}){
