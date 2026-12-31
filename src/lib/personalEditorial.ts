@@ -1,4 +1,4 @@
-import {coverRef} from './paperCover';
+import {coverRecord,coverRef} from './paperCover';
 /**
  * Personal Firestore editorial data model.
  * Teacher-only operations are validated and committed atomically so a stale
@@ -210,7 +210,7 @@ export async function publishEditorial(
       if(mapping.data()?.newspaperId===paperId)tx.update(codeRef,{status:'PUBLISHED'});
     }
     // Keep the teacher's thumbnail out of list reads and student-facing snapshots.
-    if(reviewed?.cover)tx.set(coverRef(ctx,paperId),{version:version+1,image:reviewed.cover});
+    if(reviewed?.cover)tx.set(coverRef(ctx,paperId),coverRecord(version+1,reviewed.cover));
     tx.update(ref,{status:'PUBLISHED',version:version+1,
       publishedAt:serverTimestamp(),updatedAt:serverTimestamp()});
     const publicRef=doc(ctx.db,'teachers',ctx.uid,'publicPapers',paperId);

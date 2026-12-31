@@ -85,7 +85,7 @@ export async function createNewspaperExportBlob(element: HTMLElement, format: 'p
   if (!element) throw Error('신문 지면을 찾지 못했습니다.');
   const {toPng} = await import('html-to-image');
   const data = await toPng(element, {
-    pixelRatio: 2, cacheBust: true, backgroundColor: '#ffffff',
+    pixelRatio: 2, cacheBust: true,
     filter(node: HTMLElement) { return node?.dataset?.noExport !== 'true'; }
   });
   if (format === 'png') {

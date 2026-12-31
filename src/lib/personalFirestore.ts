@@ -288,7 +288,7 @@ export async function createPersonalNewspapers(
         ...(folder?{year:folder.year,grade:folder.grade,classNum:folder.classNum}:{}),
         status:'WRITING', members:[],layoutItems:[],memos:[],
         participants:'', editorId:null, lastEditorId:null,
-        version:1, styleId:'classic-times', paperId:'newsprint',
+        version:1, styleId:'classic-times', paperId:'white',
         fontColor:'#1c1917', createdAt:serverTimestamp(),
       });
       transaction.set(doc(ctx.db,'teachers',ctx.uid,'publicPapers',item.id),{

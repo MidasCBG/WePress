@@ -21,18 +21,20 @@ export default function PersonalPrintablePage({editing,data,photos,visiblePage,c
 }){
   const model=preparePrintableNewspaper(data,photos);
   const header=data.design.masthead;
+  const newsprint=header.background==='#f8f3e8';
+  const paperColor=newsprint?'#eee6d2':header.background||'#ffffff';
   const headerHeightPct=header.headerHeightPct??DEFAULT_HEAD_HEIGHT;
   const message=headText(header.rightImage);
   const textSize=message?Math.max(5,Math.min(13,Math.floor(Math.sqrt((header.rightPct??20)*1.96*(2.97*headerHeightPct-17)/Math.max(1,message.length)) * 1.98))):12;
   // A3 uses a scaled A4 layout, so calculate dimensions in base A4 mm.
   const maxPage=Math.max(1,...model.slots.map(slot=>slot.page||1));
   return <>{Array.from({length:maxPage},(_,index)=>index+1).filter(p=>!visiblePage||visiblePage===p).map(page=>
-  <div key={page} data-sheet-page={page} className={'wepress-print-sheet wepress-print-'+paperSize.toLowerCase()+(header.background==='#f8f3e8'?' wepress-newsprint-sheet':'')}
+  <div key={page} data-sheet-page={page} className={'wepress-print-sheet wepress-print-'+paperSize.toLowerCase()+(newsprint?' wepress-newsprint-sheet':'')}
+    style={{backgroundColor:paperColor}}
     role="document" aria-label={model.title+' '+paperSize+' 저장된 신문 지면'}>
     <div className="wepress-print-content">
     <header className="wepress-print-masthead"
-      style={{height:(297*headerHeightPct/100-7)+'mm',color:header.accent,borderColor:header.accent,textAlign:header.align,
-        background:header.background==='#f8f3e8'?'transparent':header.background}}>
+      style={{height:(297*headerHeightPct/100-7)+'mm',color:header.accent,borderColor:header.accent,textAlign:header.align}}>
       <div className="wp-head-main" style={{display:'grid',height:'calc(100% - 8mm)',gridTemplateColumns:(header.leftPct??20)+'% minmax(0,1fr) '+(header.rightPct??20)+'%'}}>
         <div>{header.logoDataUrl&&<img src={header.logoDataUrl} alt="신문 마크"/>}</div>
         <div className="wp-head-title">
@@ -116,9 +118,20 @@ export const personalPrintableCss=`
   #wepress-personal-print { color: #111; }
   .wepress-print-sheet {
     width: 210mm; height: 297mm; box-sizing: border-box; color:#111; font:normal 16px/1.4 serif;
-    position: relative; overflow: hidden; background: #fff;
+    position: relative; overflow: hidden;
     print-color-adjust: exact; -webkit-print-color-adjust: exact;
     break-inside: avoid; page-break-inside: avoid; page-break-after:always;
+  }
+  /* The sheet owns the background, including under articles and margins. */
+  .wepress-newsprint-sheet {
+    background-image:
+      radial-gradient(ellipse 85% 65% at 20% 4%, rgba(255,255,255,.24), transparent 75%),
+      radial-gradient(ellipse 70% 80% at 91% 95%, rgba(117,91,49,.075), transparent 78%),
+      repeating-linear-gradient(2deg, rgba(72,58,40,.020) 0px, rgba(72,58,40,.020) .4px, transparent .8px, transparent 4px),
+      repeating-linear-gradient(93deg, rgba(255,255,255,.12) 0px, rgba(255,255,255,.12) .7px, transparent 1px, transparent 7px),
+      radial-gradient(circle at 25% 41%, rgba(88,67,38,.090) 0 .55px, transparent .85px),
+      radial-gradient(circle at 70% 76%, rgba(78,59,33,.070) 0 .5px, transparent .9px);
+    background-size: 100% 100%, 100% 100%, 100% 100%, 100% 100%, 17px 19px, 29px 23px;
   }
   .wepress-print-sheet:last-child { page-break-after: auto; }
   .wepress-print-content {
@@ -146,7 +159,7 @@ export const personalPrintableCss=`
     width: 196mm; height: 211mm; overflow: hidden; }
   .wepress-print-tile { position: absolute; box-sizing: border-box;
     overflow: hidden; padding: 2.5mm 2mm; border: 0.25mm solid #a8a29e;
-    background: rgba(249,246,236,.85); line-height: 1.32; overflow-wrap: anywhere; }
+    background: transparent; line-height: 1.32; overflow-wrap: anywhere; }
   .wepress-print-tile h2 { font-family: Georgia, serif; font-size: 1.22em;
     font-weight: 900; line-height: 1.2; margin: 0 0 1.5mm;
     padding-bottom: 1mm; border-bottom: 0.2mm solid #ddd; }

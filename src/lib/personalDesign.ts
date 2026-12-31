@@ -35,7 +35,7 @@ const clean=(s:unknown,max:number)=>typeof s==='string'?s.trim().slice(0,max):''
 export function defaultDesign(title:string):NewspaperDesign{
   return {masthead:{
     paperTitle:clean(title,80)||'우리 반 신문',date:new Date().toISOString().slice(0,10),
-    publishers:'',kicker:'',tagline:'',accent:'#1c1917',background:'#f8f3e8',
+    publishers:'',kicker:'',tagline:'',accent:'#1c1917',background:'#ffffff',
     align:'center',titleSize:42,logoDataUrl:''
   },fonts:{},media:{},faces:{},ink:{},proofs:{}};
 }

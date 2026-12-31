@@ -41,7 +41,7 @@ export default function MastheadControls({header,change,disabled}:{
             ['#1c1917','먹색'],['#1e3a8a','남색'],['#7c2d12','갈색'],
             ['#14532d','초록'],['#6b21a8','보라'],['#be123c','분홍']]],
           ['background','신문 바탕',[
-            ['#f8f3e8','신문지'],['#ffffff','흰색'],['#f1f5f9','회색'],
+            ['#ffffff','흰색 (기본)'],['#f8f3e8','신문지'],['#f1f5f9','회색'],
             ['#fff7ed','아이보리'],['#f0fdf4','연초록']]]
         ] as const).map(([key,label,options])=><label key={key} className="block text-xs font-bold">{label}
           <select value={header[key]} disabled={disabled}

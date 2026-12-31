@@ -42,7 +42,7 @@ export async function exportNewspaperSheetsPdf(
   for(let i=0;i<sheets.length;i++){
     if(i)pdf.addPage([page.width,page.height],'portrait');
     const image=await encode(sheets[i],{
-      pixelRatio:PDF_EXPORT_DPI/96,quality:0.9,backgroundColor:'#ffffff',
+      pixelRatio:PDF_EXPORT_DPI/96,quality:0.9,
       cacheBust:false,skipAutoScale:true
     });
     pdf.addImage(image,'JPEG',0,0,page.width,page.height);

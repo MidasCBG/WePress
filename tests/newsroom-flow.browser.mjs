@@ -167,6 +167,12 @@ try{
   const head=editor.locator('.wp-proof-page.is-edit .wp-head-right');
   const size=await head.boundingBox();
   assert.ok(Math.abs(size.width-size.height)<size.width*.08);
+  const stock=editor.getByLabel('신문 바탕');
+  assert.equal(await stock.inputValue(),'#ffffff');
+  const sheet=editor.locator('.wp-proof-page.is-edit .wepress-print-sheet');
+  assert.equal(await sheet.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 255, 255)');
+  await stock.selectOption('#f8f3e8');
+  assert.equal(await sheet.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(238, 230, 210)');
   const fields=editor.locator('.wp-head-upload input');
   assert.equal(await fields.count(),2);
   const metrics=await fields.evaluateAll(els=>els.map(el=>[getComputedStyle(el).fontSize,el.offsetHeight,el.offsetWidth]));
@@ -323,6 +329,19 @@ try{
   const stored=(await getDoc(ref)).data();
   const issue=(await getDoc(doc(db,...root,'newspapers',paper.id))).data();
   assert.equal(stored.version,issue.version);
+  assert.equal(stored.renderer,2);
+  assert.equal(issue.design.masthead.background,'#f8f3e8');
+  const checkPaper=async uri=>{
+    const samples=await teacher.evaluate(async src=>{
+      const img=new Image();img.src=src;await img.decode();
+      const canvas=document.createElement('canvas');canvas.width=100;canvas.height=140;
+      const ctx=canvas.getContext('2d');
+      ctx.drawImage(img,0,0,100,140);
+      return [[10,9],[14,57],[13,110],[92,134]].map(([x,y])=>Array.from(ctx.getImageData(x,y,1,1).data));
+    },uri);
+    assert.ok(samples.every(([r,g,b,a])=>r-b>12&&b<235&&a===255),JSON.stringify(samples));
+  };
+  await checkPaper(stored.image);
   assert.match(stored.image,/^data:image\/jpeg;base64,/);
   assert.ok(stored.image.length<=50*1024);
   const studentDb=env.authenticatedContext('reporter',{firebase:{sign_in_provider:'anonymous'}}).firestore();
@@ -355,16 +374,23 @@ try{
   assert.equal(await teacher.evaluate(()=>window.openedCover),'news');
   if(process.env.CHECK_SCREEN)await cover.screenshot({path:process.env.CHECK_SCREEN.replace('.png','-cover.png')});
   assert.ok(await teacher.evaluate(async p=>await window.readCover({...window.teacher,db:null},p.id,p.version),issue),'browser cache hit');
-  await teacher.evaluate(()=>caches.delete('wepress-covers-v1'));
+  // v1.12.0 left an unversioned response in this browser. Bypass that
+  // response even though the published paper has the very same version.
+  await teacher.evaluate(async()=>{
+    const cache=await caches.open('wepress-covers-v1');
+    await cache.put((await cache.keys())[0],new Response('data:image/jpeg;base64,/9j/AAAA'));
+  });
   assert.equal(await teacher.evaluate(async p=>await window.readCover(window.teacher,p.id,p.version),issue),stored.image);
   await setDoc(doc(db,...root,'newspapers','old'),{...issue,id:'old'});
+  const oldRef=doc(db,...root,'paperCovers','old');
+  await setDoc(oldRef,{version:issue.version,image:'data:image/jpeg;base64,/9j/AAAA'});
   await teacher.evaluate(p=>window.showCovers({...p,id:'old'}),issue);
   await teacher.locator('.desk-thumbnail img').nth(1).waitFor();
-  const oldRef=doc(db,...root,'paperCovers','old');
   await new Promise((resolve,reject)=>{
-    const stop=onSnapshot(oldRef,snap=>{if(snap.exists()){stop();resolve();}},reject);
+    const stop=onSnapshot(oldRef,snap=>{if(snap.get('renderer')===2){stop();resolve();}},reject);
     setTimeout(()=>{stop();reject(Error('legacy cover not saved'));},7000).unref();
   });
+  await checkPaper((await getDoc(oldRef)).get('image'));
   console.log('PASS cover, teacher privacy, cache, cache recovery, old issues and three downloads',stored.image.length);
   assert.deepEqual(errors,[]);
   console.log('PASS V14 Chromium: reporter selection, editor live arrival and correction, locked teacher proof, three seals');

@@ -531,7 +531,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       }
       // 300 dpi at the real paper size: A4 ≈ 2480×3508 px;
       // A3 ≈ 3508×4961 px. Browser-only export; no cloud upload.
-      const options={pixelRatio:PAPER_EXPORT_DPI/96,backgroundColor:'#ffffff',cacheBust:false,skipAutoScale:true};
+      const options={pixelRatio:PAPER_EXPORT_DPI/96,cacheBust:false,skipAutoScale:true};
       const url=format==='jpg'?await toJpeg(sheet,{...options,quality:0.94}):await toPng(sheet,options);
       const link=document.createElement('a');
       const safeName=(data.design.masthead.paperTitle||data.title||paper.title||'WePress-신문')
@@ -627,7 +627,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         if(!Number.isInteger(page)||page<1||page>3)
           throw Error('인쇄 지면 번호를 확인할 수 없습니다.');
         const png=await toPng(sheet,{pixelRatio:PAPER_EXPORT_DPI/96,
-          backgroundColor:'#ffffff',cacheBust:false,skipAutoScale:true});
+          cacheBust:false,skipAutoScale:true});
         const image=await (await fetch(png)).blob();
         await savePublishedImageToDrive(token,backup,image,paperSize,page);
         pageCount++;

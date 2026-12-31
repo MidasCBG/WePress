@@ -9,6 +9,7 @@ const search=new URLSearchParams(location.search);
 const overflowing=search.has('overflow');
 const paperSize:NewspaperPaperSize=search.get('size')==='A3'?'A3':'A4';
 const design=defaultDesign('우리 반 뉴스 · 특별호');
+if(search.has('stock'))design.masthead.background='#'+search.get('stock');
 design.masthead.date='2026-11-25';
 design.masthead.publishers='6학년 신문사';
 design.masthead.tagline='함께 읽는 우리 마을 이야기';
@@ -18,6 +19,10 @@ design.fonts['article-2']=11;
 let slots=createNewspaperSlots(2);
 slots=assignArticle(slots,'article-1','slot-1');
 slots=assignArticle(slots,'article-2','slot-2');
+if(search.has('half')){
+  design.masthead.paperTitle='우리 반 신문';
+  slots=slots.map(slot=>({...slot,height:50}));
+}
 const data:EditorialSnapshot={
   paperId:'a4-browser-fixture',title:'6학년 신문',status:'EDITING',version:3,
   design,slots,items:slotArticles(slots),
@@ -25,11 +30,11 @@ const data:EditorialSnapshot={
     {id:'article-1',authorUid:'anonymous-a',title:'우리 동네의 변화',
       subtitle:'모두의 공간을 가꾸다',
       content:overflowing?'긴 신문 원고 내용. '.repeat(2600):
-        '학교 주변에서 친구들이 발견한 변화와 작은 실천을 소개합니다.\n'.repeat(7),
+        '학교 주변에서 친구들이 발견한 변화와 작은 실천을 소개합니다.\n'.repeat(search.has('half')?2:7),
       submitted:true,updatedAtToken:null},
     {id:'article-2',authorUid:'anonymous-b',title:'함께 만드는 환경 소식',
       subtitle:'자원 순환을 위한 약속',
-      content:'종이를 아끼고 분리배출을 실천하면 더 좋은 학교가 됩니다.\n'.repeat(7),
+      content:'종이를 아끼고 분리배출을 실천하면 더 좋은 학교가 됩니다.\n'.repeat(search.has('half')?2:7),
       submitted:true,updatedAtToken:null}
   ]
 };
