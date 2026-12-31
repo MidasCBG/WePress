@@ -118,10 +118,10 @@ export function requestDriveToken(): Promise<string> {
       client_id: CLIENT_ID,
       scope: 'openid email profile https://www.googleapis.com/auth/drive.file',
       callback: (result: any) => {
-        if (result?.error || !result?.access_token) return reject(Error('Google Drive 접근 권한을 얻지 못했습니다.'));
+        if (result?.error || !result?.access_token) return reject(Error('구글 드라이브 접근 권한을 얻지 못했습니다.'));
         resolve(result.access_token);
       },
-      error_callback: () => reject(Error('Google Drive 인증 창이 닫히거나 차단되었습니다.'))
+      error_callback: () => reject(Error('구글 드라이브 인증 창이 닫히거나 차단되었습니다.'))
     });
     tokenClient.requestAccessToken({prompt:'consent'});
   });
@@ -133,7 +133,7 @@ async function driveRequest(url: string, token: string, init: RequestInit = {}) 
   });
   if(!response.ok){
     const error = await response.json().catch(()=>null);
-    throw Error(error?.error?.message || `Google Drive 요청 실패 (HTTP ${response.status})`);
+    throw Error(error?.error?.message || `구글 드라이브 요청 실패 (HTTP ${response.status})`);
   }
   return response;
 }

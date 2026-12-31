@@ -3,7 +3,7 @@ import {chromium} from 'playwright';
 import {writeFile,rm} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {initializeTestEnvironment} from '@firebase/rules-unit-testing';
-import {doc,getDoc,setDoc,Timestamp} from 'firebase/firestore';
+import {doc,getDoc,setDoc,Timestamp,onSnapshot} from 'firebase/firestore';
 import {ownerPinnedRules} from '../src/lib/firebaseFirestoreSetup.ts';
 const projectId='demo-wepress-flow',owner='teacher-flow';
 const endpoint=process.env.FIRESTORE_EMULATOR_HOST;
@@ -24,6 +24,15 @@ import {initializeApp} from 'firebase/app';
 import {initializeFirestore,connectFirestoreEmulator} from 'firebase/firestore';
 import Student from './src/InvitedStudentNewspaper';
 import Teacher from './src/PersonalNewspaperReview';
+import Thumbnail from './src/PaperThumbnail';
+import {readCover} from './src/lib/paperCover';
+window.readCover=readCover;
+window.showCovers=(paper)=>{
+  const div=document.createElement('div');
+  document.body.prepend(div);
+  createRoot(div).render(<Thumbnail ctx={window.teacher} paper={paper} onOpen={()=>window.openedCover=paper.id}/>);
+  window.scrollTo(0,0);
+};
 import './src/style.css';
 const uid=location.search.slice(1),teacherUid='teacher-flow',projectId='demo-wepress-flow';
 const db=initializeFirestore(initializeApp({projectId}),{experimentalForceLongPolling:true});
@@ -241,7 +250,7 @@ try{
   const teacherImage=teacher.locator('.wp-proof-page.is-edit [data-print-article-id="reporter"] .wp-media-frame');
   await teacherImage.click();
   await btn(teacher,'발간 전 확인').click();
-  const printTools=teacher.locator('details').filter({has:teacher.getByText('인쇄 및 Drive 보관',{exact:true})});
+  const printTools=teacher.locator('details').filter({has:teacher.getByText('인쇄 및 저장',{exact:true})});
   const toggle=printTools.locator('summary');
   const isOpen=()=>printTools.evaluate(el=>el.open);
   assert.equal(await teacher.locator('details.wp-fold:not([open])').count(),0);
@@ -310,6 +319,53 @@ try{
   }
   await publish.click();
   for(const p of pages)await p.locator('.wp-stamp').waitFor();
+  const ref=doc(db,...root,'paperCovers',paper.id);
+  const stored=(await getDoc(ref)).data();
+  const issue=(await getDoc(doc(db,...root,'newspapers',paper.id))).data();
+  assert.equal(stored.version,issue.version);
+  assert.match(stored.image,/^data:image\/jpeg;base64,/);
+  assert.ok(stored.image.length<=50*1024);
+  const studentDb=env.authenticatedContext('reporter',{firebase:{sign_in_provider:'anonymous'}}).firestore();
+  await assert.rejects(getDoc(doc(studentDb,...root,'paperCovers',paper.id)),{code:'permission-denied'});
+  assert.equal((await getDoc(doc(db,...root,'publicPapers',paper.id))).get('cover'),undefined);
+  const outputs=teacher.locator('.wp-output');
+  assert.equal(await outputs.locator('section').count(),3);
+  assert.equal(await outputs.getByRole('button').count(),4);
+  assert.equal(await teacher.getByLabel('구글 드라이브에 저장할 자료').inputValue(),'both');
+  for(const width of [1380,1024,390,320]){
+    await teacher.setViewportSize({width,height:850});
+    assert.ok(await outputs.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'overflow '+width);
+    if(process.env.CHECK_SCREEN)await printTools.screenshot({path:process.env.CHECK_SCREEN.replace('.png','-output'+width+'.png')});
+  }
+  await teacher.setViewportSize({width:1380,height:880});
+  await teacher.getByLabel('신문 인쇄 및 저장 용지 크기').selectOption('A4');
+  for(const ext of ['jpg','png','pdf']){
+    await teacher.getByLabel('내 컴퓨터에 저장할 파일 형식').selectOption(ext);
+    const download=teacher.waitForEvent('download',{timeout:40000});
+    await btn(teacher,'내 컴퓨터에 저장').click();
+    const file=await download;
+    assert.ok(file.suggestedFilename().endsWith('.'+ext));
+    assert.equal(await file.failure(),null);
+  }
+  await teacher.evaluate(p=>window.showCovers(p),issue);
+  const cover=teacher.locator('.desk-thumbnail img');
+  await cover.waitFor();
+  assert.equal(await cover.getAttribute('src'),stored.image);
+  await cover.click();
+  assert.equal(await teacher.evaluate(()=>window.openedCover),'news');
+  if(process.env.CHECK_SCREEN)await cover.screenshot({path:process.env.CHECK_SCREEN.replace('.png','-cover.png')});
+  assert.ok(await teacher.evaluate(async p=>await window.readCover({...window.teacher,db:null},p.id,p.version),issue),'browser cache hit');
+  await teacher.evaluate(()=>caches.delete('wepress-covers-v1'));
+  assert.equal(await teacher.evaluate(async p=>await window.readCover(window.teacher,p.id,p.version),issue),stored.image);
+  await setDoc(doc(db,...root,'newspapers','old'),{...issue,id:'old'});
+  await teacher.evaluate(p=>window.showCovers({...p,id:'old'}),issue);
+  await teacher.locator('.desk-thumbnail img').nth(1).waitFor();
+  const oldRef=doc(db,...root,'paperCovers','old');
+  await new Promise((resolve,reject)=>{
+    const stop=onSnapshot(oldRef,snap=>{if(snap.exists()){stop();resolve();}},reject);
+    setTimeout(()=>{stop();reject(Error('legacy cover not saved'));},7000).unref();
+  });
+  console.log('PASS cover, teacher privacy, cache, cache recovery, old issues and three downloads',stored.image.length);
   assert.deepEqual(errors,[]);
   console.log('PASS V14 Chromium: reporter selection, editor live arrival and correction, locked teacher proof, three seals');
 }catch(e){

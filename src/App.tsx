@@ -1001,7 +1001,7 @@ function OnboardingLanding({ onCompleteSession, showToast, onClassroomJoin }) {
 }
 
 // ============================================================================
-// 5. 교사 작업실: 신문 목록, 코드 관리, 학생 직접 배정, 실시간 검토·메모·Drive 저장
+// 5. 교사 작업실: 신문 목록, 코드 관리, 학생 직접 배정, 실시간 검토·메모·구글 드라이브 저장
 // ============================================================================
 
 function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, reportHealth,area,finish,reportRules,rulesHost,record,onVerified }) {
@@ -1103,7 +1103,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
     if(window.location.hash.startsWith('#/teacher/review/')){showToast('신문 편집을 저장하고 편집창을 닫은 뒤 변경하세요.','info');return;}
     const previous=connection.projectId;
     const next=choice==='existing'?'기존 Firebase를 다시 선택합니다.':choice==='create'?'새 Firebase 설정을 시작합니다. 기존 자료는 자동으로 옮겨지지 않습니다.':'이 브라우저에서 설정을 처음부터 시작합니다.';
-    if(!window.confirm(previous+' 연결을 이 브라우저에서 해제할까요?\n'+next+'\nFirebase 자료와 Drive 백업은 삭제되지 않습니다. 다른 창에서 편집 중이라면 먼저 저장하세요.'))return;
+    if(!window.confirm(previous+' 연결을 이 브라우저에서 해제할까요?\n'+next+'\nFirebase 자료와 구글 드라이브 백업은 삭제되지 않습니다. 다른 창에서 편집 중이라면 먼저 저장하세요.'))return;
     try{forgetLink(session.userId,connection,WEPRESS_PERSONAL_RULES_VERSION);}
     catch(e){showToast(storageErrorMessage(e),'error');return;}
     setActualVersion(null);setGuide(false);setConnection(null);setSavedOnDrive(false);setProviderReady(false);setProviderMessage('');
@@ -1273,19 +1273,19 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
   };
   const saveLinkToDrive=async()=>{
     if(!connection||isWorking)return;
-    setDriveBusy(true);setProgress('개인 Google Drive 앱 설정 영역 연결 요청');
+    setDriveBusy(true);setProgress('개인 구글 드라이브 앱 설정 영역 연결 요청');
     try{
       await storeConnectionInDrive(GOOGLE_CLIENT_ID,connection);
       setSavedOnDrive(true);
       try{localStorage.setItem(flags(connection.projectId).backup,'yes');}catch{}
-      setProgress('개인 Google Drive에 연결 정보 저장 완료');
+      setProgress('개인 구글 드라이브에 연결 정보 저장 완료');
       showToast('다른 기기에서도 Google 로그인 후 설정을 복원할 수 있습니다.','success');
-    }catch(e){showToast('Drive 저장 실패 · '+storageErrorMessage(e),'error');}
+    }catch(e){showToast('구글 드라이브 저장 실패 · '+storageErrorMessage(e),'error');}
     finally{setDriveBusy(false);}
   };
   const restoreLinkFromDrive=async()=>{
     if(isWorking||connection)return;
-    setDriveBusy(true);setProgress('개인 Google Drive의 연결 정보 확인');
+    setDriveBusy(true);setProgress('개인 구글 드라이브의 연결 정보 확인');
     try{
       const item=await restoreConnectionFromDrive(GOOGLE_CLIENT_ID,session.userId);
       if(!item){showToast('이 Google 계정에는 저장된 Firebase 연결 정보가 없습니다.','info');return;}
@@ -1295,8 +1295,8 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
       try{localStorage.setItem(flags(item.projectId).backup,'yes');}catch{}
       setProgress('');onStorageChanged();
       if(item.status==='READY')setOpen(false);else setWizardStep(1);
-      showToast('Drive에서 연결 정보를 불러왔습니다. Firebase 연결을 확인하세요.','info');
-    }catch(e){showToast('Drive 복원 실패 · '+storageErrorMessage(e),'error');}
+      showToast('구글 드라이브에서 연결 정보를 불러왔습니다. Firebase 연결을 확인하세요.','info');
+    }catch(e){showToast('구글 드라이브 복원 실패 · '+storageErrorMessage(e),'error');}
     finally{setDriveBusy(false);}
   };
   return (
@@ -1308,16 +1308,16 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
         notice={manualCheck?'이 브라우저에서 최신 규칙을 확인한 적이 있습니다.':rulesNotice} progress={progress} open={openGuide} inspect={confirmRulesVersion}
         apply={()=>void runStorageCheck(true)} close={()=>{setGuide(false);setManualCheck(false);if(!manualCheck&&guideState==='checked-on-device')finish();}}/>,rulesHost)}
     {verified&&area==='drive'&&<section className="desk-card space-y-3">
-      <h2 className="text-lg font-bold">Google Drive 백업</h2>
+      <h2 className="text-lg font-bold">구글 드라이브 백업</h2>
       <p>다른 컴퓨터에서 같은 수업용 Firebase를 연결할 수 있도록 연결 정보를 저장합니다.</p>
       <button type="button" className="desk-primary" disabled={isWorking} onClick={saveLinkToDrive}>
         {driveBusy?'저장 중…':savedOnDrive?'연결 정보 다시 저장':'연결 정보 백업'}</button>
-      <p className="text-sm">완성된 신문과 편집본은 [발간·보관]에서 신문을 열어 [인쇄 및 Drive 보관]을 선택하세요.</p>
+      <p className="text-sm">완성된 신문과 편집본은 [발간·보관]에서 신문을 열어 [인쇄 및 저장]을 선택하세요.</p>
     </section>}
     <section hidden={verified&&area!=='firebase'} aria-label="수업 준비" className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
       <h3 className="font-extrabold text-base text-slate-900">수업 준비</h3>
       {verified?<details className="text-sm">
-        <summary className="cursor-pointer font-bold text-indigo-900">수업용 Firebase와 Google Drive 백업의 차이</summary>
+        <summary className="cursor-pointer font-bold text-indigo-900">수업용 Firebase와 구글 드라이브 백업의 차이</summary>
         <div className="pt-3"><StorageRoles/></div>
       </details>:<StorageRoles/>}
       {!connection?<div className="space-y-3">
@@ -1381,7 +1381,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
                 <StorageRoles/>
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 space-y-1">
                   <p className="font-extrabold text-sm text-emerald-950">학생 작업물은 누구의 공간에 저장되나요?</p>
-                  <p className="text-xs leading-relaxed text-emerald-950">학생의 기사·편집 데이터는 <strong>교사 개인 Firebase</strong>에 저장되며, 개발자 계정의 중앙 작업물 저장소에 모아 보관하지 않습니다. Drive 백업도 선생님 본인 계정에 저장됩니다.</p>
+                  <p className="text-xs leading-relaxed text-emerald-950">학생의 기사·편집 데이터는 <strong>교사 개인 Firebase</strong>에 저장되며, 개발자 계정의 중앙 작업물 저장소에 모아 보관하지 않습니다. 구글 드라이브 백업도 선생님 본인 계정에 저장됩니다.</p>
                   <p className="text-[11px] leading-relaxed text-emerald-900">※ 학급 검색·교사 선택·학생 승인 대기에 필요한 기본 연결 정보는 별도 운영 시스템에서 처리합니다. 기사와 편집본이 중앙에 저장된다는 뜻은 아닙니다.</p>
                 </div>
               </div>}
@@ -1417,7 +1417,7 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
               </button>
               <button type="button" disabled={busy||driveBusy} onClick={restoreLinkFromDrive}
                 className="rounded-lg border px-3 py-2 text-xs font-bold disabled:opacity-50">
-                Google Drive에 저장한 연결 정보 불러오기
+                구글 드라이브에 저장한 연결 정보 불러오기
               </button>
             </div>
             <p className="text-xs leading-relaxed text-slate-600 break-keep">
@@ -1551,10 +1551,10 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
                 </div>
                 <details className="mt-3 rounded-xl border p-3 text-xs leading-relaxed">
                   <summary className="cursor-pointer font-bold text-indigo-900">선택 · 다른 컴퓨터에서 연결 정보를 다시 쓰려면</summary>
-                  <p className="my-2">내 Google Drive에 Firebase에 연결하는 정보만 보관합니다. 다른 컴퓨터에서 같은 계정으로 로그인하고 1단계에서 불러오세요. 이 과정은 건너뛰어도 됩니다.</p>
+                  <p className="my-2">내 구글 드라이브에 Firebase에 연결하는 정보만 보관합니다. 다른 컴퓨터에서 같은 계정으로 로그인하고 1단계에서 불러오세요. 이 과정은 건너뛰어도 됩니다.</p>
                   <button type="button" disabled={!connection||isWorking} onClick={saveLinkToDrive}
                     className="rounded-lg bg-emerald-800 px-4 py-2 text-white font-bold disabled:opacity-40">
-                    {savedOnDrive?'내 Drive에 연결 정보 다시 저장':'내 Drive에 연결 정보 저장'}
+                    {savedOnDrive?'내 구글 드라이브에 연결 정보 다시 저장':'내 구글 드라이브에 연결 정보 저장'}
                   </button>
                 </details>
               </div>}

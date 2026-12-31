@@ -72,7 +72,7 @@ function status(health:StorageHealth|'setup'){
 
 test('teacher setup separates classroom work from optional file backups',()=>{
   const roles=renderToStaticMarkup(<StorageRoles/>);
-  assert.match(roles,/수업용 Firebase.*필수.*기사·사진·설문.*Google Drive 백업.*선택.*PNG.*JSON/);
+  assert.match(roles,/수업용 Firebase.*필수.*기사·사진·설문.*구글 드라이브 백업.*선택.*PNG.*JSON/);
 });
 test('invalid Firebase connection offers a retry before mutually exclusive recovery choices',()=>{
   const invalid=status('invalid');

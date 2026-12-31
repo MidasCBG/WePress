@@ -1,3 +1,4 @@
+import {coverRef} from './paperCover';
 /**
  * Personal Firestore editorial data model.
  * Teacher-only operations are validated and committed atomically so a stale
@@ -162,7 +163,7 @@ export async function saveEditorialLayout(
 /** Publish only after the editor's exact version is confirmed, never silently. */
 export async function publishEditorial(
   ctx:TeacherFirestore,paperId:string,expectedVersion:number,
-  reviewed?:{articles:EditorialArticle[];request:{editorUid:string;baseVersion:number;revision:number}|null;preview?:SharedPreview},
+  reviewed?:{articles:EditorialArticle[];request:{editorUid:string;baseVersion:number;revision:number}|null;preview?:SharedPreview;cover?:string},
 ):Promise<void>{
   const ref=newspaperRef(ctx,paperId);
   const requestRef=doc(ctx.db,'teachers',ctx.uid,'publicationRequests',paperId);
@@ -208,6 +209,8 @@ export async function publishEditorial(
       const mapping=await tx.get(codeRef);
       if(mapping.data()?.newspaperId===paperId)tx.update(codeRef,{status:'PUBLISHED'});
     }
+    // Keep the teacher's thumbnail out of list reads and student-facing snapshots.
+    if(reviewed?.cover)tx.set(coverRef(ctx,paperId),{version:version+1,image:reviewed.cover});
     tx.update(ref,{status:'PUBLISHED',version:version+1,
       publishedAt:serverTimestamp(),updatedAt:serverTimestamp()});
     const publicRef=doc(ctx.db,'teachers',ctx.uid,'publicPapers',paperId);

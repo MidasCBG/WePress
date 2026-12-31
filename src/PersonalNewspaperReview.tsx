@@ -5,19 +5,17 @@ import {PaperProof} from './PaperProof';
 import {cleanCommittedDesign} from './lib/personalEditorWorkspace';
 import React,{useCallback,useEffect,useMemo,useState} from 'react';
 import {flushSync} from 'react-dom';
+import {renderCover,cacheCover} from './lib/paperCover';
 import {toJpeg,toPng} from 'html-to-image';
 import {authorizePersonalArchive,createEditorialDriveBackup,saveEditorialBackupToDrive,savePublishedImageToDrive,listPersonalDriveArchives,loadPersonalEditorialBackup,downloadPersonalDriveFile,type DriveArchiveFile} from './lib/personalPublicationDrive';
 import {collection,doc,getDoc,getDocs,deleteDoc,onSnapshot,updateDoc,serverTimestamp} from 'firebase/firestore';
-import {ArrowDown,ArrowUp,CheckCircle2,ScanLine,AlertCircle,Printer,RefreshCcw,RotateCcw} from 'lucide-react';
-import {connectTeacherFirestore,type PersonalNewspaper} from './lib/personalFirestore';
+import {ArrowDown,ArrowUp,CheckCircle2,ScanLine,AlertCircle,Printer,Download,Cloud,RefreshCcw,RotateCcw} from 'lucide-react';
+import {connectTeacherFirestore,loadReporterNames,type PersonalNewspaper} from './lib/personalFirestore';
 import {getFirebaseConnection} from './lib/firebaseProvisioning';
 import {listStudentInvitations,revokeStudentInvitation,type TeacherInvitationRecord} from './lib/personalInvitations';
 import type {ArticleChart} from './lib/personalArticleCharts';
 import type {ArticleImagePosition} from './lib/articleImagePositions';
 import PersonalPageCanvas from './PersonalPageCanvas';
-import ArticleVisualBody from './ArticleVisualBody';
-import {mapPositions} from './lib/articleImagePositions';
-import {displayTypoPatches} from './lib/editorProofs';
 import {useEditorialHistory} from './lib/useEditorialHistory';
 import {designForPlacedArticles} from './lib/editorLayoutDesign';
 import PersonalPrintablePage,{personalPrintableCss,PAPER_DIMENSIONS,PAPER_EXPORT_DPI,type NewspaperPaperSize} from './PersonalPrintablePage';
@@ -40,7 +38,7 @@ import {
 
 export default function PersonalNewspaperReview({session,paper,showToast,onClose,output=false,onSummary}:{
   output?:boolean;
-  onSummary?:(id:string,status:PersonalNewspaper['status'],submitted:number)=>void;
+  onSummary?:(id:string,status:PersonalNewspaper['status'],submitted:number,version:number)=>void;
   session:{userId:string;googleCredential?:string;googleEmail?:string};
   paper:PersonalNewspaper;
   showToast:(message:string,kind:string)=>void;
@@ -61,7 +59,8 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const [reporterNames,setReporterNames]=useState<Record<string,string>>({});
   const [charts,setCharts]=useState<Record<string,ArticleChart[]>>({});
   const [imagePositions,setImagePositions]=useState<Record<string,ArticleImagePosition[]>>({});
-  const [printMode,setPrintMode]=useState<'page'|'articles'>('page');
+  const [fileFormat,setFileFormat]=useState<'pdf'|'jpg'|'png'>('pdf');
+  const [editableOnly,setEditableOnly]=useState(false);
   const [paperSize,setPaperSize]=useState<NewspaperPaperSize>('A4');
   const [printBusy,setPrintBusy]=useState(false);
   const [driveBusy,setDriveBusy]=useState(false);
@@ -147,24 +146,13 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       setSlots(snapshot.slots);setSlotCount(snapshot.slots.length||Math.max(2,snapshot.items.length));
       setInvitations(invitationList);
       setSharing(publicDoc.data()?.sharePreview===true);
-      const names:Record<string,string>={};
-      if(paper.classFolderId){
-        try{
-          const roster=await getDocs(collection(ctx.db,'teachers',ctx.uid,'classLobbies',
-            paper.classFolderId,'students'));
-          roster.docs.forEach(entry=>{
-            const name=String(entry.data().name||'').trim();
-            if(name)names[entry.id]=name.replace(/^[1-9]\d?번 /,'').slice(0,40);
-          });
-        }catch{/* Older invitation-only newspapers may not have a classroom roster. */}
-      }
-      setReporterNames(names);
+      setReporterNames(await loadReporterNames(ctx,paper.classFolderId));
       setEditingId(null);setFeedbackId(null);
       setSessions(access.docs.filter(d=>d.data().newspaperId===paper.id)
         .map(d=>({uid:d.id,active:d.data().active===true,role:String(d.data().role||'WRITER')})));
     }catch(e:any){setError(e.message||'자료를 불러오지 못했습니다.');}
     finally{setBusy(false);}
-  },[paper.id,connect,teacherDraftIdentity]);
+  },[paper.id,paper.classFolderId,connect,teacherDraftIdentity]);
   useEffect(()=>{void refresh();},[refresh]);
   const [incoming,setIncoming]=useState<EditorialSnapshot['articles']|null>(null);
   const [mediaReady,setMediaReady]=useState(false);
@@ -360,7 +348,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     setPrintBusy(true);setError('');
     setInspection({source:proofSource,state:'checking',message:'모든 면의 글과 사진을 확인하고 있어요.'});
     try{
-      flushSync(()=>{setPrintMode('page');setMeasuringPrint(true);});
+      flushSync(()=>{setMeasuringPrint(true);});
       const root=document.getElementById('wepress-personal-print');
       if(!root)throw Error('인쇄용 지면을 표시하지 못했습니다.');
       await readyForOutput(root);
@@ -384,11 +372,19 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     setBusy(true);setError('');
     try{
       const ctx=await connect();
+      let cover:string|undefined;
+      try{
+        flushSync(()=>{setMeasuringPrint(true);setExportingImage(true);});
+        const root=document.getElementById('wepress-personal-print');
+        if(root)cover=await renderCover(root);
+      }catch{/* A failed thumbnail can be regenerated from the published paper. */}
+      finally{setMeasuringPrint(false);setExportingImage(false);}
       await publishEditorial(ctx,paper.id,data.version,{
-        articles:data.articles,request:publicationRequest
+        articles:data.articles,request:publicationRequest,cover
       });
+      if(cover)void cacheCover(ctx,paper.id,data.version+1,cover);
       setData({...data,status:'PUBLISHED',version:data.version+1});
-      showToast('신문 발간이 완료되었으며 학생 원고 수정이 차단됩니다.','success');
+      showToast(cover?'신문 발간이 완료되었습니다.':'발간을 완료했습니다. 첫 면 미리 보기는 발간·보관에서 다시 만듭니다.','success');
     }catch(e:any){setError(e.message||'발간에 실패했습니다.');}
     finally{setBusy(false);}
   };
@@ -489,28 +485,23 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     }catch(e:any){setError(e.message||'권한을 해제할 수 없습니다.');}
     finally{setBusy(false);}
   };
-  const requestPrint=async(mode:'page'|'articles')=>{
+  const requestPrint=async()=>{
     if(!data||busy||changed||remoteUpdate||printBusy)return;
     setPrintBusy(true);setError('');
     try{
       // Mount the saved page off-screen at its A4 layout size, optionally
       // scaled to A3 without changing story slots or line wrapping.
-      flushSync(()=>{
-        setPrintMode(mode);
-        setMeasuringPrint(mode==='page');
-      });
-      if(mode==='page'){
-        const root=document.getElementById('wepress-personal-print');
-        if(!root)throw Error('인쇄용 지면을 표시하지 못했습니다.');
-        await readyForOutput(root);
-        const report=inspectRenderedNewspaper(root);
-        recordExportWarning(report);
-        flushSync(()=>setMeasuringPrint(false));
-        if(report.mastheadOverflow||report.articleIds.length){
-          const warning=printOverflowMessage(report);
-          if(!window.confirm(warning+
-            '\n\n기사 크기·글자 크기 또는 원고를 조정하는 것을 권장합니다. 그래도 인쇄 미리보기를 여시겠습니까?'))return;
-        }
+      flushSync(()=>setMeasuringPrint(true));
+      const root=document.getElementById('wepress-personal-print');
+      if(!root)throw Error('인쇄용 지면을 표시하지 못했습니다.');
+      await readyForOutput(root);
+      const report=inspectRenderedNewspaper(root);
+      recordExportWarning(report);
+      flushSync(()=>setMeasuringPrint(false));
+      if(report.mastheadOverflow||report.articleIds.length){
+        const warning=printOverflowMessage(report);
+        if(!window.confirm(warning+
+          '\n\n기사 크기·글자 크기 또는 원고를 조정하는 것을 권장합니다. 그래도 인쇄 미리보기를 여시겠습니까?'))return;
       }
       window.print();
     }catch(e:any){setError(e?.message||'인쇄 지면을 확인하지 못했습니다.');}
@@ -525,7 +516,6 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     setPrintBusy(true);setError('');
     try{
       flushSync(()=>{
-        setPrintMode('page');
         setMeasuringPrint(true);
         setExportingImage(true);
       });
@@ -565,7 +555,6 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     setPrintBusy(true);setError('');
     try{
       flushSync(()=>{
-        setPrintMode('page');
         setMeasuringPrint(true);
         setExportingImage(true);
       });
@@ -603,7 +592,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       const token=await authorizePersonalArchive(session.userId);
       setDriveToken(token);
       await operation(token);
-    }catch(e:any){setError('Google Drive 처리 실패: '+(e?.message||String(e)));}
+    }catch(e:any){setError('구글 드라이브 처리 실패: '+(e?.message||String(e)));}
     finally{setDriveBusy(false);}
   };
   const openArchives=()=>void withDrive(async token=>{
@@ -613,14 +602,14 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
   const saveEditableArchive=()=>void withDrive(async token=>{
     const backup=currentDriveBackup();
     await saveEditorialBackupToDrive(token,backup);
-    showToast('교사 Google Drive에 편집 가능한 신문사 JSON 파일을 저장했습니다.','success');
+    showToast('교사 구글 드라이브에 편집 가능한 신문사 JSON 파일을 저장했습니다.','success');
   });
   const savePublicationArchive=()=>void withDrive(async token=>{
     if(!data||data.status!=='PUBLISHED')
       throw Error('교사 최종 발간 후에 발간본 이미지와 편집본을 함께 저장할 수 있습니다.');
     const backup=currentDriveBackup();
     // Render exactly the same A4/A3 printable sheet used for local image export.
-    flushSync(()=>{setPrintMode('page');setMeasuringPrint(true);setExportingImage(true);});
+    flushSync(()=>{setMeasuringPrint(true);setExportingImage(true);});
     try{
       const root=document.getElementById('wepress-personal-print');
       const sheets=root?Array.from(root.querySelectorAll<HTMLElement>('.wepress-print-sheet')):[];
@@ -628,7 +617,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       await readyForOutput(root);
       const report=inspectRenderedNewspaper(root);
       if((report.mastheadOverflow||report.articleIds.length)&&
-        !window.confirm(printOverflowMessage(report)+'\\n\\nDrive 발간본 이미지에도 같은 잘림 현상이 발생할 수 있습니다. 그래도 저장하시겠습니까?'))return;
+        !window.confirm(printOverflowMessage(report)+'\\n\\n구글 드라이브 발간본 이미지에도 같은 잘림 현상이 발생할 수 있습니다. 그래도 저장하시겠습니까?'))return;
       // Save the editable edition plus every printable sheet (1–3).
       // Incomplete uploads surface an error; never report partial success.
       await saveEditorialBackupToDrive(token,backup);
@@ -643,7 +632,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
         await savePublishedImageToDrive(token,backup,image,paperSize,page);
         pageCount++;
       }
-      showToast('Drive에 총 '+pageCount+'면의 최종 발간본 PNG와 편집본 JSON을 저장했습니다.','success');
+      showToast('구글 드라이브에 총 '+pageCount+'면의 최종 발간본 PNG와 편집본 JSON을 저장했습니다.','success');
     }finally{setExportingImage(false);setMeasuringPrint(false);}
   });
   const restoreDriveLayout=(file:DriveArchiveFile)=>void withDrive(async token=>{
@@ -654,17 +643,17 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     const currentArticleIds=new Set(data.articles.filter(article=>article.submitted).map(article=>article.id));
     if(backup.snapshot.items.some(item=>!currentArticleIds.has(item.articleId)))
       throw Error('일부 원고가 더는 제출 상태가 아닙니다. 원고를 확인한 뒤 다시 배치해 주세요.');
-    if(!window.confirm('이 신문사의 현재 지면 배치를 Drive 편집본으로 바꾸시겠습니까? 원고·학생 권한·발간 기록은 변경하지 않습니다.'))return;
+    if(!window.confirm('이 신문사의 현재 지면 배치를 구글 드라이브 편집본으로 바꾸시겠습니까? 원고·학생 권한·발간 기록은 변경하지 않습니다.'))return;
     const ctx=await connect();
     await saveEditorialLayout(ctx,paper.id,backup.snapshot.items,data.version,
       backup.snapshot.design,backup.snapshot.slots);
     await refresh();
     setDriveOpen(false);
-    showToast('Drive 편집본에서 지면 배치와 디자인을 안전하게 복원했습니다.','success');
+    showToast('구글 드라이브 편집본에서 지면 배치와 디자인을 안전하게 복원했습니다.','success');
   });
   const downloadDriveArchive=(file:DriveArchiveFile)=>void withDrive(async token=>{
     await downloadPersonalDriveFile(token,file.id,file.name);
-    showToast('Google Drive 보관 파일을 다운로드했습니다.','success');
+    showToast('구글 드라이브 보관 파일을 다운로드했습니다.','success');
   });
 
   const outputBlocked=!mediaReady||remoteUpdate||!!incoming||shareBusy;
@@ -779,11 +768,11 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     published?'발간 완료 · 인쇄 전에 잘림을 다시 확인할 수 있어요.':
     !frozen?'지면을 수정할 수 있어요. 최종 저장 후 잘림 검사를 통과하면 발간할 수 있어요.':
     '지면 잘림 검사를 통과하면 발간 확정 버튼이 활성화됩니다.';
-  const printArticles=data?.status==='PUBLISHED' && data.items.length>0
-    ? data.items.map(item=>data.articles.find(article=>article.id===item.articleId)).filter((article):article is NonNullable<typeof article>=>!!article&&article.submitted)
-    : data?.articles.filter(article=>article.submitted)||[];
-  useEffect(()=>{if(data&&paper.status!=='ARCHIVED')onSummary?.(paper.id,data.status,submitted.length);},
-    [data?.status,submitted.length,paper.id,paper.status,onSummary]);
+  const disableOutput=outputBlocked||!data||busy||changed||printBusy||driveBusy||!printModel?.stories.length;
+  const pages=Math.max(1,...(printModel?.slots||[]).map(slot=>slot.page||1));
+  const includePublished=published&&!editableOnly;
+  useEffect(()=>{if(data&&paper.status!=='ARCHIVED')onSummary?.(paper.id,data.status,submitted.length,data.version);},
+    [data?.status,data?.version,submitted.length,paper.id,paper.status,onSummary]);
   const back=()=>{
     if((changed||editingId||feedbackId)&&!window.confirm('저장하지 않은 편집 내용이 있습니다. 저장하지 않고 신문사 목록으로 돌아갈까요?'))return;
     onClose();
@@ -919,70 +908,61 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
       </p>
     </section>}
     {mode==='proof'&&<details open className="wp-fold wp-disclosure">
-      <summary>인쇄 및 Drive 보관</summary>
-      <div className="flex flex-wrap items-center gap-2 mt-3">
-        <label className="inline-flex items-center gap-2 rounded-lg border border-indigo-200 bg-white px-3 py-2 text-xs font-bold text-indigo-950">
-          인쇄·저장 용지
-          <select aria-label="신문 인쇄 및 저장 용지 크기" value={paperSize}
-            disabled={printBusy} onChange={e=>setPaperSize(e.target.value as NewspaperPaperSize)}
-            className="bg-white text-xs font-bold focus:outline-none">
-            <option value="A4">A4 · 210×297mm</option>
-            <option value="A3">A3 · 297×420mm</option>
-          </select>
-        </label>
-        <button type="button" disabled={outputBlocked||!data||busy||changed||printBusy||!printModel?.stories.length}
-          onClick={()=>void requestPrint('page')}
-          className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold flex items-center gap-1 disabled:opacity-40">
-          <Printer className="w-4 h-4"/> 신문 지면 인쇄·PDF
-        </button>
-        <button type="button" disabled={outputBlocked||!data||busy||changed||printBusy||!printModel?.stories.length}
-          onClick={()=>void saveAllPagesPdf()}
-          className="rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-900 disabled:opacity-40">
-          전체 {Math.max(1,...(data?.slots||[]).map(slot=>slot.page||1))}면 PDF 한 파일로 저장
-        </button>
-        <button type="button" disabled={outputBlocked||!data||busy||changed||printBusy||!printModel?.stories.length}
-          onClick={()=>void savePageImage('jpg')}
-          className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold disabled:opacity-40">
-          {currentPage}면 JPG 저장
-        </button>
-        <button type="button" disabled={outputBlocked||!data||busy||changed||printBusy||!printModel?.stories.length}
-          onClick={()=>void savePageImage('png')}
-          className="rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold disabled:opacity-40">
-          {currentPage}면 PNG 저장
-        </button>
-        <button type="button" disabled={outputBlocked||!data||busy||changed||printBusy||!printArticles.length}
-          onClick={()=>void requestPrint('articles')}
-          className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold flex items-center gap-1 disabled:opacity-40">
-          원고 모음 인쇄
-        </button>
-        <button type="button" disabled={outputBlocked||!data||busy||driveBusy||printBusy||changed}
-          onClick={saveEditableArchive} className="rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-950 px-3 py-2 text-xs font-bold disabled:opacity-40">
-          Drive 편집본 저장
-        </button>
-        {data?.status==='PUBLISHED'&&<button type="button"
-          disabled={outputBlocked||busy||driveBusy||printBusy||changed||!printModel?.stories.length}
-          onClick={savePublicationArchive}
-          className="rounded-lg bg-emerald-800 px-3 py-2 text-xs text-white font-bold disabled:opacity-40">
-          Drive 발간본+편집본 저장
-        </button>}
-        <button type="button" disabled={busy||driveBusy||printBusy} onClick={openArchives}
-          className="rounded-lg border border-emerald-700 text-emerald-800 px-3 py-2 text-xs font-bold disabled:opacity-40">
-          Drive 보관본 보기·불러오기
-        </button>
+      <summary>인쇄 및 저장</summary>
+      <div className="wp-output">
+        <section>
+          <h4><Printer size={18} aria-hidden/>신문 인쇄</h4>
+          <div>
+            <select aria-label="신문 인쇄 및 저장 용지 크기" value={paperSize}
+              disabled={busy||printBusy||driveBusy} onChange={e=>setPaperSize(e.target.value as NewspaperPaperSize)}>
+              <option value="A4">A4 · 210 × 297 mm</option>
+              <option value="A3">A3 · 297 × 420 mm</option>
+            </select>
+            <button type="button" disabled={disableOutput} onClick={()=>void requestPrint()}>인쇄</button>
+          </div>
+          <p>선택한 용지 크기는 파일 저장에도 적용됩니다.</p>
+        </section>
+        <section>
+          <h4><Download size={18} aria-hidden/>내 컴퓨터에 저장</h4>
+          <div>
+            <select aria-label="내 컴퓨터에 저장할 파일 형식" value={fileFormat} disabled={busy||printBusy||driveBusy}
+              onChange={e=>setFileFormat(e.target.value as typeof fileFormat)}>
+              <option value="pdf">PDF · 전체 {pages}면</option>
+              <option value="jpg">JPG · 현재 {currentPage}면</option>
+              <option value="png">PNG · 현재 {currentPage}면</option>
+            </select>
+            <button type="button" disabled={disableOutput} aria-label="내 컴퓨터에 저장"
+              onClick={()=>void (fileFormat==='pdf'?saveAllPagesPdf():savePageImage(fileFormat))}>저장</button>
+          </div>
+          <p>{fileFormat==='pdf'?'모든 면을 PDF 한 파일로 저장합니다.':currentPage+'면을 300dpi 이미지로 저장합니다.'}</p>
+        </section>
+        <section>
+          <h4><Cloud size={19} aria-hidden/>구글 드라이브에 저장</h4>
+          <div>
+            {published?<select aria-label="구글 드라이브에 저장할 자료" value={includePublished?'both':'editable'}
+              disabled={busy||driveBusy||printBusy} onChange={e=>setEditableOnly(e.target.value==='editable')}>
+              <option value="both">발간본 + 편집본</option>
+              <option value="editable">편집본만</option>
+            </select>:<span>편집본만 · JSON</span>}
+            <button type="button" disabled={outputBlocked||!data||busy||changed||driveBusy||printBusy||(includePublished&&!printModel?.stories.length)}
+              aria-label="구글 드라이브에 저장" onClick={includePublished?savePublicationArchive:saveEditableArchive}>저장</button>
+          </div>
+          <p><button type="button" disabled={busy||driveBusy||printBusy||remoteUpdate} onClick={openArchives}>
+            {published?'구글 드라이브 보관함 열기':'구글 드라이브에서 불러오기'}</button></p>
+        </section>
       </div>
-    <p className="mt-3 text-xs text-slate-600">A4/A3 용지를 선택한 뒤 PDF는 인쇄 화면에서 PDF 저장을 선택하세요. JPG·PNG는 내 컴퓨터에 저장됩니다. Drive 저장 버튼은 교사가 직접 승인할 때만 사용하며, 발간본 PNG와 재편집용 JSON이 교사 Drive에 별도 파일로 저장됩니다. 발간된 원본은 덮어쓰지 않습니다.</p>
     </details>}
-    {driveBusy&&<p role="status" className="text-xs font-semibold text-indigo-800">Google Drive에 연결·처리 중입니다. 중복 실행하지 마세요.</p>}
-    {driveOpen&&<div role="dialog" aria-modal="true" aria-label="Google Drive 신문사 보관본"
+    {driveBusy&&<p role="status" className="text-xs font-semibold text-indigo-800">구글 드라이브에 연결·처리 중입니다. 중복 실행하지 마세요.</p>}
+    {driveOpen&&<div role="dialog" aria-modal="true" aria-label="구글 드라이브 신문사 보관본"
       className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/60 p-4">
       <div className="w-full max-w-xl rounded-2xl bg-white p-5 shadow-2xl max-h-[80vh] overflow-y-auto space-y-3">
         <div className="flex items-center justify-between gap-3">
-          <h4 className="font-extrabold text-base text-indigo-950">Google Drive · 이 신문사 보관본</h4>
+          <h4 className="font-extrabold text-base text-indigo-950">구글 드라이브 · 이 신문사 보관본</h4>
           <button type="button" className="rounded-lg border px-3 py-1.5 text-xs font-bold"
             onClick={()=>setDriveOpen(false)}>닫기</button>
         </div>
         <p className="text-xs text-slate-600">현재 교사 계정과 Firebase 프로젝트·신문사에 속한 WePress 보관 파일만 표시합니다. 다운로드는 원본을 변경하지 않습니다.</p>
-        {driveFiles.length===0&&<p className="text-xs text-slate-600">Drive에 저장된 파일이 없습니다.</p>}
+        {driveFiles.length===0&&<p className="text-xs text-slate-600">구글 드라이브에 저장된 파일이 없습니다.</p>}
         {driveFiles.map(file=><div key={file.id} className="rounded-xl border p-3 space-y-2">
           <p className="text-xs font-bold break-all">{file.name}</p>
           <p className="text-[11px] text-slate-500">{file.createdTime?new Date(file.createdTime).toLocaleString('ko-KR'):''}</p>
@@ -1223,18 +1203,6 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
           display: block !important; position: absolute; top: 0; left: 0;
           width: ${PAPER_DIMENSIONS[paperSize].widthMm}mm; color: #111; background: white;
         }
-        #wepress-personal-print .paper-articles {
-          padding: 0 16mm 16mm; display: block;
-          column-count: 2; column-gap: 10mm;
-          column-rule: 1px solid #ccc;
-        }
-        #wepress-personal-print .paper-story {
-          break-inside: avoid-column; page-break-inside: avoid;
-          margin: 0 0 7mm;
-        }
-        #wepress-personal-print .article-print-header {
-          padding: 16mm 16mm 8mm;
-        }
       }
     `}</style>
     {preflight&&<div id="wp-before-lock" aria-hidden style={{position:'fixed',left:0,top:0,visibility:'hidden',pointerEvents:'none'}}>
@@ -1242,43 +1210,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
     </div>}
     {data&&<div id="wepress-personal-print" aria-hidden="true"
       className={'text-stone-950 '+(measuringPrint?'wepress-print-measure':'')+(exportingImage?' wepress-print-export':'')}>
-      {printMode==='page'?<PersonalPrintablePage data={data} photos={photos} charts={charts} imagePositions={imagePositions} reporterNames={reporterNames} paperSize={paperSize}/>:<>
-      <header className="article-print-header border-b-4 border-stone-800 pb-3 mb-5">
-        <div className="flex items-center justify-center gap-3">
-          {data.design.masthead.logoDataUrl&&<img src={data.design.masthead.logoDataUrl} alt="신문 마크"
-            style={{width:'18mm',height:'18mm',objectFit:'contain'}}/>}
-          <h1 className="font-serif font-black text-3xl text-center">{data.design.masthead.paperTitle||data.title}</h1>
-        </div>
-        <p className="text-center text-xs mt-2">발간일 {data.design.masthead.date||new Date().toLocaleDateString('ko-KR')}
-          {data.design.masthead.publishers&&' · 발간 '+data.design.masthead.publishers}</p>
-      </header>
-      <div className="paper-articles">
-        {printArticles.map(a=><article key={a.id} className="paper-story">
-          <h2 className="font-serif font-black text-lg mb-2">{a.title}</h2>
-          {a.subtitle&&<p className="text-sm font-semibold italic mb-2">{a.subtitle}</p>}
-          <div style={{
-            fontSize:(data.design.fonts?.[a.id]||11)+'pt',
-            fontFamily:data.design.faces?.[a.id]||'serif',
-            color:data.design.ink?.[a.id]||'#111827',
-            fontWeight:data.design.articleStyles?.[a.id]?.bold?'bold':undefined,
-            fontStyle:data.design.articleStyles?.[a.id]?.italic?'italic':undefined,
-            textDecoration:data.design.articleStyles?.[a.id]?.underline?'underline':undefined,
-            textAlign:data.design.articleStyles?.[a.id]?.align||'left',
-            lineHeight:data.design.articleStyles?.[a.id]?.lineHeight||1.35
-          }}>
-            <ArticleVisualBody body={displayTypoPatches(a.content,data.design.proofs?.[a.id])}
-              inlineMarks={data.design.inlineMarks?.[a.id]} printMode printMaxHeight="70mm"
-              visuals={[
-                ...(photos[a.id]?[{key:'photo',src:photos[a.id],title:a.title+' 사진'}]:[]),
-                ...(charts[a.id]||[]).map(chart=>({key:chart.id,src:chart.imageData,title:chart.title}))
-              ]}
-              positions={mapPositions(imagePositions[a.id]||[])}
-              widthStyles={data.design.media?.[a.id]||{}}/>
-          </div>
-        </article>)}
-      </div>
-      {printArticles.length===0&&<p>인쇄할 제출 원고가 없습니다.</p>}
-      </>}
+      <PersonalPrintablePage data={data} photos={photos} charts={charts} imagePositions={imagePositions} reporterNames={reporterNames} paperSize={paperSize}/>
     </div>}
   </section>;
 }

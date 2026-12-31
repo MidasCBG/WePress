@@ -106,7 +106,7 @@ try{
     await page.goto('http://127.0.0.1:18367/tests/fixtures/teacher-storage.html'+(state==='first'?'':'?state='+state));
     const setup=page.getByRole('region',{name:'수업 준비'});
     if(state!=='ok'){
-      await shown('수업용 Firebase');await shown('Google Drive 백업');
+      await shown('수업용 Firebase');await shown('구글 드라이브 백업');
       await shown('필수');await shown('선택');
     }
     if(state==='first'){

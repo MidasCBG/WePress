@@ -32,14 +32,16 @@ test('phase 3: chart/media ordering respects stored presentation settings withou
   assert.match(read('src/MediaFrame.tsx'),/setPointerCapture/);
   assert.match(read('src/lib/articleImagePositions.ts'),/validateImagePositions/);
 });
-test('phase 3: all-page PDF uses saved print sheets and both print modes share the text renderer',()=>{
+test('phase 3: all-page PDF uses saved print sheets and the print renderer preserves formatted text and images',()=>{
   const teacher=read('src/PersonalNewspaperReview.tsx');
   assert.match(teacher,/saveAllPagesPdf/);
   assert.match(teacher,/exportNewspaperSheetsPdf\(root,paperSize/);
   assert.match(teacher,/inspectRenderedNewspaper\(root\)/);
-  assert.match(teacher,/전체 .*면 PDF 한 파일로 저장/);
-  assert.match(teacher,/printMaxHeight="70mm"/);
-  assert.match(teacher,/positions=\{mapPositions\(imagePositions\[a\.id\]/);
-  assert.match(teacher,/inlineMarks=\{data\.design\.inlineMarks\?\.\[a\.id\]\}/);
+  assert.match(teacher,/PDF · 전체 \{pages\}면/);
+  assert.doesNotMatch(teacher,/원고 모음 인쇄/);
+  const renderer=read('src/PersonalPrintablePage.tsx');
+  assert.match(renderer,/printMode printMaxHeight=/);
+  assert.match(renderer,/positions=\{mapPositions\(imagePositions\[story\.id\]/);
+  assert.match(renderer,/inlineMarks=\{data\.design\.inlineMarks\?\.\[story\.id\]\}/);
   assert.match(read('src/PersonalPrintablePage.tsx'),/data-sheet-page=\{page\}/);
 });

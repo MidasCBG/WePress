@@ -15,7 +15,7 @@ export function StorageRoles(){
     </div>
     <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
       <h4 className="flex items-center gap-2 font-extrabold text-emerald-950">
-        <FolderDown size={17} aria-hidden/>Google Drive 백업
+        <FolderDown size={17} aria-hidden/>구글 드라이브 백업
         <span className="rounded-md border border-emerald-300 bg-white px-2 py-0.5 text-xs">선택</span>
       </h4>
       <p className="mt-1 text-slate-700">완성한 신문 이미지(PNG)와 다시 편집할 파일(JSON)을 따로 보관합니다. 수업을 시작할 때는 건너뛰어도 됩니다.</p>
@@ -74,7 +74,7 @@ export default function TeacherStorageStatus({project,health,busy,retry,change,i
     {!pending&&<details className="border-t border-slate-200 pt-3">
       <summary className="text-xs cursor-pointer font-semibold text-slate-600">{invalid?'이 브라우저의 연결 해제 안내':'Firebase 변경·연결 해제'}</summary>
       {!invalid&&choices}
-      <p className="mt-3 text-xs leading-relaxed">이 브라우저에 저장한 연결 정보만 지웁니다. Firebase 자료와 Drive 백업은 유지됩니다.</p>
+      <p className="mt-3 text-xs leading-relaxed">이 브라우저에 저장한 연결 정보만 지웁니다. Firebase 자료와 구글 드라이브 백업은 유지됩니다.</p>
       <button type="button" disabled={busy} onClick={()=>change('forget')} className="py-2 underline text-xs disabled:opacity-50">이 브라우저에서 연결 해제</button>
     </details>}
   </div>;

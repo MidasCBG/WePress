@@ -38,6 +38,7 @@ export type PersonalNewspaper = NewspaperDraft & {
   title: string;
   status: 'WRITING' | 'EDITING' | 'REVISION' | 'REVIEW' | 'PUBLISHED' | 'ARCHIVED' | 'DELETED';
   createdAt?: unknown;
+  version?: number;
 };
 
 export function assertNewspaperCount(value: unknown): number {
@@ -103,6 +104,21 @@ export async function connectTeacherFirestore(
 
 const newspaperCollection = (ctx: TeacherFirestore) =>
   collection(ctx.db, 'teachers', ctx.uid, 'newspapers');
+
+export async function loadReporterNames(ctx:TeacherFirestore,folderId?:string){
+  const names:Record<string,string>={};
+  if(folderId){
+    try{
+      const roster=await getDocs(collection(ctx.db,'teachers',ctx.uid,'classLobbies',
+        folderId,'students'));
+      roster.docs.forEach(entry=>{
+        const name=String(entry.data().name||'').trim();
+        if(name)names[entry.id]=name.replace(/^[1-9]\d?번 /,'').slice(0,40);
+      });
+    }catch{/* Older invitation-only newspapers may not have a classroom roster. */}
+  }
+  return names;
+}
 
 export async function listPersonalNewspapers(ctx: TeacherFirestore): Promise<PersonalNewspaper[]> {
   const snapshot = await getDocsFromServer(newspaperCollection(ctx));

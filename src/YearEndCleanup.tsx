@@ -68,7 +68,7 @@ export default function YearEndCleanup({folder,schoolName,token,connect,refresh,
         <div className="rounded-xl bg-indigo-50 p-4 text-indigo-950">
           <h3 className="font-bold">1. 수업을 마치고 필요한 신문을 먼저 저장하세요.</h3>
           <p className="mt-1">다른 수업 창을 닫아 주세요. 정리하면 이 학급은 다시 열 수 없습니다. 학생 입장·승인 기록, 기기 변경 기록, 초대와 접근 권한을 삭제합니다.</p>
-          <p className="mt-1 text-xs">학급 보관함, Google Drive 백업, Firebase 익명 계정과 공용 학생 등록 기록은 남습니다. 보관한 신문에도 학생 정보가 남을 수 있습니다.</p>
+          <p className="mt-1 text-xs">학급 보관함, 구글 드라이브 백업, Firebase 익명 계정과 공용 학생 등록 기록은 남습니다. 보관한 신문에도 학생 정보가 남을 수 있습니다.</p>
         </div>
         {!plan?<fieldset disabled={!!busy}>
           <legend className="mb-2 font-bold">2. 추가로 삭제할 자료를 선택하세요.</legend>

@@ -14,6 +14,6 @@ test('role and management areas remain distinct',()=>{
  assert.match(read('src/TeacherClassLobby.tsx'),/교사 · 학급 관리/);
  assert.match(read('src/ClassroomStudentLobby.tsx'),/학생 · 입장 대기실/);
  assert.match(read('src/InvitedStudentEditor.tsx'),/학생 편집장 작업실/);
- assert.match(read('src/PersonalNewspaperReview.tsx'),/<summary>인쇄 및 Drive 보관<\/summary>/);
+ assert.match(read('src/PersonalNewspaperReview.tsx'),/<summary>인쇄 및 저장<\/summary>/);
  assert.match(read('src/PersonalNewspaperReview.tsx'),/<summary>신문사 관리 · 학생 초대 및 편집장<\/summary>/);
 });

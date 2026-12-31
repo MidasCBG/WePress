@@ -27,11 +27,11 @@ test('guide: student flow and reentry rules are comprehensible',()=>{
 });
 test('guide: phase 3/4 functionality, backup, monitoring and safety are covered',()=>{
   const all=USER_GUIDE_SECTIONS.map(section=>section.steps.map(step=>step.description).join(' ')+' '+section.note).join(' ');
-  for(const term of ['구절','글꼴','PDF','Google Drive','JSON','미저장','복원',
+  for(const term of ['구절','글꼴','PDF','구글 드라이브','JSON','미저장','복원',
     'Firebase 사용량','선생님','교사 개인 Firebase','학급 연결 시스템']){
     assert.ok(all.includes(term),'Missing current feature: '+term);
   }
-  assert.match(all,/Google Drive 백업은 선택 사항/);
+  assert.match(all,/구글 드라이브 백업은 선택 사항/);
   assert.equal(USER_GUIDE_SECTIONS.length,5);
   assert.equal(Object.keys(GUIDE_FLOW_STEPS).length,5);
   assert.equal(GUIDE_TROUBLESHOOTING.length,3);

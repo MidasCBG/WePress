@@ -5,7 +5,7 @@ import {
   connectTeacherFirestore, listPersonalNewspapers, createPersonalNewspapers, listClassFolders, addClassFolder,
   verifyPersonalNewspaperJoin, isActivePersonalNewspaper, managePersonalNewspaper, schoolClassFolderId, newspaperOrder,
   inspectClassFolder, deleteEmptyClassFolder,
-  type PersonalNewspaper, type ClassFolder,
+  type PersonalNewspaper, type ClassFolder, type TeacherFirestore,
 } from './lib/personalFirestore';
 import {sameLink,storageFailure,type StorageHealth} from './lib/teacherStorage';
 import { getFirebaseConnection } from './lib/firebaseProvisioning';
@@ -78,6 +78,7 @@ export default function PersonalNewspapersPanel({
 }){
   const [link]=useState(()=>getFirebaseConnection(session.userId));
   const [ready,setReady]=useState(false);
+  const [coverContext,setCoverContext]=useState<TeacherFirestore>();
   const [papers,setPapers]=useState<PersonalNewspaper[]>([]);
   const [folders,setFolders]=useState<ClassFolder[]>([]);
   const [folderYearFilter,setFolderYearFilter]=useState('all');
@@ -120,6 +121,7 @@ export default function PersonalNewspapersPanel({
   },[papers,selectedFolder]);
   const openReview=(paper:PersonalNewspaper)=>{
     if(managementBusy||busy)return;
+    if(reviewPaper?.id===paper.id){choose(reviewTab);return;}
     if(reviewPaper){showToast('먼저 열어 둔 신문으로 돌아가 작업을 마치고 신문사 목록으로 나와 주세요.','info');return;}
     const target=requests.includes(paper.id)?'news':tab;
     setReviewTab(target);choose(target);window.scrollTo(0,0);
@@ -183,6 +185,7 @@ export default function PersonalNewspapersPanel({
         }
       }
       if(seq!==refreshSeqRef.current)return;
+      setCoverContext(ctx);
       setPapers(allPapers.filter(x=>x.schoolId===session.schoolId).sort(newspaperOrder));
       // Show ALL teacher-owned folders in the management list, including older
       // school years and legacy test records. The working selector is restricted
@@ -441,10 +444,10 @@ export default function PersonalNewspapersPanel({
     }catch{setCountError(true);}
     finally{setCountBusy(false);}
   };
-  const updatePaper=useCallback((id:string,status:PersonalNewspaper['status'],submitted:number)=>{
+  const updatePaper=useCallback((id:string,status:PersonalNewspaper['status'],submitted:number,version:number)=>{
     setCounts(old=>old[id]===submitted?old:{...old,[id]:submitted});
     if(status==='PUBLISHED'){
-      setPapers(old=>old.map(p=>p.id===id&&p.status!=='PUBLISHED'?{...p,status}:p));
+      setPapers(old=>old.map(p=>p.id===id&&(p.status!==status||p.version!==version)?{...p,status,version}:p));
     }
   },[]);
   const editing=reviewPaper&&tab===reviewTab&&!area;
@@ -486,7 +489,7 @@ export default function PersonalNewspapersPanel({
         <button type="button" onClick={()=>choose(reviewTab)}>작업으로 돌아가기 →</button>
       </div>}
       {area&&<div className="desk-choices mb-3">
-        {[['class','학급 보관함'],['firebase','수업용 Firebase'],['drive','Google Drive'],['usage','사용량 확인'],['end','학년말 자료 정리']].map(([id,title])=>
+        {[['class','학급 보관함'],['firebase','수업용 Firebase'],['drive','구글 드라이브'],['usage','사용량 확인'],['end','학년말 자료 정리']].map(([id,title])=>
           <button type="button" key={id} aria-pressed={area===id} onClick={()=>settings(id)}>{title}</button>)}
       </div>}
       {area==='class'&&!reviewPaper&&<details open className="wp-fold desk-card mb-3">
@@ -706,8 +709,8 @@ export default function PersonalNewspapersPanel({
         {!issued.length&&!archivedPapers.length&&<p className="desk-card">아직 발간하거나 보관한 신문이 없습니다.</p>}
         <div className="desk-covers">{issued.map(p=><article className="desk-card" key={p.id}>
           <h3 className="font-bold">{p.title}</h3>
-          <PaperThumbnail paper={p} connect={connect}/>
-          <button type="button" className="desk-primary" onClick={()=>openReview(p)}>인쇄·저장·Drive 백업</button>
+          {coverContext&&<PaperThumbnail key={JSON.stringify([coverContext.projectId,coverContext.uid,p.id,p.version])} paper={p} ctx={coverContext} onOpen={()=>openReview(p)}/>}
+          <button type="button" className="desk-primary" onClick={()=>openReview(p)}>신문 열기 · 인쇄 및 저장</button>
         </article>)}</div>
                 {archivedPapers.length>0&&<details open className="wp-fold desk-card">
           <summary className="text-sm font-bold text-slate-700">

@@ -43,7 +43,7 @@ async function request(url:string,token:string,options:RequestInit={}):Promise<R
   });
   if(!response.ok){
     const body=await response.json().catch(()=>null);
-    throw Error(body?.error?.message||'Google Drive 요청 실패 (HTTP '+response.status+')');
+    throw Error(body?.error?.message||'구글 드라이브 요청 실패 (HTTP '+response.status+')');
   }
   return response;
 }
@@ -51,7 +51,7 @@ export async function authorizePersonalArchive(expectedOwnerSub:string):Promise<
   const token=await requestDriveToken();
   const info=await (await request('https://www.googleapis.com/oauth2/v3/userinfo',token)).json();
   if(info.sub!==expectedOwnerSub)
-    throw Error('Drive에서 선택한 Google 계정이 교사 로그인 계정과 다릅니다. 같은 계정을 선택해 주세요.');
+    throw Error('구글 드라이브에서 선택한 Google 계정이 교사 로그인 계정과 다릅니다. 같은 계정을 선택해 주세요.');
   return token;
 }
 export function createEditorialDriveBackup(args:{
@@ -70,7 +70,7 @@ export function createEditorialDriveBackup(args:{
     attachments:{photos:args.photos,charts:args.charts,imagePositions:args.imagePositions}
   };
   if(new Blob([JSON.stringify(backup)]).size>MAX_JSON_SIZE)
-    throw Error('Drive 편집본 용량이 15MB를 초과합니다. 이미지 첨부 용량을 줄인 뒤 다시 시도해 주세요.');
+    throw Error('구글 드라이브 편집본 용량이 15MB를 초과합니다. 이미지 첨부 용량을 줄인 뒤 다시 시도해 주세요.');
   return backup;
 }
 export function validateEditorialDriveBackup(value:unknown,identity:{
@@ -105,11 +105,11 @@ async function upload(token:string,metadata:Record<string,unknown>,blob:Blob):Pr
       body:JSON.stringify(metadata)
     });
     const location=start.headers.get('Location');
-    if(!location)throw Error('Drive 이어 올리기 주소를 받지 못했습니다.');
+    if(!location)throw Error('구글 드라이브 이어 올리기 주소를 받지 못했습니다.');
     const endpoint=new URL(location);
     if(endpoint.protocol!=='https:'||
        !(endpoint.hostname==='www.googleapis.com'||endpoint.hostname.endsWith('.googleapis.com')))
-      throw Error('Drive 업로드 주소가 올바르지 않습니다.');
+      throw Error('구글 드라이브 업로드 주소가 올바르지 않습니다.');
     const final=await request(endpoint.toString(),token,{
       method:'PUT',headers:{'Content-Type':blob.type||'application/octet-stream'},
       body:blob
@@ -134,7 +134,7 @@ export async function saveEditorialBackupToDrive(token:string,backup:EditorialDr
     new Blob([JSON.stringify(backup)],{type:'application/json'}));
 }
 export async function savePublishedImageToDrive(token:string,backup:EditorialDriveBackup,image:Blob,paperSize:'A4'|'A3',page=1){
-  if(backup.snapshot.status!=='PUBLISHED')throw Error('최종 발간된 지면만 Drive에 발간본으로 저장할 수 있습니다.');
+  if(backup.snapshot.status!=='PUBLISHED')throw Error('최종 발간된 지면만 구글 드라이브에 발간본으로 저장할 수 있습니다.');
   if(image.type!=='image/png')throw Error('발간본 이미지는 PNG 형식이어야 합니다.');
   if(!Number.isInteger(page)||page<1||page>3)throw Error('지면 번호는 1~3입니다.');
   return upload(token,{name:'WePress_'+safeName(backup.title)+'_발간본_'+paperSize+'_'+page+'면_'+backup.createdAt.slice(0,10)+'.png',
@@ -163,14 +163,14 @@ export async function listPersonalDriveArchives(token:string,identity:{
 export async function loadPersonalEditorialBackup(token:string,fileId:string,identity:{
   ownerSub:string;projectId:string;schoolId:string;paperId:string;
 }):Promise<EditorialDriveBackup>{
-  if(!validId(fileId))throw Error('Drive 파일 정보가 올바르지 않습니다.');
+  if(!validId(fileId))throw Error('구글 드라이브 파일 정보가 올바르지 않습니다.');
   const blob=await (await request(DRIVE+'/'+encodeURIComponent(fileId)+'?alt=media',token)).blob();
   if(blob.size>MAX_JSON_SIZE)throw Error('편집본 파일 크기가 허용 범위를 초과했습니다.');
   const content=JSON.parse(await blob.text());
   return validateEditorialDriveBackup(content,identity);
 }
 export async function downloadPersonalDriveFile(token:string,fileId:string,name:string){
-  if(!validId(fileId))throw Error('Drive 파일 정보가 올바르지 않습니다.');
+  if(!validId(fileId))throw Error('구글 드라이브 파일 정보가 올바르지 않습니다.');
   const file=await (await request(DRIVE+'/'+encodeURIComponent(fileId)+'?alt=media',token)).blob();
   const url=URL.createObjectURL(file);
   const a=document.createElement('a');a.href=url;a.download=safeName(name.replace(/\.(png|json)$/i,''))+

@@ -1872,12 +1872,12 @@ test('학년말 정리는 미리 본 학급만 종료하고 선택한 원고와 
   const lobby='classLobbies/'+f.id;
   const root='classrooms/'+f.id;
   const paper={teacherId:uid,classFolderId:f.id,schoolId:f.schoolId,status:'WRITING'};
-  const del=['newspapers/yearDraft/articles/a','newspapers/yearDraft/articleImages/a',
+  const del=['paperCovers/yearDraft','newspapers/yearDraft/articles/a','newspapers/yearDraft/articleImages/a',
     'newspapers/yearDraft/articleMedia/a','newspapers/yearDraft/articleCharts/a',
     'newspapers/yearDraft/surveys/s','newspapers/yearDraft/surveys/s/responses/user',
     'publicPapers/yearDraft','editorViews/yearDraft',lobby+'/students/user',lobby+'/deviceChanges/user',
     lobby+'/surveys/s1',lobby+'/surveys/s1/responses/student'];
-  const keep=['newspapers/yearPrinted/articles/a','newspapers/yearArchived/articles/a','classLobbies/other/students/user'];
+  const keep=['paperCovers/yearPrinted','newspapers/yearPrinted/articles/a','newspapers/yearArchived/articles/a','classLobbies/other/students/user'];
   await Promise.all([...del,...keep].map(path=>setDoc(ref(path),{content:'test'})));
   await setDoc(ref(root),f);
   await setDoc(ref('newspapers/yearDraft'),paper);

@@ -22,10 +22,10 @@ function obtainDriveToken(clientId:string):Promise<string>{
       scope:SCOPES,
       callback:(response:{access_token?:string;error?:string})=>{
         if(response?.error || !response?.access_token)
-          reject(Error('개인 Google Drive 설정 보관 권한이 승인되지 않았습니다.'));
+          reject(Error('개인 구글 드라이브 설정 보관 권한이 승인되지 않았습니다.'));
         else resolve(response.access_token);
       },
-      error_callback:()=>reject(Error('Google Drive 권한 확인 창이 취소되었습니다.'))
+      error_callback:()=>reject(Error('구글 드라이브 권한 확인 창이 취소되었습니다.'))
     });
     client.requestAccessToken({prompt:'consent'});
   });
@@ -37,7 +37,7 @@ async function driveApi(token:string,url:string,init:RequestInit={}):Promise<any
   }});
   if(!response.ok){
     const error=await response.json().catch(()=>({}));
-    throw Error(error.error?.message||'Google Drive API 오류 ('+response.status+')');
+    throw Error(error.error?.message||'구글 드라이브 API 오류 ('+response.status+')');
   }
   if(response.status===204)return {};
   return response.json();
@@ -45,7 +45,7 @@ async function driveApi(token:string,url:string,init:RequestInit={}):Promise<any
 async function authenticateDriveOwner(token:string,expectedSub:string){
   const info=await driveApi(token,'https://www.googleapis.com/oauth2/v3/userinfo');
   if(!info.sub || info.sub!==expectedSub)
-    throw Error('Drive에서 선택한 Google 계정이 WePress 교사 로그인 계정과 다릅니다. 같은 계정을 선택해 주세요.');
+    throw Error('구글 드라이브에서 선택한 Google 계정이 WePress 교사 로그인 계정과 다릅니다. 같은 계정을 선택해 주세요.');
 }
 async function existingFileId(token:string):Promise<string|null>{
   const q=encodeURIComponent("name = '"+FILE_NAME+"' and trashed = false");
@@ -87,7 +87,7 @@ export async function restoreConnectionFromDrive(clientId:string,ownerSub:string
   const item=data?.connection;
   if(data?.format!==FILE_NAME || !item || item.ownerSub!==ownerSub ||
      typeof item.projectId!=='string'||typeof item.appId!=='string'||typeof item.apiKey!=='string')
-    throw Error('Google Drive에 보관된 Firebase 연결 정보를 확인할 수 없습니다.');
+    throw Error('구글 드라이브에 보관된 Firebase 연결 정보를 확인할 수 없습니다.');
   const connection:FirebaseConnection={...item,status:item.status==='READY'?'READY':'SETUP_REQUIRED'};
   if(!saveFirebaseConnection(connection))
     throw Error('연결 정보를 받았지만 현재 브라우저에 저장하지 못했습니다.');

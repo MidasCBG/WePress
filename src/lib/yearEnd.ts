@@ -1,3 +1,4 @@
+import {coverRef,forgetCover} from './paperCover';
 import {collection, doc, getDocFromServer, getDocsFromServer, query, runTransaction, serverTimestamp, where,
   type DocumentReference, type DocumentSnapshot, type Transaction} from 'firebase/firestore';
 import {schoolClassFolderId, type ClassFolder, type TeacherFirestore} from './personalFirestore';
@@ -139,7 +140,9 @@ export async function finishYearEnd(plan:YearEndPlan,progress:(label:string)=>vo
       await guard(tx);
       for(const name of ['publicPapers','editorAssignments','editorViews','editorProposals','publicationRequests','editorTransferRequests'])
         tx.delete(doc(root,name,paper.id));
+      tx.delete(coverRef(ctx,paper.id));
       tx.delete(paper.ref);
     });
+    await forgetCover(ctx,paper.id,Number(paper.get("version")||1));
   }
 }
