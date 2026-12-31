@@ -299,3 +299,44 @@ details.wp-fold[open]>summary{margin-bottom:8px}
  .wp-proof-actions button{font-size:13px;gap:4px;padding-inline:9px}
  .wp-proof-actions button svg{display:none}
 }
+
+/* Shared production sequence for the entrance and reader guides. */
+.wp-process{container-type:inline-size;color:#17344e;padding:18px 20px;background:white;border:1px solid #d5e1eb;border-radius:16px;break-inside:avoid}
+.wp-process h2{font-size:17px;font-weight:800;line-height:1.35;margin-bottom:16px}
+.wp-process ol{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);list-style:none;margin:0;padding:0}
+.wp-process li{position:relative;min-width:0;padding-right:10px}
+.wp-process li:last-child{padding-right:0}
+.wp-stage-num{display:grid;place-items:center;border-radius:50%;height:26px;width:26px;font:bold 14px/1 system-ui;background:#193d57;color:white;margin-bottom:8px}
+.wp-process li:not(:last-child)::before,.wp-process li:not(:last-child)::after{content:"";position:absolute;top:12px;color:#95acbc}
+.wp-process li:not(:last-child)::before{left:32px;right:8px;border-top:2px solid}
+.wp-process li:not(:last-child)::after{right:8px;width:7px;height:7px;border-top:2px solid;border-right:2px solid;transform:translateY(-2.5px) rotate(45deg)}
+.wp-stage-role{display:block;color:#14685c;font-size:12px;font-weight:800}
+.wp-process strong{display:block;font-size:14px;line-height:1.45;font-weight:800;margin:2px 0 4px}
+.wp-process p{font-size:13px;line-height:1.5;color:#526478}
+.wp-process-dark{color:white;background:none;padding:18px 0 0;border:0;border-top:1px solid #494742;border-radius:0}
+.wp-process-dark h2{color:#fcd34d}
+.wp-process-dark .wp-stage-num{background:#fcd34d;color:#292524}
+.wp-process-dark .wp-stage-role{color:#fcd34d}
+.wp-process-dark p{color:#dedbd8}
+@container (max-width:820px){
+  .wp-process ol{grid-auto-flow:row;grid-template-columns:1fr}
+  .wp-process li{display:flex;align-items:start;gap:12px;padding:0 0 14px}
+  .wp-process li:last-child{padding-bottom:0}
+  .wp-process .wp-stage-num{margin:0;flex-shrink:0}
+  .wp-process .wp-stage-role{display:inline-block;font-size:13px;padding-right:9px;margin-right:9px;line-height:1.1;border-right:1px solid #938c835e}
+  .wp-process strong{display:inline;font-size:15px}
+  .wp-process p{margin-top:2px}
+  .wp-process li:not(:last-child)::before{top:30px;bottom:4px;left:12px;right:auto;border-top:0;border-left:1px solid;opacity:.7}
+  .wp-process li:not(:last-child)::after{top:auto;bottom:5px;left:9px;right:auto;transform:rotate(135deg);border-width:1px 1px 0 0}
+}
+.wp-folder-note{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border:1px solid #eed79e;border-left:4px solid #cf8b09;border-radius:10px;color:#513606;background:#fffaeb}
+.wp-folder-note svg{color:#8b5800;flex-shrink:0}
+.wp-folder-note strong{display:block;font-size:16px;line-height:1.45;font-weight:800}
+.wp-folder-note p{font-size:14px;line-height:1.6;margin-top:4px}
+@media(max-width:480px){
+  .wp-folder-note{padding:12px;gap:8px}
+  .wp-folder-note svg{display:none}
+}
+@media print{
+  .wp-stage-num{border:1px solid #193d57;background:white;color:#193d57}
+}

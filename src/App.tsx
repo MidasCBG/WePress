@@ -1,10 +1,11 @@
+import {ProductionFlow,FolderNotice} from './ProductionFlow';
 import {createPortal} from 'react-dom';
 import TeacherRulesGuide from './TeacherRulesGuide';
 import { APP_VERSION } from './version';
-import {USER_GUIDE_SECTIONS,QUICK_START,GUIDE_FLOW_STEPS,GUIDE_TROUBLESHOOTING,renderUserGuideHtml,type UserGuideSection} from './lib/userGuideContent';
+import {FOLDER_RULE,USER_GUIDE_SECTIONS,QUICK_START,GUIDE_FLOW_STEPS,GUIDE_TROUBLESHOOTING,renderUserGuideHtml,type UserGuideSection} from './lib/userGuideContent';
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  Newspaper, Users, Search, CheckCircle2,
+  Newspaper, Users, Search,
   Send, MessageSquarePlus, Sparkles, Download, UserCheck, ShieldAlert,
   FileText, BarChart3, Image as ImageIcon, Plus, Trash2, ArrowRightLeft,
   Check, X, Edit3, Eye, Lock, Unlock, RefreshCw, School, GraduationCap,
@@ -538,28 +539,13 @@ function OnboardingLanding({ onCompleteSession, showToast, onClassroomJoin }) {
             <span className="block">우리 반의 이야기가</span>
             <span className="block"><span className="text-amber-300">한 장의 신문</span>이 됩니다</span>
           </h1>
-          <p className="text-stone-300 text-sm leading-relaxed">
-            선생님이 학교·학급별 신문사를 만들면, 학생은 학교·학년·반·번호·이름으로 입장합니다. 모둠별 신문사 코드를 입력하거나 개인 신문을 배정받아 기사를 쓰고 편집할 수 있습니다.
-          </p>
-
-          <div className="space-y-3 pt-2 border-t border-stone-800 text-xs text-stone-300">
-            <div className="flex items-start gap-2.5">
-              <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-              <span>학급별로 신문사를 만들고 모둠마다 입장 코드 4자리 받기</span>
-            </div>
-            <div className="flex items-start gap-2.5">
-              <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-              <span>우리 반·학년·학교 전체 대상 설문 발송 및 결과 그래프 자동 삽입</span>
-            </div>
-            <div className="flex items-start gap-2.5">
-              <CheckCircle2 className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-              <span>학급 입장·모둠 코드 또는 개인 배정 → 기사 제출 → 편집장 저장·공유 → 교사 발간</span>
-            </div>
-          </div>
+          <a href="#wp-role" onClick={e=>{e.preventDefault();const form=document.getElementById('wp-role');form?.focus({preventScroll:true});form?.scrollIntoView({block:'start'});}}
+            className="lg:hidden inline-block font-bold text-sm text-amber-200 underline underline-offset-4">학생·교사 입장으로 이동 ↓</a>
+          <ProductionFlow landing/>
         </div>
 
         {/* 오른쪽 입장 폼 */}
-        <div className="lg:col-span-7 bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-6">
+        <div id="wp-role" tabIndex={-1} className="scroll-mt-24 lg:col-span-7 bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-6">
           {/* 2단계: 역할 선택 (기본: 학생) */}
           <div className="space-y-2">
             <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
@@ -593,6 +579,7 @@ function OnboardingLanding({ onCompleteSession, showToast, onClassroomJoin }) {
           </div>
 
 
+          {role==='TEACHER'&&<FolderNotice/>}
           {role==='TEACHER'&&<div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 space-y-3">
             <div className="font-extrabold text-sm text-amber-950">Google 교사 계정 로그인</div>
             {googleAuthed?<div className="flex flex-wrap gap-2 items-center justify-between">
@@ -1531,7 +1518,6 @@ function TeacherFirebaseSetup({ session, showToast, onStorageChanged, health, re
           </div></div>}
               {wizardStep===3&&<div className="space-y-4">
                 <h3 className="font-extrabold text-sm text-slate-900">4 · 학급 보관함 관리</h3>
-                <p className="text-xs text-slate-600">개인 저장 공간의 보안 설정을 완료했습니다. 학년도·학급 보관함을 추가하거나 확인할 수 있습니다.</p>
                 {storageReady&&<PersonalClassFolders
                   connection={connection} session={session} showToast={showToast} onFolderAdded={onStorageChanged}/>}
               </div>}
@@ -1787,6 +1773,7 @@ function UserGuideModal({ onClose, showToast }) {
 
         {/* 본문 스크롤 영역 */}
         <div className="p-3 sm:p-6 overflow-y-auto space-y-4 sm:space-y-6 bg-slate-50/70">
+          {selectedPart==='ALL'&&<ProductionFlow/>}
           {selectedPart==='ALL'&&<section aria-label="처음 시작하는 방법" className="space-y-3">
             <div>
               <h3 className="font-extrabold text-base sm:text-lg text-slate-900">처음 사용하나요? 이렇게 시작하면 됩니다.</h3>
@@ -1798,7 +1785,7 @@ function UserGuideModal({ onClose, showToast }) {
                   <School className="w-4 h-4"/> 선생님
                 </div>
                 <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">{QUICK_START.teacher}</p>
-                <p className="text-xs text-slate-600">교사 화면의 <strong>[수업 준비]</strong>에서 <strong>[Firebase 설정 시작하기]</strong>를 누르세요.</p>
+                <p className="text-xs text-slate-600"><strong>{FOLDER_RULE}</strong> 다음 호는 [수업 준비]에서 신문사만 추가하세요.</p>
                 <button type="button" onClick={()=>setSelectedPart('PART5')}
                   className="text-xs font-bold rounded-lg bg-indigo-900 text-white px-3 py-2 hover:bg-indigo-800">
                   설정 위치와 순서 자세히 보기

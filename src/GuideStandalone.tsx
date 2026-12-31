@@ -1,7 +1,8 @@
+import {ProductionFlow} from './ProductionFlow';
 import React from 'react';
 import {BookOpen,Download,FileText,Printer,School,GraduationCap} from 'lucide-react';
 import {APP_VERSION} from './version';
-import {QUICK_START,USER_GUIDE_SECTIONS,GUIDE_TROUBLESHOOTING,renderUserGuideHtml}
+import {FOLDER_RULE,QUICK_START,USER_GUIDE_SECTIONS,GUIDE_TROUBLESHOOTING,renderUserGuideHtml}
   from './lib/userGuideContent';
 
 /**
@@ -42,6 +43,7 @@ export default function GuideStandalone(){
       </div>
     </header>
     <main className="mx-auto max-w-5xl px-4 py-5 sm:py-8 space-y-6">
+      <ProductionFlow/>
       <div className="rounded-2xl border border-indigo-200 bg-white p-4 sm:p-6">
         <h2 className="font-extrabold text-xl text-indigo-950">사용법을 보면서 따라 해보세요</h2>
         <p className="mt-2 text-sm text-slate-600">
@@ -52,6 +54,7 @@ export default function GuideStandalone(){
           <div className="rounded-xl border border-indigo-100 bg-indigo-50 p-4 space-y-2">
             <h3 className="flex items-center gap-2 font-extrabold text-indigo-950"><School size={17}/> 선생님은 이렇게 시작하세요</h3>
             <p className="text-sm text-indigo-950">{QUICK_START.teacher}</p>
+            <p className="text-sm font-bold text-indigo-950">{FOLDER_RULE}</p>
           </div>
           <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-4 space-y-2">
             <h3 className="flex items-center gap-2 font-extrabold text-emerald-950"><GraduationCap size={17}/> 학생은 이렇게 들어오세요</h3>

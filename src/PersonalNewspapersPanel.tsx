@@ -1,3 +1,4 @@
+import {FolderNotice} from './ProductionFlow';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw, Plus, Trash2 } from 'lucide-react';
 import {collection,onSnapshot,documentId,query,where,getCountFromServer} from 'firebase/firestore';
@@ -611,6 +612,11 @@ export default function PersonalNewspapersPanel({
           </div>
         </div>}
         {showing('setup')&&<div className="space-y-3">
+          <FolderNotice current={active.label}/>
+          <p className="text-sm leading-relaxed text-slate-700">
+            <strong>기사 쓰기 전에 모둠별로 편집장 한 명을 정해 주세요.</strong>{' '}
+            편집장도 기자로 참여해 자기 기사를 제출한 뒤 [내가 편집장 맡기]를 누릅니다.
+          </p>
           {selectedPapers.length>0&&<div className="desk-codes">
             {selectedPapers.map(p=><div key={p.id}><strong>{p.title}</strong>
               <b>{p.status==='PUBLISHED'?'발간 완료':p.code}</b>

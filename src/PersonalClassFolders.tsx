@@ -1,3 +1,4 @@
+import {FolderNotice} from './ProductionFlow';
 import React, { useState } from 'react';
 import ClassNumberSelect,{isValidClassNumber} from './ClassNumberSelect';
 import {currentSchoolYear} from './lib/teacherRecentClasses';
@@ -63,12 +64,8 @@ export default function PersonalClassFolders({
   };
   return (
     <section className="border-t border-slate-200 pt-4 space-y-3" aria-label="학년도 및 학급 보관함">
-      <h3 className="font-extrabold text-sm text-slate-900">4 · 학년도·학급 보관함 <StorageTip topic="folders"/></h3>
-      <p className="text-xs text-slate-600 leading-relaxed">
-        프로젝트는 하나만 사용합니다. 그 안에 학년도와 학급 구분을 추가해 자료를 체계적으로 관리합니다.
-        생성한 보관함은 개인 Firestore에 저장되며 다른 기기에서도 다시 불러올 수 있습니다.
-        같은 학급에서 두 번째·세 번째 신문을 발간할 때는 보관함을 다시 만들지 않고 기존 학급 보관함을 선택해 새 신문사를 만드세요.
-      </p>
+      <FolderNotice/>
+      <p className="text-sm text-slate-700">먼저 [보관함 목록 불러오기]로 학급을 확인하세요. 담임으로 입장한 학급은 자동으로 준비됩니다.</p>
       <div className="grid grid-cols-3 gap-2">
         <label className="text-xs font-bold text-slate-700">학년도
           <input type="number" min="2020" max="2100" value={year} onChange={e=>setYear(e.target.value)}
@@ -106,12 +103,7 @@ export default function PersonalClassFolders({
           </div>)}
         </div>
       )}
-      <div className="rounded-lg border border-indigo-100 bg-indigo-50 p-3 text-xs text-indigo-950 space-y-1">
-        <p className="font-bold">예: 2026학년도 6학년 2반</p>
-        <p>학급 보관함 1개 아래에서 1차 신문, 2차 신문 등 여러 신문사를 별도로 생성할 수 있습니다.</p>
-        <p>발간된 신문은 교사 기록으로 남습니다. 새 발간을 시작할 때는 이전 신문사의 학생 배정·입장 코드를 정리하고 새 신문사 코드를 안내해 주세요.</p>
-      </div>
-      <p className="text-[11px] text-slate-500">학급 보관함을 추가하면 신문사 생성 목록에 자동으로 반영됩니다.</p>
+      <p className="text-xs text-slate-600">추가한 학급은 [수업 준비]의 [학년도·학급] 목록에서 선택할 수 있습니다.</p>
     </section>
   );
 }

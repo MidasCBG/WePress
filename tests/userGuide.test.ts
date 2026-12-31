@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {
-  USER_GUIDE_SECTIONS,QUICK_START,GUIDE_FLOW_STEPS,GUIDE_TROUBLESHOOTING,
+  PRODUCTION_FLOW,FOLDER_RULE,USER_GUIDE_SECTIONS,QUICK_START,GUIDE_FLOW_STEPS,GUIDE_TROUBLESHOOTING,
   renderUserGuideHtml
 } from '../src/lib/userGuideContent';
 
@@ -103,4 +103,22 @@ test('guide: new-window action preserves current workspace and uses bookmarkable
   assert.match(standalone,/renderUserGuideHtml\(APP_VERSION\)/);
   assert.match(standalone,/window\.print\(\)/);
   assert.doesNotMatch(standalone,/connectTeacherFirestore|signInAnonymously|localStorage\.getItem/);
+});
+
+test('guide: production starts with choosing a reporter as editor and matches the offline guide',()=>{
+  assert.deepEqual(PRODUCTION_FLOW.map(item=>item.role),['모둠','기자','편집장','편집장','교사','교사','교사']);
+  assert.match(PRODUCTION_FLOW[0].detail,/쓰기 전에.*편집장/);
+  assert.match(PRODUCTION_FLOW[1].detail,/편집장도 기자.*제출/);
+  assert.match(USER_GUIDE_SECTIONS[2].steps[0].description,/제출한 뒤.*내가 편집장 맡기/);
+  assert.doesNotMatch(JSON.stringify(PRODUCTION_FLOW),/Firebase|로그인|수업 준비/);
+  const html=renderUserGuideHtml('v1.13.1');
+  const flow=html.slice(html.indexOf('신문 제작 흐름'),html.indexOf('</ol>'));
+  for(const {title,detail} of PRODUCTION_FLOW){
+    assert.ok(flow.includes(title)&&flow.includes(detail),title);
+  }
+  assert.ok(html.includes(FOLDER_RULE));
+  for(const text of ['신문사 추가','어울림','자리 차지','흰색','수정 요청 · 학생 편집 다시 열기',
+    '지면 잘림 검사','발간 확정','첫 면 미리 보기','프린터 선택','내 컴퓨터에 저장','구글 드라이브에 저장']){
+    assert.ok(html.includes(text),text);
+  }
 });

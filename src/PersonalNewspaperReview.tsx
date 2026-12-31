@@ -920,7 +920,7 @@ export default function PersonalNewspaperReview({session,paper,showToast,onClose
             </select>
             <button type="button" disabled={disableOutput} onClick={()=>void requestPrint()}>인쇄</button>
           </div>
-          <p>선택한 용지 크기는 파일 저장에도 적용됩니다.</p>
+          <p>인쇄 창에서 프린터를 선택하세요. 용지 크기는 파일 저장에도 적용됩니다.</p>
         </section>
         <section>
           <h4><Download size={18} aria-hidden/>내 컴퓨터에 저장</h4>

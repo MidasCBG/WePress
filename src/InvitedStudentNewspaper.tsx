@@ -622,13 +622,16 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
     title,subtitle,content,appearance,appearanceCustomized,revision,localRecovery,remoteNotice,autoRetryPaused,deviceOnline,connectionIssue,attaching,publicationRequested]);
   return <main className="wp-workspace wp-student min-h-screen p-4 sm:p-8">
     <div className="mx-auto max-w-[1480px] rounded-3xl bg-white shadow-lg border border-stone-200 overflow-hidden">
-      <header className="bg-stone-900 text-white p-6 flex items-center gap-3">
+      <header className="bg-stone-900 text-white p-6 flex flex-wrap items-center gap-3">
         <BookOpen className="w-7 h-7 text-amber-400"/>
         <div>
           <h1 className="text-xl font-bold">WePress · {codeVerified&&isEditor?'학생 편집장':'학생 기자'}</h1>
           {!codeVerified&&<p className="text-xs text-stone-300 mt-1">신문사에 입장하려면 안내받은 학교·학급과 입장 코드를 확인해 주세요.</p>}
         </div>
-        <span className="ml-auto text-xs text-stone-200">{APP_VERSION}</span>
+        <a href="?guide=1" target="_blank" rel="noopener noreferrer"
+          className="ml-auto rounded-lg border border-stone-500 px-3 py-2 text-xs font-bold text-amber-200 hover:bg-stone-800"
+          aria-label="신문 제작 흐름과 사용법을 새 창에서 열기">제작 흐름·사용법 ↗</a>
+        <span className="text-xs text-stone-200">{APP_VERSION}</span>
       </header>
       <div className="p-6 space-y-4">
         {loading && <p role="status" className="text-slate-600">초대 확인 및 자료 불러오는 중…</p>}
@@ -879,13 +882,13 @@ export default function InvitedStudentNewspaper({encoded,classroomSession}:{enco
           {!revoked&&!final&&!published&&(!isEditor||desk==="team")&&<section className="mt-5 rounded-xl border border-indigo-200 bg-white p-4 space-y-3">
             <h2 className="font-extrabold text-indigo-950">우리 신문사 편집장</h2>
             {assignment?<p className="text-xs text-slate-600">{isEditor?'현재 내가 편집장입니다.':'현재 다른 친구가 편집장을 맡고 있습니다.'}</p>:
-              <p className="text-xs text-slate-600">기사를 제출한 학생 중 희망자가 편집장을 맡을 수 있습니다. 모둠 친구들과 상의한 뒤 신청해 주세요.</p>}
+              <p className="text-xs text-slate-600">기사를 쓰기 전에 모둠에서 편집장 한 명을 정하세요. 편집장도 기자로서 자기 기사를 써서 제출해요.</p>}
             {!assignment&&submitted&&!published&&
               <button type="button" disabled={editorBusy||busy} onClick={()=>void nominate()}
                 className="rounded-lg bg-indigo-900 px-3 py-2 text-white text-xs font-bold disabled:opacity-40">
                 내가 편집장 맡기
               </button>}
-            {!assignment&&!submitted&&<p className="text-xs text-amber-800">기사를 먼저 제출한 뒤 편집장을 맡을 수 있습니다.</p>}
+            {!assignment&&!submitted&&<p className="text-xs text-amber-800">편집장으로 정한 친구는 자기 기사를 제출한 뒤 [내가 편집장 맡기]를 누르세요.</p>}
             {isEditor&&!published&&<details open className="wp-fold wp-disclosure space-y-2">
               <summary>다른 학생에게 편집장 권한 넘기기</summary>
               <p className="text-[11px] text-slate-500">같은 신문사에서 기사를 제출한 친구를 선택하세요. 친구가 수락해야 권한이 넘어갑니다.</p>
